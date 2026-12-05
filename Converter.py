@@ -1841,6 +1841,7 @@ def _main(
     only_osp=None,
     test_copy=False,
     no_mo2=False,
+    only_sliderset=None,
 ):
     if test_copy:   # A/B test copy: no stress, always fresh, own folder, never registered in MO2
         no_stress, force_fresh = True, True
@@ -1905,6 +1906,7 @@ def _main(
     ))
 
     all_groups, out_names, enabled_flags = [], [], []
+    only_sset_names = {s.strip() for s in (only_sliderset or []) if s and s.strip()}
     for i, task in enumerate(valid_tasks, 1):
         mod = task["mod"]
         target_rels = task["rels"]
@@ -1922,7 +1924,7 @@ def _main(
 
         if PROFILE_MODE:   # never touch the real converted mod or MO2 during a profile run
             out_dir = os.path.join(SCRIPT_DIR, "_profile_out", name)
-        keep_sets = keep_norm.get(m_key) if keep_slidersets_by_mod is not None else None
+        keep_sets = keep_norm.get(m_key) if keep_slidersets_by_mod is not None else (only_sset_names or None)
         existed_before = os.path.exists(bs_dir(out_dir)) and is_tool_output_dir(out_dir)
         placement = mo2_placement_override or ("KEEP" if (target_rels and existed_before) else MO2_PLACEMENT)
 
@@ -1991,6 +1993,7 @@ def parse_cli(argv):
     parser.add_argument("--rerun", action="store_true", help="Repeat the last saved Convert / Re-convert / Test-copy run")
     parser.add_argument("--no-mo2", action="store_true", help="Do not add or modify entries in MO2 modlist.txt")
     parser.add_argument("--no-last-run", action="store_true", help="Do not update .dv_last_run.json (keeps Mode 8 --rerun history untouched)")
+    parser.add_argument("--only-sliderset", action="append", default=[], help="Only convert SliderSet(s) with this exact name (repeatable)")
     return parser.parse_args(argv)
 
 
@@ -2019,6 +2022,7 @@ if __name__ == "__main__":
                 profile=args.profile,
                 test_copy=args.test_copy,
                 no_mo2=args.no_mo2,
+                only_sliderset=args.only_sliderset or None,
             )
             if had_errors:
                 exit_code = 1

@@ -1,0 +1,46 @@
+{
+  "preview_mod_name": "[NoDelete] DV Bench Preview",
+  "preview_group": "DV Bench Preview",
+  "refresh_preview": true,
+  "default_mode": "fast",
+  "scoring": {
+    "contact_r": 4.0,
+    "eps": 0.001,
+    "eps_rest": 0.05,
+    "float_margin": 1.5
+  },
+  "osps": [
+    {
+      "path": "D:/Modlists/JOJ/mods/TAWOBA Replacer (3BA)/CalienteTools/BodySlide/SliderSets/Bikini Rep-Nordic Carved(3BA).osp"
+    },
+    {
+      "path": "D:/Modlists/JOJ/mods/TAWOBA Replacer (3BA)/CalienteTools/BodySlide/SliderSets/Bikini Rep-Nord Plate(3BA).osp"
+    },
+    {
+      "path": "D:/Modlists/JOJ/mods/TAWOBA Replacer (3BA)/CalienteTools/BodySlide/SliderSets/Bikini Rep-Blades Armor(3BA).osp"
+    },
+    {
+      "path": "D:/Modlists/JOJ/mods/[full_inu] Queen Marika's Dress SSE/CalienteTools/BodySlide/SliderSets/[Odd] Queen Marika CBBE 3BA.osp",
+      "slidersets": [
+        "[Odd] Queen Marika's Dress (UniBoob) CBBE 3BA"
+      ]
+    },
+    {
+      "path": "D:/Modlists/JOJ/mods/[NoDelete] BWY 3BA BodySlide 2.0BETA/CalienteTools/BodySlide/SliderSets/BWY 3BA.osp",
+      "slidersets": [
+        "BWY 3BA - clothes wench 00CT77 wenchoutfitf",
+        "BWY 3BA - clothes farmclothes01 torsof",
+        "BWY 3BA - clothes merchantclothes torsof"
+      ]
+    },
+    {
+      "path": "D:/Modlists/JOJ/mods/TEWOBA Replacer (3BA)/CalienteTools/BodySlide/SliderSets/Bikini Rep-Imp Light(3BA).osp"
+    },
+    {
+      "path": "D:/Modlists/JOJ/mods/TAWOBA Replacer (3BA)/CalienteTools/BodySlide/SliderSets/Bikini Rep-Steel P Armor(3BA).osp"
+    },
+    {
+      "path": "D:/Modlists/JOJ/mods/TEWOBA Replacer (3BA)/CalienteTools/BodySlide/SliderSets/Bikini Rep-Imp Med Armor(3BA).osp"
+    }
+  ]
+}

@@ -1,0 +1,91 @@
+import json
+import os
+import sys
+import tempfile
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
+
+import Bench
+import Fingerprint
+import Report
+
+
+class TestBench(unittest.TestCase):
+    def test_accept_requires_human_confirm_and_compare_catches_regression(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            runs = os.path.join(tmp, "runs")
+            bases = os.path.join(tmp, "baselines")
+            orig_runs, orig_bases = Bench.RUNS_DIR, Bench.BASELINES_DIR
+            try:
+                Bench.RUNS_DIR = runs
+                Bench.BASELINES_DIR = bases
+
+                fp = Fingerprint.build_fingerprint(input_osps=["a.osp"], check_mode="fast")
+                good = [{"key": "M/a.osp/S/Sh", "sliderset": "S", "shape": "Sh", "pose_key": "HyperBody@1.0",
+                         "pen_confirmed": 0, "pen_tris": 0, "pen_max": 0.0, "crush": 0, "stretch_edges": 0, "body_poke": 0}]
+                worse = [{"key": "M/a.osp/S/Sh", "sliderset": "S", "shape": "Sh", "pose_key": "HyperBody@1.0",
+                          "pen_confirmed": 5, "pen_tris": 3, "pen_max": 0.4, "crush": 0, "stretch_edges": 0, "body_poke": 0}]
+
+                Report.save_run_json(os.path.join(runs, "r1", "scorecard.json"), good, fp, extra={"mode": "fast"})
+                Report.save_run_json(os.path.join(runs, "latest.json"), good, fp, extra={"mode": "fast"})
+
+                # Refused without --human-confirm
+                self.assertEqual(Bench.main(["accept", "latest"]), 2)
+                self.assertFalse(os.path.isfile(os.path.join(bases, "fast.json")))
+
+                # Succeeds with --human-confirm
+                self.assertEqual(Bench.main(["accept", "latest", "--human-confirm"]), 0)
+                self.assertTrue(os.path.isfile(os.path.join(bases, "fast.json")))
+
+                # Same vs baseline -> 0
+                self.assertEqual(Bench.main(["compare"]), 0)
+
+                # Regression vs baseline -> exit 1
+                Report.save_run_json(os.path.join(runs, "latest.json"), worse, fp, extra={"mode": "fast"})
+                self.assertEqual(Bench.main(["compare"]), 1)
+            finally:
+                Bench.RUNS_DIR = orig_runs
+                Bench.BASELINES_DIR = orig_bases
+
+    def test_batch_grouping_merges_same_mod_filters(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            mod_a = os.path.join(tmp, "ModA")
+            sets_a = os.path.join(mod_a, "CalienteTools", "BodySlide", "SliderSets")
+            os.makedirs(sets_a)
+            osp1 = os.path.join(sets_a, "One.osp")
+            osp2 = os.path.join(sets_a, "Two.osp")
+            for p in (osp1, osp2):
+                with open(p, "w", encoding="utf-8") as f:
+                    f.write("<SliderSetInfo></SliderSetInfo>")
+
+            pack = {"osps": [
+                {"path": osp1, "slidersets": ["SetA"]},
+                {"path": osp1, "slidersets": ["SetB"]},
+                {"path": osp2},
+            ]}
+            entries = Bench.normalize_test_entries(pack)
+            self.assertEqual(len(entries), 2)
+            self.assertEqual(entries[0]["slidersets"], {"SetA", "SetB"})
+            self.assertIsNone(entries[1]["slidersets"])
+            batches = Bench.group_converter_batches(entries)
+            self.assertEqual(len(batches), 2)  # filtered batch + unfiltered batch stay separate
+
+    def test_add_command_adds_unique_paths(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            osp = os.path.join(tmp, "Test.osp")
+            with open(osp, "w", encoding="utf-8") as f:
+                f.write("<SliderSetInfo/>")
+            pack_path = os.path.join(tmp, "pack.json")
+            with open(pack_path, "w", encoding="utf-8") as f:
+                json.dump({"osps": []}, f)
+            self.assertEqual(Bench.main(["--pack", pack_path, "add", osp, osp]), 0)
+            with open(pack_path, "r", encoding="utf-8") as f:
+                saved = json.load(f)
+            self.assertEqual(len(saved["osps"]), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
