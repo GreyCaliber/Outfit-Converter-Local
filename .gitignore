@@ -1,9 +1,15 @@
-# Python
+# --- Python ---
 __pycache__/
 *.py[cod]
+*$py.class
+.pytest_cache/
+*.egg-info/
+.venv/
+venv/
 
-# Converter runtime / temp files
+# --- Converter temporary / runtime files ---
 _WorkOSPs/
+_done/
 _profile_out/
 profile_report.txt
 .dv_last_run.json
@@ -11,6 +17,18 @@ dv_metrics.csv
 *.dv_tmp
 *.dv_bak
 *.dv_old/
+*.osd.tmp
 
-# Benchmark runs (keep baselines, config, and logs; ignore heavy temp run folders)
+# --- Bench temporary runs (keep test_pack.json, baselines, overrides, logs) ---
 .dv_bench/runs/
+
+# --- Windows / Editor junk ---
+Thumbs.db
+Desktop.ini
+.vscode/
+.idea/
+
+# --- Third-party NIF library ---
+# If io_scene_nifly shows lots of .dll/.pyd files in GitHub Desktop and you don't
+# want third-party binaries stored in Git, remove the '#' on the line below:
+# io_scene_nifly/
