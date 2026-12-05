@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.py[cod]
+
+# Converter runtime / temp files
+_WorkOSPs/
+_profile_out/
+profile_report.txt
+.dv_last_run.json
+dv_metrics.csv
+*.dv_tmp
+*.dv_bak
+*.dv_old/
+
+# Benchmark runs (keep baselines, config, and logs; ignore heavy temp run folders)
+.dv_bench/runs/
