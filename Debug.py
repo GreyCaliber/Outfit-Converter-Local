@@ -121,9 +121,13 @@ class Ctx:
 
 
 def strap_mask(engine, verts, topo):
-    m = np.zeros(len(verts), bool)
-    for st in engine._build_cleav_straps(verts, topo):
-        m[st[0]] = True
+    m = np.zeros(len(verts), dtype=bool)
+    km = engine._get_cleav_knot_mask(verts, topo)
+    rm = engine._get_cleav_ribbon_mask(verts, topo)
+    if km is not None:
+        m |= km
+    if rm is not None:
+        m |= rm
     return m
 
 
@@ -356,8 +360,17 @@ def cmd_clamp(c):
                   f"clamp_limit={limit:+.2f} -> {status} (strap={bool(in_strap[v])}, knot={bool(knot_exempt[v]) if knot_exempt is not None else False})")
 
 
+def cmd_list(_c=None, query=""):
+    hits = list_ssets(ORIG, query)
+    if not hits:
+        print(f"No SliderSets matching {query!r} in {ORIG}")
+        return
+    for rel, name in hits:
+        print(f"  {rel}: {name}")
+
+
 CMDS = {
-    "t3": cmd_t3, "shape": cmd_shape, "trace": cmd_trace, "visual": cmd_visual, "clamp": cmd_clamp,
+    "list": cmd_list, "t3": cmd_t3, "shape": cmd_shape, "trace": cmd_trace, "visual": cmd_visual, "clamp": cmd_clamp,
 }
 
 
@@ -366,7 +379,9 @@ if __name__ == "__main__":
     arg2 = sys.argv[2] if len(sys.argv) > 2 else ""
     cmd = CMDS.get(cmd_name)
     try:
-        if cmd:
+        if cmd_name == "list":
+            cmd_list(query=arg2)
+        elif cmd:
             if arg2:
                 hits = list_ssets(ORIG, arg2)
                 exact = [n for _, n in hits if n.lower() == arg2.lower()]

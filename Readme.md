@@ -12,7 +12,7 @@
 - `ReconvertKept.py` — Re-converts only outfits remaining in `SliderGroups` fresh from the original mod (`--resume`, `--no-stress`, `--only-osp`).
 - `FindBadShapes.py` — Report only: poses every shape of a converted mod with a preset (default `HyperBody` = winter-weight 1.2 at 100%) and ranks shapes by smeared triangles (stretched much more in one direction), crushed triangles and stretched edges, naming the worst vertex and the sliders pulling it apart. Options: `--compare <second mod>` or `--compare-nostress` (A/B, mode 7), `--pose`, `--preset-xml`, `--scale`, `--only-osp`, `--top`, `--csv`, `--obj <folder>` (exports posed shapes).
 - `Common.py` — Tiny shared helpers (`parse_xml_safe`, `clean_path_arg`, `save_last_run` / `load_last_run`) with no numpy/pynifly dependency.
-- `Debug.py` — Diagnostic command line (`list`, `weights`, `cleav`, ...) used by the helper bats below.
+- `Debug.py` — Diagnostic command line (`list`, `t3`, `shape`, `trace`, `visual`, `clamp`) used for per-outfit probes.
 - `TestBridge.py` — Report-only experiment comparing original, converted and bridged cleavage/abdomen deltas (bad-edge counts and junction Y range). Not part of the conversion.
 - `Cleav.bat`, `Slidersetnames.bat`, `pasta.bat` — Helper launchers: cleavage reports for several outfits, slider-set name listing, and a runner that executes pasted commands in parallel (capped at 4 at a time).
 - `CleanSliderGroups.py` / `Clean Sliders Drop.bat` — Prunes deleted `SliderSets` from a single mod's `SliderGroups/*.xml`.
@@ -43,7 +43,7 @@
 ## Critical Invariants (Do NOT remove without regression testing)
 - **Pass A normal-inversion guard:** Skin folds can invert morphed normals (`-Y`); rest-normal fallback prevents chest ties from pulling inward.
 - **Cleavage `req_clear <= 0.08` (`|x| < 2.2`) & Pass D bilateral pinch:** Prevents ties inside narrow V-cleavages from being forced upward along `+Z`, only pushing forward when morphed breasts enclose both left and right sides.
-- **Cleavage strap / bow-knot system** (`_build_cleav_straps`, `_get_cleav_knot_mask`, strap relaxation + knot cohesion in `solve_cleavage_bridge`, knot gating and forward clearance and the 2D XZ occlusion in `_compute_pushout_vector`): carries the centre bow/string out with the breasts. If it is removed, the bow stays on the chest wall while the cups grow. The conversion log prints `cleavage straps/bow knots detected: ...` per outfit so you can see which shapes it found.
+- **Cleavage strap / bow-knot system** (`_get_cleav_knot_mask`, `_get_cleav_ribbon_mask`, `apply_cleavage_corridor_bridge`, knot/cord/strap handling in `solve_cleavage_bridge`, and knot forward clearance + front-cleavage rescue in `_compute_pushout_vector`): carries the centre bow/string out with the breasts. If it is removed, the bow stays on the chest wall while the cups grow. The conversion log prints `cleavage straps/bow knots detected: ...` per outfit so you can see which shapes it found.
 - **Midline X-clamp:** Stops front-chest strap vertices (`|x| < 4.5`) from crossing `X=0` into twisted `><` loops.
 - **Extremity flood-fill:** Spreads welded rim zones outward through `d0 > 1.2` so fingers/toes don't bind to thighs or torso.
 - **Rigid charm protection:** Keeps small solid ornaments translating intact instead of shearing or warping.

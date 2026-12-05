@@ -1840,6 +1840,7 @@ def _main(
     explicit_out_arg=None,
     only_osp=None,
     test_copy=False,
+    no_mo2=False,
 ):
     if test_copy:   # A/B test copy: no stress, always fresh, own folder, never registered in MO2
         no_stress, force_fresh = True, True
@@ -1943,7 +1944,7 @@ def _main(
                     all_groups.append(g)
             enabled = (
                 auto_enable_mod_in_mo2(MO2_EXE_PATH, name, os.path.basename(out_dir), placement=placement)
-                if (AUTO_ENABLE_IN_MO2 and not PROFILE_MODE and not test_copy) else False
+                if (AUTO_ENABLE_IN_MO2 and not PROFILE_MODE and not test_copy and not no_mo2) else False
             )
             enabled_flags.append(enabled)
             out_names.append(os.path.basename(out_dir))
@@ -1988,6 +1989,8 @@ def parse_cli(argv):
     parser.add_argument("--test-copy", action="store_true", help="Make a throwaway no-stress copy in '<converted name> NoStress' for A/B tests (never added to MO2)")
     parser.add_argument("--profile", action="store_true", help="Convert only the first queued OSP, serially, and print a cProfile report")
     parser.add_argument("--rerun", action="store_true", help="Repeat the last saved Convert / Re-convert / Test-copy run")
+    parser.add_argument("--no-mo2", action="store_true", help="Do not add or modify entries in MO2 modlist.txt")
+    parser.add_argument("--no-last-run", action="store_true", help="Do not update .dv_last_run.json (keeps Mode 8 --rerun history untouched)")
     return parser.parse_args(argv)
 
 
@@ -2006,7 +2009,7 @@ if __name__ == "__main__":
                 print(f"[+] Rerunning: {last['script']} " + " ".join(f'"{a}"' if " " in a else a for a in saved_argv))
                 exit_code = subprocess.run([sys.executable, script_path, *saved_argv], check=False).returncode
         else:
-            if not args.profile:
+            if not args.profile and not args.no_last_run:
                 save_last_run("Converter.py", sys.argv[1:])
             had_errors = main(
                 mods=args.mods or None,
@@ -2015,6 +2018,7 @@ if __name__ == "__main__":
                 only_osp=args.only_osp or None,
                 profile=args.profile,
                 test_copy=args.test_copy,
+                no_mo2=args.no_mo2,
             )
             if had_errors:
                 exit_code = 1
