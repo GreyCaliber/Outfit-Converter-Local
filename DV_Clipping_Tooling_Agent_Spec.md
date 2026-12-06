@@ -108,9 +108,20 @@ Each follows the section 6 format of the main spec. Verification levels are as d
 - **Touches.** `Bench.py`. **Depends on.** none.
 - **Verify.** L1.
 
+### WP20: Judge validation against visual inspection
+- **Goal.** Establish that the judge agrees with what the owner sees, before any threshold is tuned or any outfit is called hard.
+- **Deliverables.**
+  1. A label file (`.dv_bench/visual_labels.json`) filled in by the owner for about 8 to 10 shapes: label `clean`, `minor` or `clipping`, plus the preset and slider values used for viewing. Include Queen Marika's Dress, a few fully clean controls and a few clearly clipping armor shapes.
+  2. A report of agreement: the judge's rank and numbers per labelled shape at the viewing weights, and every disagreement.
+  3. Tests of three explanations for each disagreement: (a) viewing weights below the judge's presets (use `full` mode factors 0.25, 0.5, 0.75); (b) judge versus BodySlide mismatch (export the posed outfit with `FindBadShapes.py --obj` and compare in a viewer at identical weights); (c) visibility (depth, hidden inner layers, skin-tight collars).
+  4. Proposed threshold changes (for example a minimum visible depth, handling of skin-tight lining), as a proposal only.
+- **Touches.** `Bench.py` (read labels, agreement report), analysis. **Depends on.** none; start at once.
+- **Done when.** The agreement report exists and the owner has reviewed every disagreement (gate G9).
+- **Verify.** L4.
+
 ## D. Order of work
 
-1. WP16 first (safety).
+1. WP16 first (safety), and WP20 in parallel (it needs the owner's labels and gates the threshold work).
 2. WP13 and WP15 in parallel.
 3. WP14 after WP13.
 4. WP17 after G7.
@@ -122,7 +133,7 @@ Each follows the section 6 format of the main spec. Verification levels are as d
 |---|---|
 | G7 | Coarse-stretch flag default (recommended off) |
 | G8 | Preview mod behavior and MO2 edits |
-| G9 | Sign off the compare v2 thresholds (B3) and the temporary-pose caps after calibration |
+| G9 | Sign off the compare v2 thresholds (B3) and the temporary-pose caps after calibration, and only after WP20 shows the judge agrees with visual inspection |
 
 ## F. Data the human supplies for calibration
 
@@ -145,9 +156,9 @@ Each follows the section 6 format of the main spec. Verification levels are as d
 - Clipping is mostly real, not noise: max depth is at most 0.25 for 13% of shapes, 1.0 for 28%, 2.0 for 55%, 5.0 for 89%.
 - The coarse-stretch run changes the medians very little (confirmed 3.62% to 3.57%; permanent edge-stretch 90th percentile 14.4 to 13.0), but under compare v2 it gives 44 improved, 52 regressed, 36 mixed and 102 drift or same shapes.
 
-### Proposed starting hard list [HUMAN]
+### Starting hard list [HUMAN]
 
-- Queen Marika's Dress: `QueenMarika_Dress`, `QueenMarika_Dress_ClothInside`, `QueenMarika_Dress_Neck` (thin, physics-heavy). Everything else stays in the queue until WP7 says otherwise.
+**Empty.** Queen Marika's Dress was proposed as hard (thin, physics-heavy), but the owner reports it looks the cleanest outfit in BodySlide, while the judge scores it as clipping in every pose (outer dress 2.9% confirmed at HyperBody with depth 1.8, up to 8.4% at HyperPlus; inner lining 8% to 20%; neck 6% but only 0.1 deep). Until the judge is validated against visual inspection (WP20), nothing is declared hard, and the dress is a **judge-validation canary**, not a hard case.
 
 ### Proposed starting canaries [HUMAN]
 
@@ -160,6 +171,6 @@ Each follows the section 6 format of the main spec. Verification levels are as d
 | Smear | wench / WenchSkirtTrim (45% smeared) |
 | Strap | Imperial Light Armor / T1-strap (identical mesh in Medium; one entry) |
 | Rigid plate | Nord Plate Armor / Abs 1 |
-| Thin dress (hard) | QueenMarika_Dress |
+| Judge validation | QueenMarika_Dress (judge says clipping, owner sees clean) |
 | Coarse-stretch regressors | Blades Armor / Breastplate base; Steel Pauldron Armor / T7 |
 | Controls (fully clean) | Nord Plate Armor / T1 buckles, T2 buttons, T3 plate left, T9 plates |
