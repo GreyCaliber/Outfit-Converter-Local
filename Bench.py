@@ -41,6 +41,7 @@ TEST_PACK_PATH = os.path.join(BENCH_DIR, "test_pack.json")
 RUNS_DIR = os.path.join(BENCH_DIR, "runs")
 BASELINES_DIR = os.path.join(BENCH_DIR, "baselines")
 PREVIEW_MARKER = ".dv_bench_preview"
+VISUAL_LABELS_PATH = os.path.join(BENCH_DIR, "visual_labels.json")
 
 MODE_FACTORS = {
     "fast": (1.0,),
@@ -891,6 +892,331 @@ def cmd_prune(args):
     return 0
 
 
+def _write_obj(path, verts, tris):
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        for x, y, z in verts:
+            f.write(f"v {float(x):.5f} {float(y):.5f} {float(z):.5f}\n")
+        for a, b, c in tris:
+            f.write(f"f {int(a) + 1} {int(b) + 1} {int(c) + 1}\n")
+
+
+def _init_visual_labels_template(path, force=False):
+    if os.path.isfile(path) and not force:
+        print(f"[!] Labels file already exists: {path} (use --force to overwrite)")
+        return False
+    template = {
+        "default_preset": "HyperBody",
+        "default_scale": 1.0,
+        "notes": "Fill 'label' with: clean, minor, or clipping. Leave 'shape' blank or omit it to check the whole outfit (SliderSet).",
+        "items": [
+            {"sliderset": "[Odd] Queen Marika's Dress (UniBoob) CBBE 3BA", "shape": "QueenMarika_Dress", "label": "", "preset": "HyperBody"},
+            {"sliderset": "[Odd] Queen Marika's Dress (UniBoob) CBBE 3BA", "shape": "QueenMarika_Dress_ClothInside", "label": "", "preset": "HyperBody"},
+            {"sliderset": "[Odd] Queen Marika's Dress (UniBoob) CBBE 3BA", "shape": "QueenMarika_Dress_Neck", "label": "", "preset": "HyperBody"},
+            {"sliderset": "Bikini Replacer - Steel Pauldron Armor (3BA)", "label": "", "preset": "HyperPlus"},
+            {"sliderset": "Bikini Replacer - Blades Armor (3BA)", "label": "", "preset": "HyperBody"},
+            {"sliderset": "BWY 3BA - clothes farmclothes01 torsof", "label": "", "preset": "HyperPlus"},
+            {"sliderset": "BWY 3BA - clothes merchantclothes torsof", "label": "", "preset": "HyperPlus"},
+            {"sliderset": "Bikini Replacer - Nord Plate Armor (3BA)", "shape": "T1 buckles", "label": "", "preset": "HyperBody"},
+            {"sliderset": "Bikini Replacer - Nord Plate Armor (3BA)", "shape": "T3 plate left", "label": "", "preset": "HyperBody"},
+        ],
+    }
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(template, f, indent=2)
+        f.write("\n")
+    print(f"[✓] Wrote visual labels template -> {path}")
+    return True
+
+def _preset_search_roots():
+    mo2_dir = os.path.dirname(Config.MO2_EXE_PATH) if Config.MO2_EXE_PATH else ""
+    mods_dir = Config.MODS_DIR or os.path.dirname(Config.INPUT_MOD_PATH.rstrip(r"\/"))
+    roots = [
+        os.path.join(os.path.dirname(os.path.dirname(Config.REF_BODY_OSP_PATH)), "SliderPresets"),
+        Converter.bs_dir(os.path.join(mo2_dir, "overwrite"), "SliderPresets") if mo2_dir else "",
+    ]
+    if mods_dir and os.path.isdir(mods_dir):
+        roots.extend(
+            Converter.bs_dir(e.path, "SliderPresets")
+            for e in os.scandir(mods_dir)
+            if e.is_dir() and os.path.isdir(Converter.bs_dir(e.path, "SliderPresets"))
+        )
+    return roots
+
+
+def _resolve_item_weights(item, labels_cfg, pose_map, search_roots):
+    preset_name = str(item.get("preset") or "").strip()
+    preset_xml = str(item.get("preset_xml") or "").strip()
+    raw_weights = item.get("weights") or {}
+    if not preset_name and not preset_xml and not raw_weights:
+        preset_name = str(labels_cfg.get("default_preset") or "HyperBody").strip()
+
+    weights = {}
+    view_tag = preset_name or "custom"
+    if preset_xml:
+        xml_path = Converter.find_preset_xml(preset_xml, search_roots, str(item.get("preset_xml_name") or ""))
+        if not xml_path:
+            raise FileNotFoundError(f"Preset XML not found: {preset_xml}")
+        p_lbl, xml_w = Converter.load_bodyslide_preset_weights(
+            xml_path, str(item.get("preset_xml_name") or ""), str(item.get("size") or "big")
+        )
+        weights.update(xml_w)
+        view_tag = p_lbl
+    elif preset_name:
+        key_l = preset_name.lower()
+        match = next((v for k, v in pose_map.items() if k.lower() == key_l), None)
+        if match is None:
+            raise KeyError(f"Preset '{preset_name}' not found in Config.STRESS_PRESETS")
+        weights.update(match["weights"])
+        view_tag = match["name"]
+
+    for k, v in raw_weights.items():
+        weights[str(k)] = float(v)
+    scale = float(item.get("scale", labels_cfg.get("default_scale", 1.0)))
+    scaled = {k: float(v) * scale for k, v in weights.items() if abs(float(v) * scale) > 1e-6}
+    if abs(scale - 1.0) > 1e-4:
+        view_tag = f"{view_tag}x{scale:g}"
+    return view_tag, scaled
+
+
+def _index_converted_shapes(pack, target_override=""):
+    sources = []
+    if target_override:
+        sources.append((clean_path_arg(target_override), None))
+    else:
+        preview_name = pack.get("preview_mod_name", "[NoDelete] DV Bench Preview").strip()
+        mods_root = Config.MODS_DIR or os.path.dirname(Config.INPUT_MOD_PATH.rstrip(r"\/"))
+        preview_dir = os.path.join(mods_root, preview_name)
+        if os.path.isfile(os.path.join(preview_dir, PREVIEW_MARKER)):
+            sources.append((preview_dir, None))
+        else:
+            for e in normalize_test_entries(pack):
+                conv_mod = Converter.default_output_dir(e["orig_mod"])
+                if os.path.isdir(Converter.bs_dir(conv_mod, "SliderSets")):
+                    sources.append((conv_mod, e["rel_osp"]))
+
+    index = {}
+    for mod_dir, only_rel in sources:
+        sets_dir = Converter.bs_dir(mod_dir, "SliderSets")
+        sd_dir = Converter.bs_dir(mod_dir, "ShapeData")
+        osps = [os.path.join(sets_dir, only_rel)] if only_rel else Converter.list_osps(sets_dir)
+        for osp_path in osps:
+            if not os.path.isfile(osp_path):
+                continue
+            for sset in parse_xml_safe(osp_path).getroot().findall("SliderSet"):
+                sname = sset.get("name", "")
+                for sh in sset.findall("Shape"):
+                    sh_name = sh.text or ""
+                    key = (sname.lower(), sh_name.lower())
+                    if key not in index:
+                        index[key] = (sset, sd_dir, sname, sh_name, sh.get("target"))
+    return index
+
+
+def _find_matching_shapes(shape_index, want_ss, want_sh):
+    ss_low = want_ss.lower()
+    sh_low = want_sh.lower()
+    if sh_low:
+        exact = shape_index.get((ss_low, sh_low))
+        if exact is not None:
+            return [exact]
+        if ss_low:
+            sub = next((v for (sk, hk), v in shape_index.items() if ss_low in sk and hk == sh_low), None)
+            if sub is not None:
+                return [sub]
+        return []
+
+    exact_list = [v for (sk, _), v in shape_index.items() if sk == ss_low]
+    if exact_list:
+        return exact_list
+    if ss_low:
+        matched_ss = next((v[2] for (sk, _), v in shape_index.items() if ss_low in sk), None)
+        if matched_ss is not None:
+            m_low = matched_ss.lower()
+            return [v for (sk, _), v in shape_index.items() if sk == m_low]
+    return []
+
+
+def cmd_validate(args):
+    labels_path = clean_path_arg(args.labels)
+    if args.init_template or not os.path.isfile(labels_path):
+        _init_visual_labels_template(labels_path, force=bool(args.force))
+        if not os.path.isfile(labels_path) or args.init_template:
+            return 0
+        print(f"[i] Fill in 'label' values in {labels_path} and re-run 'Bench.py validate'.")
+        return 0
+
+    with open(labels_path, "r", encoding="utf-8") as f:
+        labels_cfg = json.load(f)
+    labelled = [it for it in labels_cfg.get("items", []) if str(it.get("label") or "").strip()]
+    if not labelled:
+        print(f"[!] No items have a non-empty 'label' in {labels_path}. Fill 'clean', 'minor', or 'clipping' first.")
+        return 1
+
+    pack = load_test_pack(args.pack) if os.path.isfile(args.pack) else {}
+    ignore_patterns = pack.get("ignore_shape_patterns", DEFAULT_IGNORE_SHAPE_PATTERNS)
+    shape_index = _index_converted_shapes(pack, target_override=args.target)
+    if not shape_index:
+        raise FileNotFoundError("No converted outfits found to validate (run 'Bench.py run --preview' or pass --target).")
+
+    ref_lib = MorphEngine.ReferenceSliderLibrary(
+        Converter.resolve_existing_osp(Config.REF_BODY_OSP_PATH), Config.REF_SLIDERSET_NAME,
+    )
+    stress_poses = Converter.resolve_stress_poses(Config.STRESS_PRESETS)
+    pose_map = {p["name"]: p for p in stress_poses}
+    search_roots = _preset_search_roots()
+    rest_surf = Metrics.prepare_body_surface(ref_lib.base_verts, ref_lib.base_tri_arr, ref_lib.base_normals)
+
+    latest_by_pair = {}
+    latest_path = os.path.join(RUNS_DIR, "latest.json")
+    if os.path.isfile(latest_path):
+        for r in Report.load_run_json(latest_path).get("records", []):
+            latest_by_pair[(str(r.get("sliderset", "")).lower(), str(r.get("shape", "")).lower())] = r
+
+    nif_cache, osd_cache, body_cache = {}, {}, {}
+    run_id, run_dir = _create_unique_run_dir(prefix="validate_")
+    results, lines = [], [
+        f"# WP20 Judge Validation ({run_id})",
+        f"{'Outfit / Shape':<32} {'View':<12} {'Owner':<8} {'Judge':<8} {'Match':<6} {'Conf%':>6} {'MaxD':>5} {'RestIn':>6}  Notes",
+        "-" * 108,
+    ]
+    agreements = 0
+    exported_bodies = set()
+    rank_map = {"clean": 0, "minor": 1, "clipping": 2}
+
+    for it in labelled:
+        want_ss = str(it.get("sliderset") or "").strip()
+        want_sh = str(it.get("shape") or "").strip()
+        owner_lbl = str(it.get("label") or "").strip().lower()
+        candidates = _find_matching_shapes(shape_index, want_ss, want_sh)
+        if not candidates:
+            disp = want_sh or want_ss or "?"
+            lines.append(f"{disp[:32]:<32} {'?':<12} {owner_lbl:<8} {'MISS':<8} {'NO':<6} {'?':>6} {'?':>5} {'?':>6}  not found")
+            continue
+
+        view_tag, view_w = _resolve_item_weights(it, labels_cfg, pose_map, search_roots)
+        per_shape_eval = []
+
+        for sset, sd_dir, sset_name, sh_name, t_name in candidates:
+            if not want_sh and (is_ignored_helper_shape(sh_name, t_name, ignore_patterns) or Config.is_body_part_name(t_name, sh_name)):
+                continue
+            df, sf = Converter._slash(sset.findtext("DataFolder")), Converter._slash(sset.findtext("SourceFile"))
+            nif_path = os.path.join(sd_dir, df, sf)
+            if not os.path.isfile(nif_path):
+                continue
+            nif_key = Converter.norm_path_key(nif_path)
+            if nif_key not in nif_cache:
+                nif_cache[nif_key] = {s.name: s for s in MorphEngine.pynifly.NifFile(nif_path).shapes}
+            shape_obj = nif_cache[nif_key].get(sh_name)
+            if shape_obj is None:
+                continue
+            verts, _, tris, applied_xf = MorphEngine.extract_shape_data(shape_obj, ref_tree=ref_lib.base_tree)
+            if len(verts) == 0 or len(tris) == 0:
+                continue
+            if not want_sh:
+                if MorphEngine.is_reference_body_shape(verts, ref_lib.base_tree):
+                    continue
+                if len(verts) == len(ref_lib.base_verts) and np.max(np.linalg.norm(verts - ref_lib.base_verts, axis=1)) < 0.1:
+                    continue
+
+            conv_deltas = _read_osp_shape_deltas(sset, sd_dir, df, t_name, len(verts), applied_xf, set(view_w), osd_cache)
+            posed_by_fac, surfs_by_fac = {}, {}
+            for fac in (1.0, 0.75, 0.50, 0.25):
+                pkey = f"{view_tag}@{fac:g}"
+                w_f = {k: v * fac for k, v in view_w.items()}
+                posed_by_fac[pkey] = verts + MorphEngine.stack_weighted_deltas(conv_deltas, w_f, verts)
+                if pkey not in body_cache:
+                    b_posed = ref_lib.base_verts + MorphEngine.stack_weighted_deltas(ref_lib.body_eval_deltas, w_f, ref_lib.base_verts)
+                    body_cache[pkey] = (b_posed, Metrics.prepare_body_surface(b_posed, ref_lib.base_tri_arr))
+                surfs_by_fac[pkey] = body_cache[pkey][1]
+
+            per_fac, _ = Metrics.score_shape_across_poses(verts, tris, posed_by_fac, rest_surf, surfs_by_fac)
+            s1 = per_fac[0]
+            oracle = Metrics.build_rest_oracle(verts, tris, rest_surf)
+            q1 = Metrics.query_signed_distance(posed_by_fac[f"{view_tag}@1"], surfs_by_fac[f"{view_tag}@1"])
+            depths = np.maximum(0.0, -q1["signed_dist"][oracle["vert_ok"] & q1["confirmed"]])
+            d_hist = {
+                "le_0.1": int(np.count_nonzero(depths <= 0.10)),
+                "0.1_0.25": int(np.count_nonzero((depths > 0.10) & (depths <= 0.25))),
+                "0.25_0.5": int(np.count_nonzero((depths > 0.25) & (depths <= 0.50))),
+                "0.5_1.0": int(np.count_nonzero((depths > 0.50) & (depths <= 1.00))),
+                "gt_1.0": int(np.count_nonzero(depths > 1.00)),
+            }
+            rest_in = int(np.count_nonzero(~oracle["vert_ok"]))
+            pct = (100.0 * s1.pen_confirmed / s1.n_contact) if s1.n_contact > 0 else 0.0
+            sh_lbl = "clean" if (s1.pen_confirmed == 0 and s1.pen_tris == 0) else ("minor" if (pct <= 1.0 or s1.pen_max <= 0.25) else "clipping")
+
+            if args.export_obj:
+                safe = "".join(c if c.isalnum() or c in "-_." else "_" for c in f"{sset_name}__{sh_name}__{view_tag}")
+                _write_obj(os.path.join(args.export_obj, safe + ".obj"), posed_by_fac[f"{view_tag}@1"], tris)
+                if view_tag not in exported_bodies:
+                    safe_b = "".join(c if c.isalnum() or c in "-_." else "_" for c in f"_body__{view_tag}")
+                    _write_obj(os.path.join(args.export_obj, safe_b + ".obj"), body_cache[f"{view_tag}@1"][0], ref_lib.base_tri_arr)
+                    exported_bodies.add(view_tag)
+
+            per_shape_eval.append({
+                "sset": sset_name, "shape": sh_name, "judge_lbl": sh_lbl, "s1": s1, "per_fac": per_fac,
+                "pct": pct, "rest_in": rest_in, "d_hist": d_hist, "n_depths": len(depths),
+                "applied_xf": bool(applied_xf is not None),
+            })
+
+        if not per_shape_eval:
+            disp = want_sh or want_ss or "?"
+            lines.append(f"{disp[:32]:<32} {view_tag[:12]:<12} {owner_lbl:<8} {'MISS':<8} {'NO':<6} {'?':>6} {'?':>5} {'?':>6}  no cloth shapes")
+            continue
+
+        worst = max(per_shape_eval, key=lambda e: (rank_map[e["judge_lbl"]], e["s1"].pen_confirmed, e["s1"].pen_max))
+        judge_lbl = worst["judge_lbl"]
+        ok = (owner_lbl == judge_lbl)
+        if ok:
+            agreements += 1
+
+        ws1 = worst["s1"]
+        w_pct = worst["pct"]
+        w_rest_in = worst["rest_in"]
+        notes = []
+        if len(per_shape_eval) > 1:
+            notes.append(f"shapes={len(per_shape_eval)} worst={worst['shape']}({ws1.pen_confirmed}v@{ws1.pen_max:.2f})")
+        if not ok:
+            w_fac = worst["per_fac"]
+            notes.append(f"(a)75%={w_fac[1].pen_confirmed}/50%={w_fac[2].pen_confirmed}")
+            notes.append(f"(b)xf={worst['applied_xf']}")
+            dh = worst["d_hist"]
+            notes.append(f"(c)<=0.25:{dh['le_0.1'] + dh['0.1_0.25']}/{worst['n_depths']}")
+            if ws1.clusters:
+                cl_str = ",".join(f"{c['label']}@{c['max_depth']:.2f}" for c in ws1.clusters[:2])
+                notes.append(f"cl={cl_str}")
+        lat = latest_by_pair.get((worst["sset"].lower(), worst["shape"].lower()))
+        if lat:
+            notes.append(f"latest={lat['pose_key']}:{lat['pen_confirmed']}@{lat['pen_max']:.2f}")
+
+        disp_name = worst["shape"] if want_sh else f"{worst['sset']} ({len(per_shape_eval)}s)"
+        lines.append(
+            f"{disp_name[:32]:<32} {view_tag[:12]:<12} {owner_lbl:<8} {judge_lbl:<8} {('YES' if ok else 'NO'):<6} "
+            f"{w_pct:>5.1f}% {ws1.pen_max:>5.2f} {w_rest_in:>6}  {' '.join(notes)}"
+        )
+        results.append({
+            "sliderset": worst["sset"], "shape": (worst["shape"] if want_sh else "*"), "view": view_tag,
+            "owner_label": owner_lbl, "judge_label": judge_lbl, "agree": ok,
+            "shapes_checked": [
+                {
+                    "shape": e["shape"], "judge_label": e["judge_lbl"],
+                    "applied_xf": e["applied_xf"], "rest_inside": e["rest_in"], "depth_hist": e["d_hist"],
+                    "factors": [{"pose_key": s.pose_key, "conf": s.pen_confirmed, "n_contact": s.n_contact, "max_d": round(s.pen_max, 4), "clusters": s.clusters} for s in e["per_fac"]],
+                }
+                for e in per_shape_eval
+            ],
+        })
+
+    lines.insert(1, f"Agreement: {agreements}/{len(results)}")
+    out_txt = "\n".join(lines[:Report.DEFAULT_MAX_LINES])
+    val_json = os.path.join(run_dir, "validation.json")
+    with open(val_json, "w", encoding="utf-8") as f:
+        json.dump({"run_id": run_id, "agreement": f"{agreements}/{len(results)}", "results": results}, f, indent=2)
+    print("\n" + out_txt)
+    print(f"\n[✓] Saved validation details -> {val_json}")
+    return 0
+
 def build_parser():
     p = argparse.ArgumentParser(description="BodySlide Outfit Bench & Clipping Scorer")
     p.add_argument("--pack", default=TEST_PACK_PATH, help="Path to test_pack.json")
@@ -921,6 +1247,13 @@ def build_parser():
 
     p_prune = sub.add_parser("prune", help="Remove converted/ workspaces (and optionally old run folders) from .dv_bench/runs")
     p_prune.add_argument("--keep-runs", type=int, default=None, help="Also delete oldest run folders beyond the newest N")
+
+    p_val = sub.add_parser("validate", help="WP20: Compare judge scores against visual_labels.json")
+    p_val.add_argument("--labels", default=VISUAL_LABELS_PATH, help="Path to visual_labels.json")
+    p_val.add_argument("--target", default="", help="Converted mod folder to inspect (defaults to preview mod or test_pack)")
+    p_val.add_argument("--init-template", action="store_true", help="Create starter visual_labels.json template")
+    p_val.add_argument("--force", action="store_true", help="Overwrite existing visual_labels.json with --init-template")
+    p_val.add_argument("--export-obj", default="", help="Export posed cloth & body .obj files into this folder")
     return p
 
 
@@ -938,6 +1271,8 @@ def main(argv=None):
         return cmd_add(args)
     if args.cmd == "prune":
         return cmd_prune(args)
+    if args.cmd == "validate":
+        return cmd_validate(args)
     return 1
 
 

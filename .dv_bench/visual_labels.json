@@ -1,0 +1,63 @@
+
+
+{
+  "default_preset": "(HXR) WBB ASTM WGXXL1.2.xml",
+  "default_scale": 1.0,
+  "notes": "Fill 'label' with: clean, minor, or clipping. 'preset' = STRESS_PRESETS name, or set 'preset_xml' / 'weights' (1.0 = 100%).",
+  "items": [
+    {
+      "sliderset": "[Odd] Queen Marika's Dress (UniBoob) CBBE 3BA",
+      "shape": "QueenMarika_Dress",
+      "label": "clean",
+      "preset": "(HXR) WBB ASTM WGXXL1.2.xml"
+    },
+    {
+      "sliderset": "[Odd] Queen Marika's Dress (UniBoob) CBBE 3BA",
+      "shape": "QueenMarika_Dress_ClothInside",
+      "label": "clean",
+      "preset": "(HXR) WBB ASTM WGXXL1.2.xml"
+    },
+    {
+      "sliderset": "[Odd] Queen Marika's Dress (UniBoob) CBBE 3BA",
+      "shape": "QueenMarika_Dress_Neck",
+      "label": "clean",
+      "preset": "(HXR) WBB ASTM WGXXL1.2.xml"
+    },
+    {
+      "sliderset": "Bikini Replacer - Steel Pauldron Armor (3BA)",
+      "shape": "Abs 7",
+      "label": "",
+      "preset": "(HXR) WBB ASTM WGXXL1.2.xml"
+    },
+    {
+      "sliderset": "Bikini Replacer - Blades Armor (3BA)",
+      "shape": "B2 Front",
+      "label": "",
+      "preset": "HyperBody"
+    },
+    {
+      "sliderset": "BWY 3BA - clothes farmclothes01 torsof",
+      "shape": "torso_0",
+      "label": "",
+      "preset": "HyperPlus"
+    },
+    {
+      "sliderset": "BWY 3BA - clothes merchantclothes torsof",
+      "shape": "merchantdress_0",
+      "label": "",
+      "preset": "HyperPlus"
+    },
+    {
+      "sliderset": "Bikini Replacer - Nord Plate Armor (3BA)",
+      "shape": "T1 buckles",
+      "label": "",
+      "preset": "HyperBody"
+    },
+    {
+      "sliderset": "Bikini Replacer - Nord Plate Armor (3BA)",
+      "shape": "T3 plate left",
+      "label": "",
+      "preset": "HyperBody"
+    }
+  ]
+}
