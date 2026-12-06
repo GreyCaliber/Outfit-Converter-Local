@@ -1,0 +1,60 @@
+Here is a quick 101 Cheat Sheet for the pipeline.
+
+1. Converting Outfits (Normal Everyday Use)
+
+  - Drag-and-Drop: Drag your mod folder or .osp file onto DV Tools.bat and press
+    1 (Convert).
+  - Command Line:
+    py -3 Converter.py "D:\Path\To\ModFolder"
+  - Output: Creates [NoDelete] DV <ModName> alongside your mods and
+    automatically activates it at the bottom of your MO2 profile.
+  - In BodySlide: Filter groups by DV <ModName>, check "Build Morphs", and click
+    Batch Build.
+
+2. Testing Code or Config Changes (Referee Pipeline)
+
+Whenever you tweak a setting in Config.py or modify the engine, use Bench.py to
+check for regressions:
+
+1.  Run the Benchmark:
+
+    py -3 Bench.py run --preview
+
+      - Re-converts your test pack into an isolated folder.
+      - Scores clipping and spikes with the independent judge (Metrics.py).
+      - Updates [NoDelete] DV Bench Preview in BodySlide so you can look at it
+        in 3D.
+      - Automatically prints a Compare Table against your baseline.
+
+2.  Check the Compare Table:
+
+      - Better / Same / Drift: Good (drift = minor noise below significance
+        threshold).
+      - Worse / Regressions: Something broke (spike added, confirmed clip count
+        spiked, or depth grew).
+
+3.  Inspect in BodySlide (3D Check):
+
+      - Filter group by DV Bench Preview and test extreme presets (e.g., ASTM
+        WGXXL, HyperPlus).
+
+4.  Lock in an Improvement (Human Decision Only):
+
+      - If you are happy with the improvements and want to make this your new
+        standard:
+
+    py -3 Bench.py accept latest --human-confirm
+
+    (Type ACCEPT when prompted to lock it as the new baseline).
+
+3. Quick Command Reference
+
+| Goal                                                           | Command                                  |
+| -------------------------------------------------------------- | ---------------------------------------- |
+| **Clean up disk space** (delete cached bench meshes)           | `py -3 Bench.py prune`                   |
+| **Check code determinism** (ensure engine output didn't drift) | `py -3 Golden.py check`                  |
+| **Run unit tests**                                             | `py -3 -m unittest discover -s tests -v` |
+| **Add an `.osp` to the test pack**                             | `py -3 Bench.py add "path\to\file.osp"`  |
+| **Compare judge vs your visual eyes**                          | `py -3 Bench.py validate`                |
+| **Rerun last conversion**                                      | Run `DV Tools.bat` -\> Mode `8`          |
+
