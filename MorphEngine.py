@@ -526,11 +526,15 @@ def limit_delta_stretch(verts, topo, delta, max_ratio, iters=24, floor=0.25, bin
     return d, int(touched.sum())
 
 
-def limit_pose_stretch(verts, topo, shape_deltas, editable_sliders, pose_weights, max_ratio, iters=8, floor=0.25, binding=None, min_len=7.5, min_dev=3.0, target_sliders=None):
+def limit_pose_stretch(
+    verts, topo, shape_deltas, editable_sliders, pose_weights, max_ratio,
+    iters=8, floor=0.25, binding=None, min_len=7.5, min_dev=3.0,
+    target_sliders=None, max_edge_add=None,
+):
     if topo is None or max_ratio <= 0 or len(topo["edges_u"]) == 0:
         return []
     active = [
-        s for s in editable_sliders
+        s for s in sorted(editable_sliders)
         if (target_sliders is None or s in target_sliders)
         and s in shape_deltas
         and abs(float(pose_weights.get(s, 0.0))) >= 0.30
@@ -542,6 +546,8 @@ def limit_pose_stretch(verts, topo, shape_deltas, editable_sliders, pose_weights
     n = len(verts)
     l0 = np.linalg.norm(verts[eu] - verts[ev], axis=1)
     l_lim = np.maximum(min_len, max_ratio * np.maximum(l0, floor))
+    if max_edge_add is not None and max_edge_add > 0:
+        l_lim = np.maximum(min_len, np.minimum(l_lim, l0 + float(max_edge_add)))
     deg = np.maximum(np.bincount(eu, minlength=n) + np.bincount(ev, minlength=n), 1).astype(np.float32)
     inv_deg = 1.0 / deg[:, None]
 
@@ -2156,7 +2162,7 @@ class MorphConformEngine:
                         shape_deltas_dict[s_name][:, 0] += add_x
                         modified_sliders.add(s_name)
 
-        for s_name in modified_sliders:
+        for s_name in sorted(modified_sliders):
             d = self.solve_cleavage_bridge(
                 armor_verts, shape_deltas_dict[s_name], topo,
                 binding=binding, apply_anchors=True,

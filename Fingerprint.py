@@ -2,7 +2,7 @@
 Fingerprint.py — Reproducible Run Fingerprints
 ==============================================
 Captures solver code, result-affecting Config values (including STRESS_PRESETS
-and STRESS_TARGET_MIN_WEIGHT), input identity, and judge version/mode so
+and STRESS_TARGET_MIN_WEIGHT), input identity, and judge version/code/mode so
 comparisons can detect non-comparable runs. Pure stdlib + Config.
 """
 
@@ -21,6 +21,7 @@ RESULT_CONFIG_KEYS = (
     "PATCH_EXISTING_SLIDERS",
     "ENABLE_STRESS_POSE_CALIBRATION",
     "STRETCH_LIMIT_RATIO",
+    "ENABLE_COARSE_STRETCH_FIX",
     "CLEFT_X_LIMIT",
     "RIGID_CHARM_MAX_VERTS",
     "RIGID_CHARM_MAX_EXTENT",
@@ -131,7 +132,14 @@ def build_fingerprint(
     inputs_payload = {"osps": norm_osps, "shapes": norm_shapes}
     inputs_hash = _sha256_short(_canonical_json(inputs_payload))
 
-    judge_payload = {"judge_version": str(judge_version), "check_mode": str(check_mode)}
+    judge_payload = {
+        "judge_version": str(judge_version),
+        "check_mode": str(check_mode),
+        "Metrics.py": hash_file(os.path.join(repo_root, "Metrics.py")),
+        "Report.py": hash_file(os.path.join(repo_root, "Report.py")),
+    }
+    judge_hash = _sha256_short(_canonical_json(judge_payload))
+
     full_payload = {
         "engine": engine_payload,
         "config": config_payload,
@@ -142,7 +150,7 @@ def build_fingerprint(
 
     summary = (
         f"fp={full_hash} eng={engine_version}({engine_hash[:6]}) "
-        f"cfg={config_hash[:6]} in={inputs_hash[:6]} judge={judge_version}[{check_mode}]"
+        f"cfg={config_hash[:6]} in={inputs_hash[:6]} judge={judge_version}[{check_mode}]({judge_hash[:6]})"
     )
     return {
         "hash": full_hash,
@@ -151,6 +159,7 @@ def build_fingerprint(
         "config_hash": config_hash,
         "inputs_hash": inputs_hash,
         "judge_version": str(judge_version),
+        "judge_hash": judge_hash,
         "check_mode": str(check_mode),
         "osp_count": len(norm_osps),
         "shape_count": len(norm_shapes),
@@ -167,6 +176,8 @@ def compare_fingerprints(fp_a, fp_b):
         diffs.append(f"judge_version: {fp_a.get('judge_version')} -> {fp_b.get('judge_version')}")
     if fp_a.get("check_mode") != fp_b.get("check_mode"):
         diffs.append(f"check_mode: {fp_a.get('check_mode')} -> {fp_b.get('check_mode')}")
+    if fp_a.get("judge_hash") and fp_b.get("judge_hash") and fp_a.get("judge_hash") != fp_b.get("judge_hash"):
+        diffs.append(f"judge_code changed ({fp_a.get('judge_hash', '?')[:6]} -> {fp_b.get('judge_hash', '?')[:6]})")
     if fp_a.get("inputs_hash") != fp_b.get("inputs_hash"):
         diffs.append(f"inputs changed ({fp_a.get('inputs_hash', '?')[:6]} -> {fp_b.get('inputs_hash', '?')[:6]})")
     if fp_a.get("engine_hash") != fp_b.get("engine_hash"):

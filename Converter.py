@@ -58,6 +58,7 @@ from Config import (
     DEBUG_SPIKE_DIAG,
     TEST_COPY_SUFFIX,
     STRETCH_LIMIT_RATIO,
+    ENABLE_COARSE_STRETCH_FIX,
     WORKER_CACHE_MAX_SHAPES,
     AUTO_ENABLE_IN_MO2,
     MO2_PLACEMENT,
@@ -1007,7 +1008,7 @@ def process_sliderset(
             if sg.is_body or sg.topo is None:
                 continue
             n_verts = n_sliders = 0
-            for slider_name in editable_sliders[t_name]:
+            for slider_name in sorted(editable_sliders[t_name]):
                 d = shape_deltas[t_name].get(slider_name)
                 if d is None:
                     continue
@@ -1025,7 +1026,18 @@ def process_sliderset(
     pose_seen = {t: {} for t in bindings}
     shape_stress_s = {}
     pose_limited = []
-    pose_stretch_ratio = max(4.5, 2.5 * STRETCH_LIMIT_RATIO) if STRETCH_LIMIT_RATIO > 0 else 0.0
+    if ENABLE_COARSE_STRETCH_FIX and STRETCH_LIMIT_RATIO > 0:
+        pose_stretch_ratio = min(2.6, max(2.0, 1.5 * STRETCH_LIMIT_RATIO))
+        pose_stretch_kwargs = {
+            "iters": 16,
+            "min_len": 4.5,
+            "min_dev": 2.5,
+            "max_edge_add": 6.0,
+        }
+    else:
+        pose_stretch_ratio = max(4.5, 2.5 * STRETCH_LIMIT_RATIO) if STRETCH_LIMIT_RATIO > 0 else 0.0
+        pose_stretch_kwargs = {}
+
     stress_moved_total = remaining_total = 0
     if enable_stress:
         for t_name, sg in bindings.items():
@@ -1042,7 +1054,8 @@ def process_sliderset(
                     mods = limit_pose_stretch(
                         sg.verts, sg.topo, shape_deltas[t_name], editable_sliders[t_name],
                         pose["weights"], pose_stretch_ratio, binding=sg.binding,
-                        target_sliders=pose["targets"],
+                        target_sliders=(None if ENABLE_COARSE_STRETCH_FIX else pose["targets"]),
+                        **pose_stretch_kwargs,
                     )
                     for s in mods:
                         pose_ver[t_name][s] = pose_ver[t_name].get(s, 0) + 1
@@ -1125,7 +1138,7 @@ def process_sliderset(
                         osd_ops.setdefault(full_osd_path, []).append(("set", block_name, (sparse_idx, sparse_dlt)))
 
     if osd_ops is None:
-        for full_osd_path in dirty_osds:
+        for full_osd_path in sorted(dirty_osds):
             ver, live_blocks = osd_cache[full_osd_path]
             write_osd(full_osd_path, live_blocks, version=ver)
 
@@ -1269,7 +1282,7 @@ def plan_sset_groups(osp_files, orig_osd_dir=None):
 
     owner = {}
     for u in units:
-        for k in keys_of[u]:
+        for k in sorted(keys_of[u]):
             if k in owner:
                 parent[find(u)] = find(owner[k])
             else:

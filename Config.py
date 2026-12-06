@@ -96,6 +96,10 @@ DEBUG_SPIKE_DIAG = True
 # Lower = stronger smoothing (1.4), higher = gentler (2.2).
 STRETCH_LIMIT_RATIO = 1.8
 
+# True  = Tighter pose stretch limiter with a coarse-edge cap and no target_sliders restriction
+#         (fixes coarse strap stretches like Imperial Light T1-strap and hem spikes on Blades / Nordic Carved).
+# False = Legacy pose stretch behavior (pose_stretch_ratio = max(4.5, 2.5 * STRETCH_LIMIT_RATIO), targets-only).
+ENABLE_COARSE_STRETCH_FIX = False
 # True  = SliderSets that share an .osd with NO pristine backup in the original mod still run concurrently,
 #         as long as no two of them share an .osd block (same .osd + target name, or same explicit <Data> block).
 #         False = always serial in file order for unbacked shared .osd files.

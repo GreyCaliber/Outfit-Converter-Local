@@ -12,7 +12,7 @@ from scipy.spatial import cKDTree
 from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import connected_components
 
-JUDGE_VERSION = "1.0"
+JUDGE_VERSION = "1.1"
 
 # Numerical & scoring defaults (calibrated later against library scans)
 EPS = 1e-3
@@ -20,6 +20,7 @@ DEFAULT_EPS_REST = 0.05
 DEFAULT_CONTACT_R = 4.0
 DEFAULT_FLOAT_MARGIN = 1.5
 DEFAULT_POKE_MAX_DIST = 2.5
+DEFAULT_QUERY_CHUNK_SIZE = 4096
 
 # Shared distortion constants (matching FindBadShapes.py)
 SMEAR_ANISO = 4.0
@@ -27,6 +28,8 @@ CRUSH_MIN_SCALE = 0.2
 SPIKE_MIN_LEN = 4.0
 SPIKE_MIN_RATIO = 3.0
 SPIKE_REST_FLOOR = 0.25
+SPIKE_DEV_THRESHOLD = 3.0
+SPIKE_MIN_BAD_EDGES = 2
 TRI_MIN_AREA = 0.02
 
 
@@ -185,7 +188,7 @@ def closest_points_on_triangles(pts, v0, v1, v2):
 
 
 # =========================================================================
-# 2. DISTORTION METRICS (SHARED DEFINITION)
+# 2. DISTORTION & SPIKE METRICS (SHARED DEFINITION)
 # =========================================================================
 def _tri_frames(p, tris):
     e1 = p[tris[:, 1]] - p[tris[:, 0]]
@@ -221,12 +224,94 @@ def count_bad_edges(rest_verts, posed_verts, eu, ev, min_len=SPIKE_MIN_LEN, min_
     return int(np.count_nonzero(bad)), worst
 
 
+def compute_spikes(
+    rest_verts,
+    posed_verts,
+    tris=None,
+    eu=None,
+    ev=None,
+    t_dev=SPIKE_DEV_THRESHOLD,
+    min_bad_edges=SPIKE_MIN_BAD_EDGES,
+    min_len=SPIKE_MIN_LEN,
+    min_ratio=SPIKE_MIN_RATIO,
+    floor=SPIKE_REST_FLOOR,
+):
+    """
+    Spec B1 spike metric: a vertex i is a spike when:
+      1. dev_i = ||d_i - mean_{j in N(i)} d_j|| >= t_dev, and
+      2. at least min_bad_edges incident undirected edges satisfy the stretched-edge rule.
+    """
+    rest = np.asarray(rest_verts, dtype=np.float64)
+    posed = np.asarray(posed_verts, dtype=np.float64)
+    n = len(rest)
+    if n == 0:
+        return {
+            "spike_verts": 0,
+            "spike_max_dev": 0.0,
+            "spike_mask": np.zeros(0, dtype=bool),
+            "vert_dev": np.zeros(0, dtype=np.float64),
+        }
+    if eu is None or ev is None:
+        if tris is None or len(tris) == 0:
+            return {
+                "spike_verts": 0,
+                "spike_max_dev": 0.0,
+                "spike_mask": np.zeros(n, dtype=bool),
+                "vert_dev": np.zeros(n, dtype=np.float64),
+            }
+        eu, ev = unique_edges(tris)
+    if len(eu) == 0:
+        return {
+            "spike_verts": 0,
+            "spike_max_dev": 0.0,
+            "spike_mask": np.zeros(n, dtype=bool),
+            "vert_dev": np.zeros(n, dtype=np.float64),
+        }
+
+    disp = posed - rest
+    l0 = np.linalg.norm(rest[eu] - rest[ev], axis=1)
+    l1 = np.linalg.norm(posed[eu] - posed[ev], axis=1)
+    bad = (l1 > min_len) & (l1 > min_ratio * np.maximum(l0, floor))
+    if np.any(bad):
+        bad_edge_counts = np.bincount(eu[bad], minlength=n) + np.bincount(ev[bad], minlength=n)
+    else:
+        bad_edge_counts = np.zeros(n, dtype=np.int32)
+
+    deg = np.bincount(eu, minlength=n) + np.bincount(ev, minlength=n)
+    nb_sum = np.zeros((n, 3), dtype=np.float64)
+    np.add.at(nb_sum, eu, disp[ev])
+    np.add.at(nb_sum, ev, disp[eu])
+    has_nbr = deg > 0
+    nb_mean = np.zeros((n, 3), dtype=np.float64)
+    nb_mean[has_nbr] = nb_sum[has_nbr] / deg[has_nbr, None]
+    vert_dev = np.where(has_nbr, np.linalg.norm(disp - nb_mean, axis=1), 0.0)
+
+    spike_mask = (vert_dev >= t_dev) & (bad_edge_counts >= min_bad_edges)
+    spike_verts = int(np.count_nonzero(spike_mask))
+    spike_max_dev = float(vert_dev[spike_mask].max()) if spike_verts > 0 else 0.0
+    return {
+        "spike_verts": spike_verts,
+        "spike_max_dev": spike_max_dev,
+        "spike_mask": spike_mask,
+        "vert_dev": vert_dev,
+    }
+
+
 def compute_distortion(rest_verts, posed_verts, tris, eu=None, ev=None):
     rest = np.asarray(rest_verts, dtype=np.float64)
     posed = np.asarray(posed_verts, dtype=np.float64)
     tris = np.asarray(tris, dtype=np.int32)
     if len(rest) == 0 or len(tris) == 0:
-        return {"smear": 0, "crush": 0, "stretch_edges": 0, "worst_edge_stretch": 0.0, "median_scale": 1.0, "max_move": 0.0}
+        return {
+            "smear": 0,
+            "crush": 0,
+            "stretch_edges": 0,
+            "worst_edge_stretch": 0.0,
+            "spike_verts": 0,
+            "spike_max_dev": 0.0,
+            "median_scale": 1.0,
+            "max_move": 0.0,
+        }
 
     if eu is None or ev is None:
         eu, ev = unique_edges(tris)
@@ -237,11 +322,14 @@ def compute_distortion(rest_verts, posed_verts, tris, eu=None, ev=None):
     smear = int(np.count_nonzero(ok & (aniso > SMEAR_ANISO)))
     crush = int(np.count_nonzero(ok & (s_min < CRUSH_MIN_SCALE)))
     bad_edges, worst_stretch = count_bad_edges(rest, posed, eu, ev)
+    spikes = compute_spikes(rest, posed, eu=eu, ev=ev)
     return {
         "smear": smear,
         "crush": crush,
         "stretch_edges": bad_edges,
         "worst_edge_stretch": worst_stretch,
+        "spike_verts": spikes["spike_verts"],
+        "spike_max_dev": spikes["spike_max_dev"],
         "median_scale": float(np.median(s_max[ok])) if np.any(ok) else 1.0,
         "max_move": float(np.linalg.norm(posed - rest, axis=1).max()),
     }
@@ -311,23 +399,8 @@ def prepare_body_surface(body_verts, body_tris, body_normals=None):
     )
 
 
-def query_signed_distance(pts, body_surf, eps=EPS, k_tri=16, k_vert=4):
-    """
-    Evaluates signed distance (positive = outside body surface) at query points pts (P, 3).
-    Returns dict with signed_dist, min_dist, is_viol, confirmed, suspect, nearest_tri.
-    """
-    pts = np.asarray(pts, dtype=np.float64)
+def _query_signed_distance_chunk(pts, body_surf, eps=EPS, k_tri=16, k_vert=4):
     p_count = len(pts)
-    if p_count == 0:
-        empty_f = np.zeros(0, dtype=np.float64)
-        empty_b = np.zeros(0, dtype=bool)
-        empty_i = np.zeros(0, dtype=np.int32)
-        return {
-            "signed_dist": empty_f, "min_dist": empty_f,
-            "is_viol": empty_b, "confirmed": empty_b, "suspect": empty_b,
-            "nearest_tri": empty_i,
-        }
-
     kt = min(k_tri, len(body_surf.tri_centers))
     _, cand_t = body_surf.tri_tree.query(pts, k=kt)
     if kt == 1:
@@ -384,9 +457,55 @@ def query_signed_distance(pts, body_surf, eps=EPS, k_tri=16, k_vert=4):
     confirmed = is_viol & (~any_pos_near)
     suspect = is_viol & any_pos_near
 
+    return signed_dist, d_min, is_viol, confirmed, suspect, nearest_tri
+
+
+def query_signed_distance(pts, body_surf, eps=EPS, k_tri=16, k_vert=4, chunk_size=DEFAULT_QUERY_CHUNK_SIZE):
+    """
+    Evaluates signed distance (positive = outside body surface) at query points pts (P, 3).
+    Uses row-wise chunking to cap peak memory while remaining bit-identical to unchunked evaluation.
+    Returns dict with signed_dist, min_dist, is_viol, confirmed, suspect, nearest_tri.
+    """
+    pts = np.asarray(pts, dtype=np.float64)
+    p_count = len(pts)
+    if p_count == 0:
+        empty_f = np.zeros(0, dtype=np.float64)
+        empty_b = np.zeros(0, dtype=bool)
+        empty_i = np.zeros(0, dtype=np.int32)
+        return {
+            "signed_dist": empty_f, "min_dist": empty_f,
+            "is_viol": empty_b, "confirmed": empty_b, "suspect": empty_b,
+            "nearest_tri": empty_i,
+        }
+
+    if chunk_size is None or chunk_size <= 0 or p_count <= chunk_size:
+        sd, dm, iv, cf, sp, nt = _query_signed_distance_chunk(pts, body_surf, eps=eps, k_tri=k_tri, k_vert=k_vert)
+        return {
+            "signed_dist": sd, "min_dist": dm,
+            "is_viol": iv, "confirmed": cf, "suspect": sp,
+            "nearest_tri": nt,
+        }
+
+    signed_dist = np.empty(p_count, dtype=np.float64)
+    min_dist = np.empty(p_count, dtype=np.float64)
+    is_viol = np.empty(p_count, dtype=bool)
+    confirmed = np.empty(p_count, dtype=bool)
+    suspect = np.empty(p_count, dtype=bool)
+    nearest_tri = np.empty(p_count, dtype=np.int32)
+
+    for start in range(0, p_count, int(chunk_size)):
+        end = min(start + int(chunk_size), p_count)
+        sd, dm, iv, cf, sp, nt = _query_signed_distance_chunk(pts[start:end], body_surf, eps=eps, k_tri=k_tri, k_vert=k_vert)
+        signed_dist[start:end] = sd
+        min_dist[start:end] = dm
+        is_viol[start:end] = iv
+        confirmed[start:end] = cf
+        suspect[start:end] = sp
+        nearest_tri[start:end] = nt
+
     return {
         "signed_dist": signed_dist,
-        "min_dist": d_min,
+        "min_dist": min_dist,
         "is_viol": is_viol,
         "confirmed": confirmed,
         "suspect": suspect,
@@ -394,33 +513,60 @@ def query_signed_distance(pts, body_surf, eps=EPS, k_tri=16, k_vert=4):
     }
 
 
-def _body_poke_mask(body_surf, cloth_verts, cloth_tris, max_dist=DEFAULT_POKE_MAX_DIST, eps=EPS, k_c=8):
+def _body_poke_mask(
+    body_surf,
+    cloth_verts,
+    cloth_tris,
+    max_dist=DEFAULT_POKE_MAX_DIST,
+    eps=EPS,
+    k_c=8,
+    chunk_size=DEFAULT_QUERY_CHUNK_SIZE,
+):
     """Body vertices sitting on the outer side of a nearby cloth triangle's interior."""
+    out = np.zeros(len(body_surf.verts), dtype=bool)
     if len(cloth_tris) == 0 or len(cloth_verts) == 0:
-        return np.zeros(len(body_surf.verts), dtype=bool)
+        return out
     cloth_verts = np.asarray(cloth_verts, dtype=np.float64)
     cloth_tris = np.asarray(cloth_tris, dtype=np.int32)
+
+    used_verts = cloth_verts[np.unique(cloth_tris)]
+    bmin = used_verts.min(axis=0) - max_dist
+    bmax = used_verts.max(axis=0) + max_dist
+    in_box = np.all((body_surf.verts >= bmin) & (body_surf.verts <= bmax), axis=1)
+    if not np.any(in_box):
+        return out
+    b_idx = np.where(in_box)[0]
+    b_pts = body_surf.verts[b_idx]
+    b_norms = body_surf.vert_normals[b_idx]
+
     c_centers = (cloth_verts[cloth_tris[:, 0]] + cloth_verts[cloth_tris[:, 1]] + cloth_verts[cloth_tris[:, 2]]) / 3.0
     c_norms = compute_face_normals(cloth_verts, cloth_tris)
     c_tree = cKDTree(c_centers, balanced_tree=False)
-
     kc = min(k_c, len(cloth_tris))
-    _, cand = c_tree.query(body_surf.verts, k=kc)
-    if kc == 1:
-        cand = cand[:, None]
 
-    ct = cloth_tris[cand]
-    cp, bu, bv, bw = closest_points_on_triangles(
-        body_surf.verts, cloth_verts[ct[:, :, 0]], cloth_verts[ct[:, :, 1]], cloth_verts[ct[:, :, 2]]
-    )
-    diff = body_surf.verts[:, None, :] - cp
-    dists = np.linalg.norm(diff, axis=2)
-    cn = c_norms[cand]
-    sd = np.einsum("bkj,bkj->bk", diff, cn)
-    bn_dot = np.einsum("bj,bkj->bk", body_surf.vert_normals, cn)
-    interior = (bu > 0.02) & (bv > 0.02) & (bw > 0.02)
-    poke = interior & (bn_dot > 0.25) & (sd > eps) & (dists < max_dist)
-    return np.any(poke, axis=1)
+    step = len(b_idx) if (chunk_size is None or chunk_size <= 0) else int(chunk_size)
+    for start in range(0, len(b_idx), step):
+        end = min(start + step, len(b_idx))
+        pts_c = b_pts[start:end]
+        norms_c = b_norms[start:end]
+
+        _, cand = c_tree.query(pts_c, k=kc)
+        if kc == 1:
+            cand = cand[:, None]
+
+        ct = cloth_tris[cand]
+        cp, bu, bv, bw = closest_points_on_triangles(
+            pts_c, cloth_verts[ct[:, :, 0]], cloth_verts[ct[:, :, 1]], cloth_verts[ct[:, :, 2]]
+        )
+        diff = pts_c[:, None, :] - cp
+        dists = np.linalg.norm(diff, axis=2)
+        cn = c_norms[cand]
+        sd = np.einsum("bkj,bkj->bk", diff, cn)
+        bn_dot = np.einsum("bj,bkj->bk", norms_c, cn)
+        interior = (bu > 0.02) & (bv > 0.02) & (bw > 0.02)
+        poke = interior & (bn_dot > 0.25) & (sd > eps) & (dists < max_dist)
+        out[b_idx[start:end]] = np.any(poke, axis=1)
+    return out
 
 
 def build_rest_oracle(rest_verts, rest_tris, rest_body_surf, eps_rest=DEFAULT_EPS_REST, poke_max_dist=DEFAULT_POKE_MAX_DIST):
@@ -545,6 +691,7 @@ def _coincident_seam_pairs(verts):
 class PoseScore:
     pose_key: str
     n_contact: int
+    tris_count: int
     area_contact: float
     pen_confirmed: int
     pen_suspect: int
@@ -557,6 +704,8 @@ class PoseScore:
     crush: int
     stretch_edges: int
     worst_edge_stretch: float
+    spike_verts: int
+    spike_max_dev: float
     float_n: int
     grow: float
     mid_cross: int
@@ -661,7 +810,7 @@ def score_shape_pose(
     new_poke = poke_mask & (~oracle["rest_body_poke"])
     body_poke = int(np.count_nonzero(new_poke))
 
-    # Distortion
+    # Distortion & spikes
     dist_m = compute_distortion(rest, posed, tris, eu=eu, ev=ev)
 
     # Float (over-push): near body at rest & pushed much further out than rest clearance
@@ -694,6 +843,7 @@ def score_shape_pose(
     return PoseScore(
         pose_key=pose_key,
         n_contact=int(np.count_nonzero(contact_mask)),
+        tris_count=len(tris),
         area_contact=float(v_areas[contact_mask].sum()),
         pen_confirmed=int(np.count_nonzero(v_conf)),
         pen_suspect=int(np.count_nonzero(v_susp)),
@@ -706,6 +856,8 @@ def score_shape_pose(
         crush=dist_m["crush"],
         stretch_edges=dist_m["stretch_edges"],
         worst_edge_stretch=dist_m["worst_edge_stretch"],
+        spike_verts=dist_m["spike_verts"],
+        spike_max_dev=dist_m["spike_max_dev"],
         float_n=float_n,
         grow=grow,
         mid_cross=mid_cross,
@@ -759,6 +911,6 @@ def score_shape_across_poses(
 
     worst = max(
         scores,
-        key=lambda s: (s.pen_confirmed, s.pen_tris, s.pen_max, s.crush, s.stretch_edges, s.body_poke),
+        key=lambda s: (s.pen_confirmed, s.pen_tris, s.pen_max, s.spike_verts, s.crush, s.stretch_edges, s.body_poke),
     ) if scores else None
     return scores, worst

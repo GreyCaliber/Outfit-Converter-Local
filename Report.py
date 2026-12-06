@@ -1,16 +1,28 @@
 """
-Report.py — Stable Finding IDs, Short Reports (<=60 lines), Compare Tables & Experiment Log
-==========================================================================================
-Pure stdlib. Guarantees compact default reports so output stays easy to read and diff cleanly.
+Report.py — Stable Finding IDs, Short Reports (<=60 lines), Compare v2 & Experiment Log
+=======================================================================================
+Pure stdlib (+ Fingerprint). Guarantees compact default reports (<=60 lines) and
+implements Spec Addendum B2/B3 Compare v2 gates (drift vs regression, per-pose ratchet,
+temporary-preset caps, missing-shape checks, and identical-mesh grouping).
 """
 
 from datetime import datetime, timezone
 import json
 import os
+from statistics import median
 
 from Fingerprint import compare_fingerprints
 
 DEFAULT_MAX_LINES = 60
+DEFAULT_TEMP_PRESETS = {"DevourmentBelly", "BVore", "HyperBVore"}
+# (max_depth, max_confirmed_pct_of_contact)
+DEFAULT_TEMP_CAPS = {
+    "BVore": (5.0, 13.0),
+    "HyperBVore": (5.0, 14.0),
+    "DevourmentBelly": (20.0, 29.0),
+    "_default": (20.0, 29.0),
+}
+TEMP_EDGE_PROXY_CAP = 20.0
 
 
 def _clean_seg(text):
@@ -26,14 +38,22 @@ def make_finding_id(mod_name, osp_rel, sliderset, shape, pose_key="", cluster_la
     return "/".join(p for p in parts if p)
 
 
-def _short_label(rec):
+def _short_label(rec, extra_count=0):
     sset = rec.get("sliderset") or ""
     shape = rec.get("shape") or ""
     pose = rec.get("pose_key") or ""
+    for prefix in ("Bikini Replacer (TEWOBA) - ", "Bikini Replacer - ", "BWY 3BA - clothes "):
+        if sset.startswith(prefix):
+            sset = sset[len(prefix):]
+            break
+    if sset.endswith(" (3BA)"):
+        sset = sset[:-6]
     if sset and shape:
         base = f"{sset} / {shape}"
     else:
         base = rec.get("key") or shape or sset or "?"
+    if extra_count > 0:
+        base = f"{base} (+{extra_count})"
     if pose:
         base = f"{base} [{pose}]"
     return base
@@ -49,62 +69,126 @@ def _fit_lines(header_lines, row_lines, footer_lines, max_lines=DEFAULT_MAX_LINE
     return "\n".join(header_lines + row_lines[:keep] + [note] + footer_lines)
 
 
+def _smear_pct(rec):
+    tris = max(int(rec.get("tris_count", 0)), 1)
+    return (100.0 * int(rec.get("smear", 0)) / tris) if rec.get("tris_count") else 0.0
+
+
+def _conf_pct(rec):
+    n_c = int(rec.get("n_contact", 0))
+    if n_c <= 0:
+        return 0.0
+    return 100.0 * int(rec.get("pen_confirmed", 0)) / n_c
+
+
+def _mesh_group_key(rec):
+    mh = rec.get("mesh_hash") or ""
+    dh = rec.get("delta_hash") or ""
+    if mh and dh:
+        return ("md", mh, dh)
+    return ("key", str(rec.get("key", "")))
+
+
+def group_identical_records(records):
+    """Groups records with identical (mesh_hash, delta_hash) into [(rep_rec, alias_keys), ...]."""
+    groups = {}
+    order = []
+    for rec in sorted(records, key=lambda r: str(r.get("key", ""))):
+        gk = _mesh_group_key(rec)
+        if gk not in groups:
+            groups[gk] = [rec]
+            order.append(gk)
+        else:
+            groups[gk].append(rec)
+    out = []
+    for gk in order:
+        items = groups[gk]
+        out.append((items[0], [r.get("key", "") for r in items]))
+    return out
+
+
 def _sort_key_worst(rec):
-    return (
-        -int(rec.get("pen_confirmed", 0)),
-        -float(rec.get("pen_max", 0.0)),
-        -int(rec.get("crush", 0)),
-        -int(rec.get("stretch_edges", 0)),
-        -int(rec.get("body_poke", 0)),
-        str(rec.get("key", "")),
+    pen_pct = _conf_pct(rec)
+    smear_pct = _smear_pct(rec)
+    spk = int(rec.get("spike_verts", 0))
+    spk_dev = float(rec.get("spike_max_dev", 0.0))
+    severity = (
+        int(rec.get("pen_confirmed", 0))
+        + 15.0 * float(rec.get("pen_max", 0.0))
+        + 10.0 * pen_pct
+        + 40.0 * spk
+        + 15.0 * spk_dev
+        + 8.0 * int(rec.get("crush", 0))
+        + 6.0 * smear_pct
     )
+    return (-severity, -int(rec.get("pen_confirmed", 0)), str(rec.get("key", "")))
 
 
-def format_summary_report(records, fingerprint, title="DV Clipping Check", max_lines=DEFAULT_MAX_LINES, top_n=25):
+def format_summary_report(
+    records,
+    fingerprint,
+    title="DV Clipping Check",
+    max_lines=DEFAULT_MAX_LINES,
+    top_n=25,
+    temp_summary=None,
+    ignored_shapes=None,
+):
     """Formats a deterministic <=60-line summary report from worst-pose shape scorecards."""
     fp_line = fingerprint.get("summary", str(fingerprint)) if isinstance(fingerprint, dict) else str(fingerprint)
-    ordered = sorted(records, key=_sort_key_worst)
+    grouped = group_identical_records(records)
+    ordered = sorted(grouped, key=lambda item: _sort_key_worst(item[0]))
 
     total_shapes = len(ordered)
     clean_shapes = sum(
-        1 for r in ordered
+        1 for r, _ in ordered
         if r.get("pen_confirmed", 0) == 0 and r.get("pen_tris", 0) == 0
-        and r.get("crush", 0) == 0 and r.get("stretch_edges", 0) == 0 and r.get("body_poke", 0) == 0
+        and r.get("spike_verts", 0) == 0 and r.get("crush", 0) == 0
     )
-    clip_shapes = sum(1 for r in ordered if r.get("pen_confirmed", 0) > 0 or r.get("pen_tris", 0) > 0)
-    tot_conf = sum(int(r.get("pen_confirmed", 0)) for r in ordered)
-    tot_susp = sum(int(r.get("pen_suspect", 0)) for r in ordered)
-    tot_poke = sum(int(r.get("body_poke", 0)) for r in ordered)
-    tot_crush = sum(int(r.get("crush", 0)) for r in ordered)
-    tot_edges = sum(int(r.get("stretch_edges", 0)) for r in ordered)
-    worst_depth = max((float(r.get("pen_max", 0.0)) for r in ordered), default=0.0)
+    clip_shapes = sum(1 for r, _ in ordered if r.get("pen_confirmed", 0) > 0 or r.get("pen_tris", 0) > 0)
+    tot_conf = sum(int(r.get("pen_confirmed", 0)) for r, _ in ordered)
+    tot_susp = sum(int(r.get("pen_suspect", 0)) for r, _ in ordered)
+    tot_spikes = sum(int(r.get("spike_verts", 0)) for r, _ in ordered)
+    tot_crush = sum(int(r.get("crush", 0)) for r, _ in ordered)
+    worst_depth = max((float(r.get("pen_max", 0.0)) for r, _ in ordered), default=0.0)
+    worst_edge = max((float(r.get("worst_edge_stretch", 0.0)) for r, _ in ordered), default=0.0)
 
     header = [
         f"# {title}",
         f"Fingerprint: {fp_line}",
-        (
-            f"Shapes: {total_shapes} ({clean_shapes} clean, {clip_shapes} clipping) | "
-            f"Confirmed verts: {tot_conf} (max depth {worst_depth:.3f}) | Suspect: {tot_susp} | "
-            f"BodyPoke: {tot_poke} | Crush: {tot_crush} | BadEdges: {tot_edges}"
-        ),
-        "",
-        "Worst shapes:",
-        f"{'Shape / Pose':<44} {'Conf':>5} {'Susp':>5} {'Tris':>5} {'MaxD':>6} {'Poke':>5} {'Crsh':>5} {'Edge':>5} {'Grow':>5}  Clusters",
-        "-" * 114,
     ]
+    if ignored_shapes:
+        shown = ", ".join(ignored_shapes[:6]) + (f" (+{len(ignored_shapes) - 6})" if len(ignored_shapes) > 6 else "")
+        header.append(f"Ignored helper shapes ({len(ignored_shapes)}): {shown}")
+    header.append(
+        f"Permanent presets -> Shapes: {total_shapes} ({clean_shapes} clean, {clip_shapes} clipping) | "
+        f"Conf: {tot_conf} (maxD {worst_depth:.2f}) | Susp: {tot_susp} | Spikes: {tot_spikes} | "
+        f"Crush: {tot_crush} | MaxEdge: {worst_edge:.1f}"
+    )
+    if temp_summary:
+        header.append(
+            f"Temporary (Devourment/BVore) -> clip: {temp_summary.get('clip_shapes', 0)}/{total_shapes} | "
+            f"conf: {temp_summary.get('tot_conf', 0)} (maxD {temp_summary.get('max_depth', 0.0):.2f}) | "
+            f"Spikes: {temp_summary.get('tot_spikes', 0)} | MaxEdge: {temp_summary.get('max_edge', 0.0):.1f}"
+        )
+    header.extend([
+        "",
+        "Worst shapes (permanent presets):",
+        f"{'Outfit / Shape [Pose]':<44} {'Conf':>5} {'Conf%':>6} {'MaxD':>5} {'Spk':>4} {'Crsh':>4} {'Smr%':>5} {'wEdge':>6}  Clusters",
+        "-" * 112,
+    ])
 
     offenders = [
-        r for r in ordered
+        (r, aliases) for r, aliases in ordered
         if (
             r.get("pen_confirmed", 0) > 0 or r.get("pen_tris", 0) > 0
-            or r.get("pen_suspect", 0) > 0 or r.get("crush", 0) > 0
-            or r.get("stretch_edges", 0) > 0 or r.get("body_poke", 0) > 0
+            or r.get("spike_verts", 0) > 0 or r.get("crush", 0) > 0
+            or _smear_pct(r) >= 15.0
         )
     ]
 
     rows = []
-    for r in offenders[:top_n]:
-        label = _short_label(r)
+    for r, aliases in offenders[:top_n]:
+        label = _short_label(r, extra_count=len(aliases) - 1)
         if len(label) > 43:
             label = label[:40] + "..."
         clusters = r.get("clusters") or []
@@ -112,10 +196,9 @@ def format_summary_report(records, fingerprint, title="DV Clipping Check", max_l
         if len(clusters) > 2:
             cl_str += f" +{len(clusters) - 2}"
         rows.append(
-            f"{label:<44} {int(r.get('pen_confirmed', 0)):>5} {int(r.get('pen_suspect', 0)):>5} "
-            f"{int(r.get('pen_tris', 0)):>5} {float(r.get('pen_max', 0.0)):>6.2f} "
-            f"{int(r.get('body_poke', 0)):>5} {int(r.get('crush', 0)):>5} "
-            f"{int(r.get('stretch_edges', 0)):>5} {float(r.get('grow', 0.0)):>5.2f}  {cl_str}"
+            f"{label:<44} {int(r.get('pen_confirmed', 0)):>5} {_conf_pct(r):>5.1f}% {float(r.get('pen_max', 0.0)):>5.2f} "
+            f"{int(r.get('spike_verts', 0)):>4} {int(r.get('crush', 0)):>4} {_smear_pct(r):>5.1f} "
+            f"{float(r.get('worst_edge_stretch', 0.0)):>6.1f}  {cl_str}"
         )
 
     if not rows:
@@ -124,94 +207,318 @@ def format_summary_report(records, fingerprint, title="DV Clipping Check", max_l
     return _fit_lines(header, rows, [], max_lines=max_lines)
 
 
-def _score_tuple(rec):
-    return (
-        int(rec.get("pen_confirmed", 0)),
-        int(rec.get("pen_tris", 0)),
-        round(float(rec.get("pen_max", 0.0)), 3),
-        int(rec.get("crush", 0)),
-        int(rec.get("stretch_edges", 0)),
-        int(rec.get("body_poke", 0)),
-    )
+def _pose_base_name(pose_key):
+    return str(pose_key or "").split("@", 1)[0]
 
 
-def classify_change(rec_a, rec_b, depth_tol=0.001):
-    """Compares before (A) vs after (B). Returns ('better' | 'same' | 'worse', is_regression)."""
-    ca, cb = int(rec_a.get("pen_confirmed", 0)), int(rec_b.get("pen_confirmed", 0))
-    ta, tb = int(rec_a.get("pen_tris", 0)), int(rec_b.get("pen_tris", 0))
-    da, db = float(rec_a.get("pen_max", 0.0)), float(rec_b.get("pen_max", 0.0))
-    cra, crb = int(rec_a.get("crush", 0)), int(rec_b.get("crush", 0))
-    ea, eb = int(rec_a.get("stretch_edges", 0)), int(rec_b.get("stretch_edges", 0))
-    pa, pb = int(rec_a.get("body_poke", 0)), int(rec_b.get("body_poke", 0))
+def _temp_cap_for(pose_key, temp_caps):
+    caps = temp_caps or DEFAULT_TEMP_CAPS
+    base = _pose_base_name(pose_key)
+    if base in caps:
+        return caps[base]
+    return caps.get("_default", (20.0, 29.0))
 
-    worse = (
-        cb > ca
-        or tb > ta
-        or (db - da) > depth_tol
-        or crb > cra
-        or eb > ea
-        or pb > pa
-    )
-    better = (
-        cb < ca
-        or tb < ta
-        or (da - db) > depth_tol
-        or crb < cra
-        or eb < ea
-        or pb < pa
-    )
-    if worse and not better:
+
+def classify_pose_change(pose_a, pose_b, is_temp=False, temp_caps=None, n_contact_a=0, n_contact_b=0):
+    """
+    Compares one matched pose under Spec B2/B3.
+    Returns dict: {status, is_regression, improved, regressed, drift, pose_key}.
+    """
+    ca, cb = int(pose_a.get("pen_confirmed", 0)), int(pose_b.get("pen_confirmed", 0))
+    ta, tb = int(pose_a.get("pen_tris", 0)), int(pose_b.get("pen_tris", 0))
+    da, db = float(pose_a.get("pen_max", 0.0)), float(pose_b.get("pen_max", 0.0))
+    cra, crb = int(pose_a.get("crush", 0)), int(pose_b.get("crush", 0))
+
+    has_spikes = ("spike_verts" in pose_a) and ("spike_verts" in pose_b)
+    sa = int(pose_a.get("spike_verts", 0))
+    sb = int(pose_b.get("spike_verts", 0))
+    ea, eb = float(pose_a.get("worst_edge_stretch", 0.0)), float(pose_b.get("worst_edge_stretch", 0.0))
+
+    regressed = False
+    improved = False
+    drift = False
+
+    if has_spikes:
+        if sb > sa:
+            regressed = True
+        elif sb < sa:
+            improved = True
+
+    if is_temp:
+        cap_d, cap_pct = _temp_cap_for(pose_b.get("pose_key", pose_a.get("pose_key", "")), temp_caps)
+        nc_a = int(pose_a.get("n_contact", n_contact_a) or 0)
+        nc_b = int(pose_b.get("n_contact", n_contact_b) or 0)
+        pct_a = (100.0 * ca / nc_a) if nc_a > 0 else 0.0
+        pct_b = (100.0 * cb / nc_b) if nc_b > 0 else 0.0
+
+        if not has_spikes:
+            # B2 pre-WP13 proxy fallback only when baseline lacks spike_verts
+            if eb > TEMP_EDGE_PROXY_CAP and eb > ea + 0.5:
+                regressed = True
+
+        over_cap_a = (da > cap_d) or (nc_a > 0 and pct_a > cap_pct)
+        over_cap_b = (db > cap_d) or (nc_b > 0 and pct_b > cap_pct)
+
+        if over_cap_b:
+            if not over_cap_a:
+                regressed = True
+            else:
+                ratchet_c = max(3, 0.10 * ca)
+                if (cb - ca) > ratchet_c or (db - da) > 0.5:
+                    regressed = True
+        elif over_cap_a and not over_cap_b:
+            improved = True
+
+        if (cb != ca) or (tb != ta) or (abs(db - da) > 1e-4) or (sb != sa):
+            drift = True
+    else:
+        sig_c = max(3.0, 0.05 * ca)
+        sig_t = max(3.0, 0.05 * ta)
+        sig_cr = max(2.0, 0.10 * cra)
+
+        if (cb - ca) >= sig_c or (tb - ta) >= sig_t or (db - da) >= 0.25 or (crb - cra) >= sig_cr:
+            regressed = True
+        if (ca - cb) >= sig_c or (ta - tb) >= sig_t or (da - db) >= 0.25 or (cra - crb) >= sig_cr:
+            improved = True
+        if (cb != ca) or (tb != ta) or (abs(db - da) > 1e-4) or (crb != cra) or (sb != sa):
+            drift = True
+
+    if regressed and improved:
+        status = "mixed"
+    elif regressed:
         status = "worse"
-    elif better and not worse:
+    elif improved:
         status = "better"
-    elif worse and better:
-        # Mixed change: treat increased confirmed clipping or crush as worse
-        status = "worse" if (cb > ca or crb > cra or (db - da) > depth_tol) else "better"
+    elif drift:
+        status = "drift"
     else:
         status = "same"
 
-    was_clean = (ca == 0 and ta == 0 and cra == 0 and ea == 0 and pa == 0)
-    is_regression = (status == "worse") or (was_clean and (cb > 0 or tb > 0 or crb > 0 or eb > 0 or pb > 0))
-    return status, is_regression
+    return {
+        "pose_key": pose_b.get("pose_key") or pose_a.get("pose_key") or "",
+        "status": status,
+        "is_regression": regressed,
+        "improved": improved,
+        "regressed": regressed,
+        "drift": drift,
+    }
 
 
-def format_compare_report(records_a, records_b, fp_a, fp_b, label_a="Before", label_b="After", max_lines=DEFAULT_MAX_LINES):
-    """Formats a <=60-line before/after comparison table and returns (text, summary_dict)."""
+def classify_change_detailed(rec_a, rec_b, temp_names=None, temp_caps=None):
+    """Per-pose B2/B3 evaluation of a shape record pair."""
+    t_names = set(temp_names) if temp_names is not None else DEFAULT_TEMP_PRESETS
+    nc_a = int(rec_a.get("n_contact", 0) or 0)
+    nc_b = int(rec_b.get("n_contact", 0) or 0)
+
+    poses_a = {p["pose_key"]: p for p in rec_a.get("per_pose", []) if "pose_key" in p}
+    poses_b = {p["pose_key"]: p for p in rec_b.get("per_pose", []) if "pose_key" in p}
+    common_poses = sorted(set(poses_a) & set(poses_b))
+
+    if not common_poses:
+        pa = dict(rec_a)
+        pb = dict(rec_b)
+        pk = pb.get("pose_key") or pa.get("pose_key") or "pose@1.0"
+        pa.setdefault("pose_key", pk)
+        pb.setdefault("pose_key", pk)
+        res = classify_pose_change(
+            pa, pb,
+            is_temp=(_pose_base_name(pk) in t_names),
+            temp_caps=temp_caps,
+            n_contact_a=nc_a,
+            n_contact_b=nc_b,
+        )
+        return {
+            "status": res["status"],
+            "is_regression": res["is_regression"],
+            "display_pose": pk,
+            "pose_a": pa,
+            "pose_b": pb,
+            "pose_results": [res],
+        }
+
+    pose_results = []
+    worst_reg = None
+    best_imp = None
+    for pk in common_poses:
+        pa, pb = poses_a[pk], poses_b[pk]
+        r = classify_pose_change(
+            pa, pb,
+            is_temp=(_pose_base_name(pk) in t_names),
+            temp_caps=temp_caps,
+            n_contact_a=nc_a,
+            n_contact_b=nc_b,
+        )
+        pose_results.append(r)
+        if r["regressed"]:
+            score = (
+                int(pb.get("spike_verts", 0)) - int(pa.get("spike_verts", 0)),
+                int(pb.get("pen_confirmed", 0)) - int(pa.get("pen_confirmed", 0)),
+                float(pb.get("pen_max", 0.0)) - float(pa.get("pen_max", 0.0)),
+            )
+            if worst_reg is None or score > worst_reg[0]:
+                worst_reg = (score, pk, pa, pb)
+        elif r["improved"]:
+            score = (
+                int(pa.get("spike_verts", 0)) - int(pb.get("spike_verts", 0)),
+                int(pa.get("pen_confirmed", 0)) - int(pb.get("pen_confirmed", 0)),
+                float(pa.get("pen_max", 0.0)) - float(pb.get("pen_max", 0.0)),
+            )
+            if best_imp is None or score > best_imp[0]:
+                best_imp = (score, pk, pa, pb)
+
+    any_reg = any(r["regressed"] for r in pose_results)
+    any_imp = any(r["improved"] for r in pose_results)
+    any_drift = any(r["drift"] for r in pose_results)
+
+    if any_reg and any_imp:
+        status = "mixed"
+    elif any_reg:
+        status = "worse"
+    elif any_imp:
+        status = "better"
+    elif any_drift:
+        status = "drift"
+    else:
+        status = "same"
+
+    if worst_reg is not None:
+        _, disp_pk, disp_a, disp_b = worst_reg
+    elif best_imp is not None:
+        _, disp_pk, disp_a, disp_b = best_imp
+    else:
+        disp_pk = rec_b.get("pose_key") or common_poses[0]
+        disp_a = poses_a.get(disp_pk, rec_a)
+        disp_b = poses_b.get(disp_pk, rec_b)
+
+    return {
+        "status": status,
+        "is_regression": any_reg,
+        "display_pose": disp_pk,
+        "pose_a": disp_a,
+        "pose_b": disp_b,
+        "pose_results": pose_results,
+    }
+
+
+def classify_change(rec_a, rec_b, temp_names=None, temp_caps=None):
+    """Returns (status, is_regression) under Compare v2."""
+    d = classify_change_detailed(rec_a, rec_b, temp_names=temp_names, temp_caps=temp_caps)
+    return d["status"], d["is_regression"]
+
+
+def _format_compare_row(rec_ref, pose_a, pose_b, status, display_pose, extra_count=0, n_contact_b=0):
+    rec_show = dict(rec_ref)
+    rec_show["pose_key"] = display_pose
+    lbl = _short_label(rec_show, extra_count=extra_count)
+    if len(lbl) > 37:
+        lbl = lbl[:34] + "..."
+    ca, cb = int(pose_a.get("pen_confirmed", 0)), int(pose_b.get("pen_confirmed", 0))
+    da, db = float(pose_a.get("pen_max", 0.0)), float(pose_b.get("pen_max", 0.0))
+    sa, sb = int(pose_a.get("spike_verts", 0)), int(pose_b.get("spike_verts", 0))
+    cra, crb = int(pose_a.get("crush", 0)), int(pose_b.get("crush", 0))
+    nc = int(pose_b.get("n_contact", n_contact_b) or 0)
+    pct_b = (100.0 * cb / nc) if nc > 0 else 0.0
+    c_str = f"{ca}->{cb}"
+    d_str = f"{da:.2f}->{db:.2f}"
+    s_str = f"{sa}->{sb}"
+    cr_str = f"{cra}->{crb}"
+    return (
+        f"{lbl:<38} {status.upper():<6} {c_str:>10} {pct_b:>5.1f}% "
+        f"{d_str:>12} {s_str:>7} {cr_str:>8}"
+    )
+
+
+def format_compare_report(
+    records_a,
+    records_b,
+    fp_a,
+    fp_b,
+    label_a="Before",
+    label_b="After",
+    max_lines=DEFAULT_MAX_LINES,
+    temp_names=None,
+    temp_caps=None,
+):
+    """Formats a <=60-line Compare v2 table and returns (text, summary_dict)."""
     map_a = {r["key"]: r for r in records_a if "key" in r}
     map_b = {r["key"]: r for r in records_b if "key" in r}
     common_keys = sorted(set(map_a) & set(map_b))
+    missing_keys = sorted(set(map_a) - set(map_b))
+    new_keys = sorted(set(map_b) - set(map_a))
 
     fp_diffs = compare_fingerprints(fp_a, fp_b)
     non_comparable = [d for d in fp_diffs if d.startswith(("judge_version", "check_mode", "inputs"))]
 
-    better_list, same_list, worse_list = [], [], []
-    regressions = 0
+    grouped_pairs = {}
+    group_order = []
     for k in common_keys:
         a, b = map_a[k], map_b[k]
-        status, is_reg = classify_change(a, b)
-        if status == "better":
-            better_list.append((k, a, b, status))
-        elif status == "worse":
-            worse_list.append((k, a, b, status))
-            if is_reg:
-                regressions += 1
+        mha, dha = a.get("mesh_hash") or "", a.get("delta_hash") or ""
+        mhb, dhb = b.get("mesh_hash") or "", b.get("delta_hash") or ""
+        if mha and dha and mhb and dhb:
+            gk = ("md", mha, dha, mhb, dhb)
         else:
-            same_list.append((k, a, b, status))
+            gk = ("key", k)
+        if gk not in grouped_pairs:
+            grouped_pairs[gk] = []
+            group_order.append(gk)
+        grouped_pairs[gk].append((k, a, b))
 
-    # Show regressions/worse first, then biggest improvements
-    worse_list.sort(key=lambda item: (
-        -(int(item[2].get("pen_confirmed", 0)) - int(item[1].get("pen_confirmed", 0))),
-        -(float(item[2].get("pen_max", 0.0)) - float(item[1].get("pen_max", 0.0))),
-        item[0],
+    counts = {"better": 0, "same": 0, "drift": 0, "worse": 0, "mixed": 0}
+    reg_items, imp_items, all_items = [], [], []
+    tot_ca = tot_cb = tot_sa = tot_sb = tot_cra = tot_crb = 0
+    conf_deltas = []
+
+    for gk in group_order:
+        members = grouped_pairs[gk]
+        _, a, b = members[0]
+        det = classify_change_detailed(a, b, temp_names=temp_names, temp_caps=temp_caps)
+        st = det["status"]
+        counts[st] += 1
+
+        tot_ca += int(a.get("pen_confirmed", 0))
+        tot_cb += int(b.get("pen_confirmed", 0))
+        tot_sa += int(a.get("spike_verts", 0))
+        tot_sb += int(b.get("spike_verts", 0))
+        tot_cra += int(a.get("crush", 0))
+        tot_crb += int(b.get("crush", 0))
+        conf_deltas.append(int(b.get("pen_confirmed", 0)) - int(a.get("pen_confirmed", 0)))
+
+        item = {
+            "key": b["key"],
+            "aliases": [m[0] for m in members],
+            "status": st,
+            "is_regression": det["is_regression"],
+            "display_pose": det["display_pose"],
+            "a": a,
+            "b": b,
+            "pose_a": det["pose_a"],
+            "pose_b": det["pose_b"],
+        }
+        all_items.append(item)
+        if det["is_regression"]:
+            reg_items.append(item)
+        elif st == "better":
+            imp_items.append(item)
+
+    reg_items.sort(key=lambda it: (
+        -(int(it["pose_b"].get("spike_verts", 0)) - int(it["pose_a"].get("spike_verts", 0))),
+        -(int(it["pose_b"].get("pen_confirmed", 0)) - int(it["pose_a"].get("pen_confirmed", 0))),
+        -(float(it["pose_b"].get("pen_max", 0.0)) - float(it["pose_a"].get("pen_max", 0.0))),
+        it["key"],
     ))
-    better_list.sort(key=lambda item: (
-        -(int(item[1].get("pen_confirmed", 0)) - int(item[2].get("pen_confirmed", 0))),
-        -(float(item[1].get("pen_max", 0.0)) - float(item[2].get("pen_max", 0.0))),
-        item[0],
+    imp_items.sort(key=lambda it: (
+        -(int(it["pose_a"].get("spike_verts", 0)) - int(it["pose_b"].get("spike_verts", 0))),
+        -(int(it["pose_a"].get("pen_confirmed", 0)) - int(it["pose_b"].get("pen_confirmed", 0))),
+        -(float(it["pose_a"].get("pen_max", 0.0)) - float(it["pose_b"].get("pen_max", 0.0))),
+        it["key"],
     ))
+
+    med_delta = float(median(conf_deltas)) if conf_deltas else 0.0
+    total_regressions = len(reg_items) + len(missing_keys)
 
     header = [
-        f"# Compare: {label_a} vs {label_b}",
+        f"# Compare v2: {label_a} vs {label_b}",
         f"{label_a}: {fp_a.get('summary', '?') if isinstance(fp_a, dict) else fp_a}",
         f"{label_b}: {fp_b.get('summary', '?') if isinstance(fp_b, dict) else fp_b}",
     ]
@@ -219,41 +526,107 @@ def format_compare_report(records_a, records_b, fp_a, fp_b, label_a="Before", la
         header.append("WARNING (runs differ in judge/mode/inputs): " + "; ".join(non_comparable))
     header.extend([
         (
-            f"Matched: {len(common_keys)} | Better: {len(better_list)} | "
-            f"Same: {len(same_list)} | Worse: {len(worse_list)} (regressions: {regressions})"
+            f"Grouped: {len(all_items)} (raw {len(common_keys)}) | Better: {counts['better']} | "
+            f"Same: {counts['same']} | Drift: {counts['drift']} | Mixed: {counts['mixed']} | "
+            f"Worse: {counts['worse']} | Missing: {len(missing_keys)} | New: {len(new_keys)} | Reg: {total_regressions}"
+        ),
+        (
+            f"Totals: Conf {tot_ca}->{tot_cb} | Spikes {tot_sa}->{tot_sb} | "
+            f"Crush {tot_cra}->{tot_crb} | Median Conf delta: {med_delta:+.1f}"
         ),
         "",
-        f"{'Shape':<40} {'Status':<7} {'Conf':>11} {'MaxD':>13} {'Crush':>9} {'Edges':>9} {'Grow':>6}",
-        "-" * 102,
+        f"{'Shape [Pose]':<38} {'Status':<6} {'Conf':>10} {'Conf%':>6} {'MaxD':>12} {'Spk':>7} {'Crsh':>8}",
+        "-" * 95,
     ])
 
-    rows = []
-    for k, a, b, status in worse_list + better_list:
-        lbl = _short_label(b)
-        if len(lbl) > 39:
-            lbl = lbl[:36] + "..."
-        ca, cb = int(a.get("pen_confirmed", 0)), int(b.get("pen_confirmed", 0))
-        da, db = float(a.get("pen_max", 0.0)), float(b.get("pen_max", 0.0))
-        cra, crb = int(a.get("crush", 0)), int(b.get("crush", 0))
-        ea, eb = int(a.get("stretch_edges", 0)), int(b.get("stretch_edges", 0))
-        gb = float(b.get("grow", 0.0))
-        rows.append(
-            f"{lbl:<40} {status.upper():<7} {f'{ca}->{cb}':>11} {f'{da:.2f}->{db:.2f}':>13} "
-            f"{f'{cra}->{crb}':>9} {f'{ea}->{eb}':>9} {gb:>6.2f}"
+    reg_rows = []
+    for mk in missing_keys:
+        ma = map_a[mk]
+        c_str = f"{ma.get('pen_confirmed', 0)}->?"
+        d_str = f"{float(ma.get('pen_max', 0.0)):.2f}->?"
+        s_str = f"{ma.get('spike_verts', 0)}->?"
+        cr_str = f"{ma.get('crush', 0)}->?"
+        reg_rows.append(
+            f"{_short_label(ma)[:38]:<38} {'MISS':<6} {c_str:>10} {'?':>6} "
+            f"{d_str:>12} {s_str:>7} {cr_str:>8}"
         )
+    for it in reg_items:
+        reg_rows.append(_format_compare_row(
+            it["b"], it["pose_a"], it["pose_b"], it["status"], it["display_pose"],
+            extra_count=len(it["aliases"]) - 1, n_contact_b=it["b"].get("n_contact", 0),
+        ))
 
-    if not rows:
-        rows.append("(no differences)")
+    imp_rows = [
+        _format_compare_row(
+            it["b"], it["pose_a"], it["pose_b"], it["status"], it["display_pose"],
+            extra_count=len(it["aliases"]) - 1, n_contact_b=it["b"].get("n_contact", 0),
+        )
+        for it in imp_items
+    ]
+
+    avail = max(1, max_lines - len(header))
+    rows = []
+    if reg_rows and imp_rows:
+        if avail <= 3:
+            rows.extend(reg_rows[:avail])
+        else:
+            rem_avail = avail - 1  # reserve "-- Top improvements --"
+            reg_budget = max(1, rem_avail // 2)
+            imp_budget = max(1, rem_avail - reg_budget)
+            if len(imp_rows) < imp_budget:
+                reg_budget += imp_budget - len(imp_rows)
+            elif len(reg_rows) < reg_budget:
+                imp_budget += reg_budget - len(reg_rows)
+            n_reg = len(reg_rows) if len(reg_rows) <= reg_budget else max(1, reg_budget - 1)
+            n_imp = len(imp_rows) if len(imp_rows) <= imp_budget else max(1, imp_budget - 1)
+            rows.extend(reg_rows[:n_reg])
+            if len(reg_rows) > n_reg:
+                rows.append(f"... +{len(reg_rows) - n_reg} more regression(s) in JSON")
+            rows.append("-- Top improvements --")
+            rows.extend(imp_rows[:n_imp])
+            if len(imp_rows) > n_imp:
+                rows.append(f"... +{len(imp_rows) - n_imp} more improvement(s) in JSON")
+    elif reg_rows:
+        rows.extend(reg_rows)
+    elif imp_rows:
+        rows.extend(imp_rows)
+    else:
+        rows.append("(no significant gated changes)")
 
     summary = {
         "matched": len(common_keys),
-        "only_a": len(set(map_a) - set(map_b)),
-        "only_b": len(set(map_b) - set(map_a)),
-        "better": len(better_list),
-        "same": len(same_list),
-        "worse": len(worse_list),
-        "regressions": regressions,
+        "matched_grouped": len(all_items),
+        "only_a": len(missing_keys),
+        "only_b": len(new_keys),
+        "missing": len(missing_keys),
+        "new": len(new_keys),
+        "better": counts["better"],
+        "same": counts["same"],
+        "drift": counts["drift"],
+        "mixed": counts["mixed"],
+        "worse": counts["worse"],
+        "regressions": total_regressions,
+        "totals": {
+            "conf_a": tot_ca, "conf_b": tot_cb,
+            "spikes_a": tot_sa, "spikes_b": tot_sb,
+            "crush_a": tot_cra, "crush_b": tot_crb,
+            "median_conf_delta": med_delta,
+        },
         "non_comparable": non_comparable,
+        "details": [
+            {
+                "key": it["key"],
+                "aliases": it["aliases"],
+                "status": it["status"],
+                "is_regression": it["is_regression"],
+                "display_pose": it["display_pose"],
+                "conf": [int(it["pose_a"].get("pen_confirmed", 0)), int(it["pose_b"].get("pen_confirmed", 0))],
+                "max_d": [float(it["pose_a"].get("pen_max", 0.0)), float(it["pose_b"].get("pen_max", 0.0))],
+                "spikes": [int(it["pose_a"].get("spike_verts", 0)), int(it["pose_b"].get("spike_verts", 0))],
+                "crush": [int(it["pose_a"].get("crush", 0)), int(it["pose_b"].get("crush", 0))],
+            }
+            for it in (reg_items + imp_items)
+        ],
     }
     return _fit_lines(header, rows, [], max_lines=max_lines), summary
 
@@ -266,8 +639,10 @@ def save_run_json(filepath, records, fingerprint, extra=None):
     }
     if extra:
         payload["extra"] = extra
-    with open(filepath, "w", encoding="utf-8") as f:
+    tmp = filepath + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
         json.dump(payload, f, indent=2, sort_keys=True)
+    os.replace(tmp, filepath)
 
 
 def load_run_json(filepath):
