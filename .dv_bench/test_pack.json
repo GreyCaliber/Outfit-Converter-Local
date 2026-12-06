@@ -26,14 +26,6 @@
       ]
     },
     {
-      "path": "D:/Modlists/JOJ/mods/[NoDelete] BWY 3BA BodySlide 2.0BETA/CalienteTools/BodySlide/SliderSets/BWY 3BA.osp",
-      "slidersets": [
-        "BWY 3BA - clothes wench 00CT77 wenchoutfitf",
-        "BWY 3BA - clothes farmclothes01 torsof",
-        "BWY 3BA - clothes merchantclothes torsof"
-      ]
-    },
-    {
       "path": "D:/Modlists/JOJ/mods/TEWOBA Replacer (3BA)/CalienteTools/BodySlide/SliderSets/Bikini Rep-Imp Light(3BA).osp"
     },
     {
@@ -42,6 +34,12 @@
     },
     {
       "path": "D:/Modlists/JOJ/mods/TEWOBA Replacer (3BA)/CalienteTools/BodySlide/SliderSets/Bikini Rep-Imp Med Armor(3BA).osp"
+    },
+	{
+      "path": "D:/Modlists/JOJ/mods/[NoDelete] Buxom Wench Yuriana Obody/CalienteTools/BodySlide/SliderSets/[BWY] DX Cassandra Frost Witch - Cuirass (Physics).osp"
+    },
+	{
+      "path": "D:/Modlists/JOJ/mods/[NoDelete] Buxom Wench Yuriana Obody/CalienteTools/BodySlide/SliderSets/[BWY] Alternatives - Wench dress 4 (CT77).osp"
     }
   ]
 }

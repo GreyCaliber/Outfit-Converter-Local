@@ -1,5 +1,3 @@
-
-
 {
   "default_preset": "(HXR) WBB ASTM WGXXL1.2.xml",
   "default_scale": 1.0,
@@ -8,7 +6,7 @@
     {
       "sliderset": "[Odd] Queen Marika's Dress (UniBoob) CBBE 3BA",
       "shape": "QueenMarika_Dress",
-      "label": "clean",
+      "label": "minor",
       "preset": "(HXR) WBB ASTM WGXXL1.2.xml"
     },
     {
@@ -29,35 +27,46 @@
       "label": "",
       "preset": "(HXR) WBB ASTM WGXXL1.2.xml"
     },
+	{
+      "sliderset": "Bikini Replacer - Steel Pauldron Armor (3BA)",
+      "shape": "Breastplate (Bouncy)",
+      "label": "minor",
+      "preset": "(HXR) WBB ASTM WGXXL1.2.xml"
+    },
     {
       "sliderset": "Bikini Replacer - Blades Armor (3BA)",
-      "shape": "B2 Front",
-      "label": "",
-      "preset": "HyperBody"
+      "shape": "B1",
+      "label": "clipping",
     },
-    {
-      "sliderset": "BWY 3BA - clothes farmclothes01 torsof",
-      "shape": "torso_0",
-      "label": "",
-      "preset": "HyperPlus"
-    },
-    {
-      "sliderset": "BWY 3BA - clothes merchantclothes torsof",
-      "shape": "merchantdress_0",
-      "label": "",
-      "preset": "HyperPlus"
+	{
+      "sliderset": "Bikini Replacer - Blades Armor (3BA)",
+      "shape": "Tas1",
+      "label": "clipping",
     },
     {
       "sliderset": "Bikini Replacer - Nord Plate Armor (3BA)",
-      "shape": "T1 buckles",
-      "label": "",
-      "preset": "HyperBody"
+      "shape": "T11",
+      "label": "clipping",
     },
     {
       "sliderset": "Bikini Replacer - Nord Plate Armor (3BA)",
-      "shape": "T3 plate left",
-      "label": "",
-      "preset": "HyperBody"
-    }
+      "shape": "T11",
+      "label": "clipping",
+    },
+    {
+      "sliderset": "Bikini Replacer - Nord Carved Armor (3BA)",
+      "shape": "T3",
+      "label": "clipping",
+    },
+    {
+      "sliderset": "Bikini Replacer - Nord Carved Armor (3BA)",
+      "shape": "Tas 1 main",
+      "label": "clipping",
+    },		
+    {
+      "sliderset": "Bikini Replacer - Nord Carved Armor (3BA)",
+      "shape": "B1 strap",
+      "label": "clipping",
+    },			
   ]
 }
