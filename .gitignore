@@ -21,6 +21,7 @@ dv_metrics.csv
 
 # --- Bench temporary runs (keep test_pack.json, baselines, overrides, logs) ---
 .dv_bench/runs/
+.dv_bench/baselines/
 
 # --- Windows / Editor junk ---
 Thumbs.db
