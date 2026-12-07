@@ -1,0 +1,177 @@
+================================================================================
+     DEVOURMENT / 3BAv2 FOLLOWER CONVERSION GUIDE (SCENARIOS B, C & D)
+================================================================================
+
+This guide covers converting standalone / custom followers whose outfits or bodies
+do not come with standard 3BA BodySlide files:
+
+  [SCENARIO B] The follower only has static .nif meshes (No BodySlide files).
+  [SCENARIO C] The follower uses a private, standalone naked body mesh.
+  [SCENARIO D] The follower or outfit is built on a non-3BA body (UNP, BHUNP, etc.).
+
+--------------------------------------------------------------------------------
+PREREQUISITES
+--------------------------------------------------------------------------------
+1. Outfit Studio (included with BodySlide).
+2. The Devourment reference body installed:
+   - "DevourmentSE - Female.osp" (SliderSet: "DevourmentSE - 3BAv2").
+3. Your converter toolchain ("Converter.py", "DV Tools.bat").
+
+================================================================================
+SCENARIO B: FOLLOWER OUTFIT ONLY HAS STATIC .NIF FILES (NO BODYSLIDE)
+================================================================================
+
+Problem:
+  The follower mod stores clothing directly as loose meshes, for example:
+    meshes\actors\character\<FollowerName>\armor\outfit_0.nif
+    meshes\actors\character\<FollowerName>\armor\outfit_1.nif
+  "Converter.py" requires an .osp file to read and inject morph deltas.
+
+Step-by-Step Workflow:
+
+1. LOCATE THE FOLLOWER'S OUTFIT MESHES:
+   Find the high-weight mesh (usually ending in "_1.nif") inside the follower's
+   mod folder.
+
+2. CREATE A BODYSLIDE PROJECT IN OUTFIT STUDIO:
+   a. Open Outfit Studio.
+   b. Click "File" -> "New Project".
+   c. Under "Please select a reference":
+      - Check "From template".
+      - Select "DevourmentSE - 3BAv2" (or standard "3BAv2 Body").
+   d. Under "Please select outfit / mesh":
+      - Check "From file".
+      - Browse to the follower's outfit "_1.nif".
+   e. Click "Finish".
+
+3. CONFORM AND COPY WEIGHTS:
+   a. In the top right list, select all loaded outfit shape(s) (exclude the body).
+   b. Right-click the shape -> "Copy Bone Weights".
+      - Set search radius to 4.0 or 5.0 and click OK.
+   c. Click "Slider" -> "Conform All" on the top menu bar.
+
+4. SET THE EXPORT DESTINATION:
+   a. Click "File" -> "Save Project As...".
+   b. Display Name: Enter a recognizable name (e.g., "<FollowerName> Custom Outfit").
+   c. Output File Name: Enter the base NIF name (e.g., "outfit").
+   d. Output Data Path: Point this EXACTLY to the follower's mesh destination:
+      Example: actors\character\<FollowerName>\armor
+   e. SliderSet File (.osp):
+      Save it into the follower mod (or an overwrite mod) under:
+      CalienteTools\BodySlide\SliderSets\<FollowerName>_Outfit.osp
+   f. ShapeData Folder:
+      CalienteTools\BodySlide\ShapeData\<FollowerName>_Outfit
+   g. Click "Save".
+
+5. RUN THROUGH THE CONVERTER:
+   a. Drag and drop the generated "<FollowerName>_Outfit.osp" onto "DV Tools.bat"
+      (or run "py -3 Converter.py <path_to_osp>").
+   b. The tool will calculate 3D barycentric bindings, inject Devourment sliders,
+      run collision passes, and output into "[NoDelete] DV <ModName>".
+
+6. BUILD IN BODYSLIDE:
+   a. Open BodySlide, find the newly created SliderSet.
+   b. IMPORTANT: Ensure "Build Morphs" is checked at the bottom.
+   c. Click "Build". The meshes and runtime ".tri" morph files will be built
+      directly into the follower's custom folder.
+
+
+================================================================================
+SCENARIO C: THE FOLLOWER USES A PRIVATE STANDALONE NAKED BODY
+================================================================================
+
+Problem:
+  When naked, the follower uses a private mesh located in:
+    meshes\actors\character\<FollowerName>\femalebody_0.nif
+    meshes\actors\character\<FollowerName>\femalebody_1.nif
+  The outfit converter only converts clothing/armor and skips body meshes to
+  prevent corrupting base skin topology.
+
+Workflow to Give the Follower a Devourment-Enabled Naked Body:
+
+1. GENERATE THE NAKED BODY IN BODYSLIDE:
+   a. Open BodySlide.
+   b. In the "Outfit/Body" dropdown, select: "DevourmentSE - 3BAv2".
+   c. Under "Preset", pick the preset matching your follower's proportions
+      (or adjust sliders manually).
+   d. Ensure "Build Morphs" is CHECKED at the bottom.
+
+2. EXPORT DIRECTLY TO THE FOLLOWER'S PRIVATE FOLDER:
+   - Method A (BodySlide Ctrl-Build):
+     Hold the CTRL key and click the "Build" button in BodySlide.
+     A folder picker window will open. Navigate to the follower's body directory:
+       <FollowerModFolder>\meshes\actors\character\<FollowerName>\
+     Click "Select Folder". BodySlide will write:
+       - femalebody_0.nif
+       - femalebody_1.nif
+       - femalebody.tri
+
+   - Method B (Outfit Studio Path Override):
+     If Method A is unavailable, build the body to your normal game folder, then
+     copy "femalebody_0.nif", "femalebody_1.nif", and "femalebody.tri" into:
+       <FollowerModFolder>\meshes\actors\character\<FollowerName>\
+
+3. WRISTS, ANKLES & FEET:
+   If the follower also has private hands/feet meshes (e.g. "femalehands_0.nif",
+   "femalefeet_0.nif"), repeat the Ctrl-Build process using the 3BA Hands and
+   3BA Feet SliderSets so skin seams line up perfectly.
+
+
+================================================================================
+SCENARIO D: NON-3BA FOLLOWER BODIES & OUTFITS (UNP, BHUNP, CBBE CLASSIC)
+================================================================================
+
+How the Converter Handles Non-3BA Geometry:
+  "MorphEngine.py" uses a spatial KD-tree with barycentric triangle projection
+  ("compute_armor_binding"). It binds outfit vertices to the 3BA Devourment body
+  by 3D position and surface normals, NOT by vertex ID.
+  This means UNP, BHUNP, and older CBBE outfits can be conformed directly.
+
+Workflow for Converting a Non-3BA Follower Outfit:
+
+1. ALIGNMENT CHECK (OUTFIT STUDIO):
+   a. Open Outfit Studio and load the non-3BA outfit against the
+      "DevourmentSE - 3BAv2" reference body.
+   b. Check rest alignment:
+      - Do the breasts and crotch line up approximately with the 3BA body?
+      - If the outfit sits slightly higher, lower, or rotated, use the
+        Transform tool in Outfit Studio to position the outfit so it rests
+        flush against the 3BA reference body.
+   c. If the outfit has bad bone weights (e.g. old UNP weights), right-click the
+      shape -> "Copy Bone Weights" from the 3BA reference.
+   d. Save the project as an .osp (same as Scenario B).
+
+2. RUN THE CONVERTER:
+   a. Pass the .osp to "Converter.py".
+   b. The engine projects each non-3BA vertex onto the nearest 3BA body surface,
+      calculates clearance offsets, and injects 3BA + Devourment sliders.
+   c. The stress-calibration pass will automatically push out any areas where
+      the UNP proportions clipped into the 3BA body.
+
+3. TEXTURE & SEAM NOTES:
+   - If the follower uses a UNP-textured body, clothing that reveals bare skin
+     (e.g., built-in skin meshes like hands, necklines, or feet) might have a
+     texture seam against a CBBE/3BA body.
+   - For best results with Devourment/3BA morphs, standardize the follower's
+     body skin textures or use an outfit without embedded skin meshes.
+
+
+================================================================================
+CRITICAL CHECKLIST BEFORE TESTING IN-GAME
+================================================================================
+
+[ ] "Build Morphs" MUST be checked in BodySlide when building follower items.
+    Without the resulting ".tri" file, the follower will not morph during
+    Devourment events (belly swelling, vore, etc.).
+
+[ ] Verify File Paths:
+    Confirm that the built ".nif" and ".tri" files actually landed in:
+      meshes\actors\character\<FollowerName>\...
+    and did not build to the default player path:
+      meshes\actors\character\character assets\...
+
+[ ] Verify in Preview First:
+    Use "Bench.py validate" or load the SliderSet in BodySlide with extreme
+    presets (e.g., DevourmentBelly, HyperPlus) to preview the mesh before
+    launching Skyrim.
+================================================================================
