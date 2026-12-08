@@ -22,7 +22,7 @@ DEFAULT_FLOAT_MARGIN = 1.5
 DEFAULT_POKE_MAX_DIST = 2.5
 DEFAULT_QUERY_CHUNK_SIZE = 4096
 
-# Shared distortion constants (matching FindBadShapes.py)
+# Shared distortion constants (matching Debug.py shapes)
 SMEAR_ANISO = 4.0
 CRUSH_MIN_SCALE = 0.2
 SPIKE_MIN_LEN = 4.0

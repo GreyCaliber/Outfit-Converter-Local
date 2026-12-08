@@ -146,6 +146,11 @@ RIGID_CHARM_MAX_VERTS = 250
 # Maximum bounding-box diameter (in Skyrim units) for a rigid charm. (0.0 = disable charm detection)
 RIGID_CHARM_MAX_EXTENT = 3.8
 
+# True  = Also treat watertight closed hardware/chain links (0 boundary edges, <= 2.8 units)
+#         as rigid charms without rejecting them for 3D normal curvature (fixes ChainHarness & closed clasps).
+# False = Legacy rigid charm detection (ext <= 1.9 and flat normals >= 0.70 only).
+ENABLE_CLOSED_CHARM_FIX = True
+
 # Collision clearance margins (Skyrim units between cloth and skin)
 PENETRATION_MARGIN   = 0.46   # Multi-slider stacked pose clearance
 SINGLE_SLIDER_MARGIN = 0.06   # Single-slider pass clearance

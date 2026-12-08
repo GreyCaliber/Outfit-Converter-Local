@@ -21,14 +21,21 @@ echo   [5] Find distorted shapes in a converted mod (report only)
 echo   [6] Make a no-stress test copy of a mod or .osp (for A/B)
 echo   [7] Compare normal vs no-stress copy (report only)
 echo   [8] Rerun last conversion (same mod/.osps and options)
+echo   [9] Clean SliderGroups of a mod (remove deleted outfits)
+echo   [A] Deploy the built body to standalone followers
+echo   [B] List SliderSet names in an .osp (paste-ready for the test pack)
+echo   [C] Bench: reconvert the test pack and score it
+echo   [D] Bench: compare the latest run with the baseline
+echo   [E] Golden: check conversion output is byte-identical
 echo.
-choice /c 12345678 /n /m "Select mode (1-8): "
+choice /c 123456789ABCDE /n /m "Select mode (1-9, A-E): "
 set "MODE=%errorlevel%"
 
 set "SCRIPT=Converter.py"
 set "MODE_ARGS="
 set "ASK_ONLY=0"
 set "PROMPT_TXT=Drag/paste mod folder or .osp file"
+set "PROMPT_HINT=(ENTER = Config.py default)"
 echo.
 echo -------------------------------------------------------
 goto :info%MODE%
@@ -40,7 +47,7 @@ echo    No options: just drop or paste the mod folder or .osp file.
 goto :info_end
 
 :info2
-set "SCRIPT=ReconvertKept.py"
+set "SCRIPT=Tools.py reconvert"
 set "ASK_ONLY=1"
 set "PROMPT_TXT=Drag/paste converted or original mod folder"
 echo  MODE 2 - Re-convert kept outfits
@@ -64,7 +71,7 @@ echo    (not case sensitive). Leave empty to use the first queued OSP.
 goto :info_end
 
 :info4
-set "SCRIPT=ReconvertKept.py"
+set "SCRIPT=Tools.py reconvert"
 set "ASK_ONLY=1"
 set "MODE_ARGS=--resume"
 set "PROMPT_TXT=Drag/paste converted or original mod folder"
@@ -76,7 +83,7 @@ echo    Use it after an interrupted run or when some OSPs failed.
 goto :info_end
 
 :info5
-set "SCRIPT=FindBadShapes.py"
+set "SCRIPT=Debug.py shapes"
 set "ASK_ONLY=1"
 echo  MODE 5 - Find distorted shapes
 echo    Poses every shape of a converted mod with the HyperBody preset at 100%%
@@ -97,7 +104,7 @@ echo    Then run mode 7 on the same .osp to compare the two.
 goto :info_end
 
 :info7
-set "SCRIPT=FindBadShapes.py"
+set "SCRIPT=Debug.py shapes"
 set "ASK_ONLY=1"
 set "MODE_ARGS=--compare-nostress"
 echo  MODE 7 - Compare normal vs no-stress copy
@@ -112,6 +119,63 @@ set "MODE_ARGS=--rerun"
 echo  MODE 8 - Rerun last conversion
 echo    Repeats the last Convert / Re-convert / Test-copy run using the
 echo    same mod folder(s), .osp file(s), and options.
+goto :info_end
+
+:info9
+set "SCRIPT=Tools.py clean-groups"
+set "PROMPT_TXT=Drag/paste mod folder"
+set "PROMPT_HINT=(ENTER = ask in the tool)"
+echo  MODE 9 - Clean SliderGroups
+echo    Removes deleted SliderSets from the mod's SliderGroups XML files (dead
+echo    members, empty groups, empty files). Nothing else is touched. Use it on
+echo    one mod at a time, not on a standalone SliderGroups patch mod.
+goto :info_end
+
+:info10
+set "SCRIPT=Tools.py deploy-followers"
+set "PROMPT_TXT=Drag/paste follower mod folder"
+set "PROMPT_HINT=(ENTER = ask in the tool)"
+echo  MODE A - Deploy the built body to standalone followers
+echo    Copies your built 3BA/Devourment femalebody (plus hands, feet and .tri
+echo    morphs) into follower mods that ship their own body. Originals are kept
+echo    as .dv_bak. Extra options (--dry-run, --scan-all, --source "<dir>",
+echo    --no-backup) work when you start this bat from a command prompt:
+echo    DV Tools.bat "<folder>" --dry-run
+goto :info_end
+
+:info11
+set "SCRIPT=Tools.py slidersets"
+set "PROMPT_TXT=Drag/paste .osp file"
+set "PROMPT_HINT=(ENTER = ask in the tool)"
+echo  MODE B - List SliderSet names
+echo    Prints every SliderSet name in the .osp plus its path in the form used by
+echo    .dv_bench/test_pack.json, ready to copy.
+goto :info_end
+
+:info12
+set "SCRIPT=Bench.py run"
+echo  MODE C - Bench run
+echo    Reconverts the .dv_bench test pack into an isolated run folder and scores
+echo    it with the independent judge. Your real converted mods and MO2 are not
+echo    touched. Options (--mode full, --preview, ...) work when you start this
+echo    bat from a command prompt: DV Tools.bat --mode full
+goto :info_end
+
+:info13
+set "SCRIPT=Bench.py compare"
+echo  MODE D - Bench compare
+echo    Compares the latest bench run with the accepted baseline and prints a
+echo    short before/after table. Exits with an error code on a regression.
+goto :info_end
+
+:info14
+set "SCRIPT=Bench.py golden check"
+echo  MODE E - Golden check
+echo    Reconverts the recorded golden .osp into a throwaway folder and checks
+echo    that every output .osp/.osd is byte-identical to the recorded hashes.
+echo    Record one first (needs a real terminal and your typed confirmation):
+echo    py -3 Bench.py golden record --human-confirm
+goto :info_end
 
 :info_end
 if "%ASK_ONLY%"=="1" if not "%MODE%"=="3" echo.
@@ -120,6 +184,9 @@ echo -------------------------------------------------------
 echo.
 
 if "%MODE%"=="8" goto :run_default
+if "%MODE%"=="12" goto :no_path
+if "%MODE%"=="13" goto :no_path
+if "%MODE%"=="14" goto :no_path
 if not "%ASK_ONLY%"=="1" goto :ask_path
 set "F="
 set /p "F=Only OSP whose path contains (ENTER = none): "
@@ -130,7 +197,7 @@ if defined F set "MODE_ARGS=%MODE_ARGS% --only-osp "%F%""
 if not "%~1"=="" goto :run_args
 
 set "P="
-set /p "P=%PROMPT_TXT% (ENTER = Config.py default): "
+set /p "P=%PROMPT_TXT% %PROMPT_HINT%: "
 if not defined P goto :run_prompted
 set "P=%P:"=%"
 if not defined P goto :run_prompted
@@ -144,6 +211,10 @@ goto :done
 :run_default
 %PY_CMD% %SCRIPT% %MODE_ARGS%
 goto :done
+
+:no_path
+if not "%~1"=="" goto :run_args
+goto :run_default
 
 :run_args
 %PY_CMD% %SCRIPT% %* %MODE_ARGS%

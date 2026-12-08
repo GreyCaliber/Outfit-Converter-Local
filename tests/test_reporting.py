@@ -10,7 +10,6 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 import Config
-import Fingerprint
 import Report
 
 
@@ -38,7 +37,7 @@ def _rec(sset, shape, conf=0, susp=0, tris=0, maxd=0.0, crush=0, edges=0, poke=0
 
 class TestReporting(unittest.TestCase):
     def test_allowed_imports_only(self):
-        for fname in ("Fingerprint.py", "Report.py"):
+        for fname in ("Report.py",):
             path = os.path.join(ROOT, fname)
             with open(path, "r", encoding="utf-8") as f:
                 tree = ast.parse(f.read(), filename=path)
@@ -52,16 +51,16 @@ class TestReporting(unittest.TestCase):
                 self.assertNotIn(bad, imported, f"{fname} should not import {bad}")
 
     def test_fingerprint_tracks_stress_presets(self):
-        fp1 = Fingerprint.build_fingerprint(input_osps=["a\\b.osp"], shape_hashes={"s": "111"})
+        fp1 = Report.build_fingerprint(input_osps=["a\\b.osp"], shape_hashes={"s": "111"})
         orig = Config.STRESS_PRESETS
         try:
             Config.STRESS_PRESETS = list(orig) + [{"name": "ExtraTestPose", "weights": {"Belly": 1.25}}]
-            fp2 = Fingerprint.build_fingerprint(input_osps=["a\\b.osp"], shape_hashes={"s": "111"})
+            fp2 = Report.build_fingerprint(input_osps=["a\\b.osp"], shape_hashes={"s": "111"})
         finally:
             Config.STRESS_PRESETS = orig
         self.assertNotEqual(fp1["hash"], fp2["hash"])
         self.assertNotEqual(fp1["config_hash"], fp2["config_hash"])
-        diffs = Fingerprint.compare_fingerprints(fp1, fp2)
+        diffs = Report.compare_fingerprints(fp1, fp2)
         self.assertTrue(any("config/presets changed" in d for d in diffs))
 
     def test_stable_finding_id(self):
@@ -71,7 +70,7 @@ class TestReporting(unittest.TestCase):
         self.assertEqual(k1, "TAWOBA/Blades/Blades.osp/Blades (3BA)/T3 Base/HyperBody@1.0/cleavage")
 
     def test_summary_report_line_cap_and_clean_diff(self):
-        fp = Fingerprint.build_fingerprint(input_osps=["test.osp"], shape_hashes={"T3": "abc"})
+        fp = Report.build_fingerprint(input_osps=["test.osp"], shape_hashes={"T3": "abc"})
         recs_a = [_rec(f"Set{i}", f"Shape{i}", conf=i + 1, maxd=0.1 * (i + 1)) for i in range(45)]
         recs_b = list(recs_a)
         recs_b[40] = _rec("Set40", "Shape40", conf=0, maxd=0.0)  # fix a visible top offender
@@ -88,8 +87,8 @@ class TestReporting(unittest.TestCase):
         self.assertFalse(any("Set43 / Shape43" in ln for ln in diff))
 
     def test_compare_report_and_regressions(self):
-        fp_a = Fingerprint.build_fingerprint(input_osps=["test.osp"], check_mode="fast")
-        fp_b = Fingerprint.build_fingerprint(input_osps=["test.osp"], check_mode="fast")
+        fp_a = Report.build_fingerprint(input_osps=["test.osp"], check_mode="fast")
+        fp_b = Report.build_fingerprint(input_osps=["test.osp"], check_mode="fast")
         recs_a = [
             _rec("Set1", "BadShape", conf=12, tris=8, maxd=0.8),
             _rec("Set2", "GoodShape", conf=0, tris=0, maxd=0.0),
@@ -110,7 +109,7 @@ class TestReporting(unittest.TestCase):
         self.assertIn("BETTER", txt)
 
     def test_experiment_log_roundtrip(self):
-        fp = Fingerprint.build_fingerprint(input_osps=["test.osp"])
+        fp = Report.build_fingerprint(input_osps=["test.osp"])
         with tempfile.TemporaryDirectory() as tmp:
             log = os.path.join(tmp, "experiments.jsonl")
             Report.append_experiment(

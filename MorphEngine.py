@@ -32,6 +32,7 @@ from Config import (
     STRESS_FEATHER_ITERS,
     RIGID_CHARM_MAX_VERTS,
     RIGID_CHARM_MAX_EXTENT,
+    ENABLE_CLOSED_CHARM_FIX,
     PENETRATION_MARGIN,
     SINGLE_SLIDER_MARGIN,
     NORMAL_ALIGNMENT_THRESHOLD,
@@ -343,10 +344,19 @@ def unique_edges(edges, n):
     return np.column_stack((key // n, key % n)).astype(np.int32)
 
 
-def find_rigid_charms(verts, island_id, island_size, max_verts=RIGID_CHARM_MAX_VERTS, max_extent=RIGID_CHARM_MAX_EXTENT):
+def find_rigid_charms(
+    verts,
+    island_id,
+    island_size,
+    max_verts=RIGID_CHARM_MAX_VERTS,
+    max_extent=RIGID_CHARM_MAX_EXTENT,
+    tri_arr=None,
+    closed_out=None,
+):
     if max_extent <= 0.0 or len(verts) == 0:
         return []
-    eff_max_ext = min(float(max_extent), 1.9)
+    legacy_ext = min(float(max_extent), 1.9)
+    closed_ext = min(float(max_extent), 2.8) if ENABLE_CLOSED_CHARM_FIX else legacy_ext
     cand_mask = (island_size >= 3) & (island_size <= max_verts)
     if not np.any(cand_mask):
         return []
@@ -359,13 +369,37 @@ def find_rigid_charms(verts, island_id, island_size, max_verts=RIGID_CHARM_MAX_V
     _, split_starts = np.unique(sorted_iids, return_index=True)
     groups = np.split(sorted_v, split_starts[1:])
 
+    pos_weld = None
+    tri_iids = None
+    if ENABLE_CLOSED_CHARM_FIX and tri_arr is not None and len(tri_arr) > 0:
+        pa = cKDTree(verts).query_pairs(r=1e-4, output_type="ndarray")
+        if len(pa) > 0:
+            pos_weld, _ = graph_components(len(verts), pa[:, 0], pa[:, 1])
+        else:
+            pos_weld = np.arange(len(verts), dtype=np.int32)
+        tri_iids = island_id[tri_arr[:, 0]]
+
     charms = []
     for idx in groups:
         pts = verts[idx]
-        if float(np.max(pts.max(axis=0) - pts.min(axis=0))) <= eff_max_ext:
+        ext = float(np.max(pts.max(axis=0) - pts.min(axis=0)))
+        if ext > closed_ext:
+            continue
+        is_closed = False
+        if pos_weld is not None and tri_iids is not None:
+            tm = tri_arr[tri_iids == int(island_id[idx[0]])]
+            if len(tm) >= 4:
+                wt = pos_weld[tm]
+                we = np.vstack((wt[:, [0, 1]], wt[:, [1, 2]], wt[:, [2, 0]]))
+                we = we[we[:, 0] != we[:, 1]]
+                if len(we) > 0:
+                    _, cnts = np.unique(np.sort(we, axis=1), axis=0, return_counts=True)
+                    is_closed = not np.any(cnts == 1)
+        if ext <= legacy_ext or (ENABLE_CLOSED_CHARM_FIX and is_closed and ext <= closed_ext):
             charms.append(idx.astype(np.int32))
+            if is_closed and closed_out is not None:
+                closed_out.add(int(island_id[idx[0]]))
     return charms
-
 
 def rigidify_deltas(deltas, topo, binding=None):
     charms = (binding.get("active_charms") if binding is not None else None)
@@ -457,7 +491,11 @@ def build_mesh_topology(verts, normals, tri_arr, detect_charms=True):
         inv_deg = np.divide(1.0, deg, out=np.zeros_like(deg), where=deg > 0).astype(np.float32)
         adj_norm = csr_matrix(adj.multiply(inv_deg[:, None]))
 
-    rigid_charms = find_rigid_charms(verts, island_id, island_size) if detect_charms else []
+    closed_charm_iids = set()
+    rigid_charms = (
+        find_rigid_charms(verts, island_id, island_size, tri_arr=tri_arr, closed_out=closed_charm_iids)
+        if detect_charms else []
+    )
 
     return {
         "edges_u": edges_u, "edges_v": edges_v, "deg": deg, "adj_norm": adj_norm,
@@ -465,6 +503,7 @@ def build_mesh_topology(verts, normals, tri_arr, detect_charms=True):
         "seam_flat_idx": seam_flat_idx, "seam_group_id": seam_group_id, "seam_counts": seam_counts,
         "island_id": island_id, "island_size": island_size,
         "rigid_charms": rigid_charms,
+        "closed_charm_iids": closed_charm_iids,
     }
 
 
@@ -1468,8 +1507,12 @@ class MorphConformEngine:
             binding["active_charms"] = []
             return
         bn = binding["bound_rest_norm"]
+        closed_iids = topo.get("closed_charm_iids") or ()
         kept = []
         for idx in raw_charms:
+            if ENABLE_CLOSED_CHARM_FIX and int(topo["island_id"][idx[0]]) in closed_iids:
+                kept.append(idx)
+                continue
             mean_n = bn[idx].mean(axis=0)
             ml = float(np.linalg.norm(mean_n))
             if ml < 1e-5:
@@ -2066,6 +2109,8 @@ class MorphConformEngine:
             if s not in sv_cache:
                 d_v = interp_bound(binding, self.ref.slider_deltas[s]).astype(np.float32)
                 d_v = smooth_deltas_cohesive(d_v, topo, iterations=6, factor=0.45)
+                if ENABLE_CLOSED_CHARM_FIX:
+                    d_v = rigidify_deltas(d_v, topo, binding=binding)
                 sv_cache[s] = d_v
             dv = sv_cache[s]
             s_vecs.append(dv)

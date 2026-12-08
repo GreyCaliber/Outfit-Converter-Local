@@ -1,60 +1,180 @@
-Here is a quick 101 Cheat Sheet for the pipeline.
+================================================================================
+                    DEVOURMENT / 3BAv2 TOOLCHAIN USAGE GUIDE
+================================================================================
 
-1. Converting Outfits (Normal Everyday Use)
+TABLE OF CONTENTS
+  1. Everyday Outfit Conversion
+  2. Standalone Follower Body Deployment
+  3. Mod & SliderGroup Maintenance
+  4. Distortion & Mesh Probes
+  5. The Benchmark & Referee Pipeline
+  6. Complete Command Reference Table
 
-  - Drag-and-Drop: Drag your mod folder or .osp file onto DV Tools.bat and press
-    1 (Convert).
-  - Command Line:
-    py -3 Converter.py "D:\Path\To\ModFolder"
-  - Output: Creates [NoDelete] DV <ModName> alongside your mods and
-    automatically activates it at the bottom of your MO2 profile.
-  - In BodySlide: Filter groups by DV <ModName>, check "Build Morphs", and click
-    Batch Build.
+================================================================================
+1. EVERYDAY OUTFIT CONVERSION
+================================================================================
 
-2. Testing Code or Config Changes (Referee Pipeline)
+Converts standard 3BA/CBBE outfits to support full Devourment/Plus/Vore morphs
+with stacked collision calibration against extreme presets.
 
-Whenever you tweak a setting in Config.py or modify the engine, use Bench.py to
-check for regressions:
+--- OPTION A: DV Tools Launcher (Recommended) ---
+1. Drag and drop your unconverted mod folder (or a single .osp file) onto:
+     DV Tools.bat
+2. Select [1] Convert.
+3. The converter clones the files into an isolated staging folder, calculates
+   3D surface bindings, performs 2-round stress pushouts, and creates:
+     [NoDelete] DV <ModName>
+   alongside your mods folder, auto-checking it at the bottom of your MO2 profile.
+4. In BodySlide:
+     - Filter groups by "DV <ModName>".
+     - Check "Build Morphs" at the bottom.
+     - Click Batch Build.
 
-1.  Run the Benchmark:
+--- OPTION B: Command Line ---
+Convert an entire mod:
+  py -3 Converter.py "D:\Modlists\JOJ\mods\MyOutfitMod"
 
-    py -3 Bench.py run --preview
+Surgically update ONLY one .osp inside an existing converted mod:
+  py -3 Converter.py "D:\Modlists\JOJ\mods\MyOutfitMod\CalienteTools\BodySlide\SliderSets\Outfit.osp"
 
-      - Re-converts your test pack into an isolated folder.
-      - Scores clipping and spikes with the independent judge (Metrics.py).
-      - Updates [NoDelete] DV Bench Preview in BodySlide so you can look at it
-        in 3D.
-      - Automatically prints a Compare Table against your baseline.
+Useful Converter Flags:
+  --no-stress        Skip stacked stress calibration (fast single-slider only).
+  --test-copy        Convert into "[NoDelete] DV <Mod> NoStress" for A/B testing.
+  --rerun            Repeat the exact last conversion command.
+  --out <dir>        Output to a custom folder instead of default prefix.
 
-2.  Check the Compare Table:
 
-      - Better / Same / Drift: Good (drift = minor noise below significance
-        threshold).
-      - Worse / Regressions: Something broke (spike added, confirmed clip count
-        spiked, or depth grew).
+================================================================================
+2. STANDALONE FOLLOWER BODY DEPLOYMENT
+================================================================================
 
-3.  Inspect in BodySlide (3D Check):
+Copies your built Devourment 3BA body and .tri morph files into follower mods
+that use custom, private mesh paths (e.g. meshes/actors/character/Auri/).
 
-      - Filter group by DV Bench Preview and test extreme presets (e.g., ASTM
-        WGXXL, HyperPlus).
+--- How to Use ---
+1. Build your body in BodySlide first:
+     - Select "DevourmentSE - 3BAv2" (with your desired preset).
+     - Ensure "Build Morphs" is checked.
+     - Click Build.
+2. Deploy to a follower:
+     - Drag the follower mod folder onto DV Tools.bat and pick [A].
+     - Or run:
+         py -3 Tools.py deploy-followers "D:\Modlists\JOJ\mods\FollowerMod"
+3. Deploy to all standalone followers in your modlist at once:
+     py -3 Tools.py deploy-followers --scan-all
+   (Add --dry-run to preview what will be copied without modifying files).
 
-4.  Lock in an Improvement (Human Decision Only):
+*Note: Automatically creates .dv_bak backups of replaced follower meshes.
+*Note: Also copies hands and feet if the follower uses custom wrist/ankle meshes.
 
-      - If you are happy with the improvements and want to make this your new
-        standard:
 
-    py -3 Bench.py accept latest --human-confirm
+================================================================================
+3. MOD & SLIDERGROUP MAINTENANCE
+================================================================================
 
-    (Type ACCEPT when prompted to lock it as the new baseline).
+--- Clean Deleted Outfits from SliderGroups (Mode 9) ---
+If you deleted outfits from a mod's SliderSets or ShapeData, prune dead <Member>
+and empty <Group> tags from SliderGroups XML files:
+  py -3 Tools.py clean-groups "D:\Modlists\JOJ\mods\[NoDelete] DV MyMod"
+  (Add --dry-run to preview removals without editing files).
 
-3. Quick Command Reference
+--- Re-Convert Only Kept Outfits (Mode 2 & 4) ---
+If you pruned SliderGroups down to only the outfits you actually wear, re-convert
+ONLY those kept outfits fresh from the original mod:
+  py -3 Tools.py reconvert "D:\Modlists\JOJ\mods\[NoDelete] DV MyMod"
+  (Add --resume to finish an interrupted run from _WorkOSPs).
 
-| Goal                                                           | Command                                  |
-| -------------------------------------------------------------- | ---------------------------------------- |
-| **Clean up disk space** (delete cached bench meshes)           | `py -3 Bench.py prune`                   |
-| **Check code determinism** (ensure engine output didn't drift) | `py -3 Golden.py check`                  |
-| **Run unit tests**                                             | `py -3 -m unittest discover -s tests -v` |
-| **Add an `.osp` to the test pack**                             | `py -3 Bench.py add "path\to\file.osp"`  |
-| **Compare judge vs your visual eyes**                          | `py -3 Bench.py validate`                |
-| **Rerun last conversion**                                      | Run `DV Tools.bat` -\> Mode `8`          |
+--- List SliderSet Names for Test Packs (Mode B) ---
+Prints paste-ready JSON blocks of SliderSet names inside an .osp:
+  py -3 Tools.py slidersets "path\to\outfit.osp"
 
+
+================================================================================
+4. DISTORTION & MESH PROBES
+================================================================================
+
+--- Find Distorted Shapes (Mode 5 & 7) ---
+Poses shapes with extreme presets (default HyperBody = winter-weight 1.2) and
+ranks them by smeared triangles, crushed cloth, and stretched edges:
+  py -3 Debug.py shapes "D:\Modlists\JOJ\mods\[NoDelete] DV MyMod"
+
+Compare converted mod vs a no-stress test copy (Mode 7):
+  py -3 Debug.py shapes "D:\Modlists\JOJ\mods\[NoDelete] DV MyMod" --compare-nostress
+
+Export posed 3D meshes as .obj files for Outfit Studio / Blender inspection:
+  py -3 Debug.py shapes "D:\Modlists\JOJ\mods\[NoDelete] DV MyMod" --obj "D:\Exported"
+
+--- Low-Level Diagnostic Probes ---
+Diagnose specific shapes or midline seams:
+  py -3 Debug.py list "Blades"              List SliderSets matching filter
+  py -3 Debug.py t3                         Inspect T3 Base center island
+  py -3 Debug.py clamp                      Verify midline X-clamping status
+  py -3 Debug.py trace                      Trace per-pass vertex deltas
+
+
+================================================================================
+5. THE BENCHMARK & REFEREE PIPELINE
+================================================================================
+
+Use the benchmark suite whenever you modify Config.py, test engine improvements,
+or verify that conversions remain regression-free.
+
+--- Step 1: Run the Benchmark (Mode C) ---
+  py -3 Bench.py run --preview
+    - Converts your test pack (.dv_bench/test_pack.json) into isolated folders.
+    - Scores every shape with the independent judge (Metrics.py).
+    - Automatically updates "[NoDelete] DV Bench Preview" in BodySlide.
+    - Prints a <=60-line summary and Compare v2 table against your baseline.
+
+--- Step 2: Evaluate the Compare Table ---
+  - BETTER / SAME / DRIFT: Safe. (Drift = minor noise below gate thresholds).
+  - WORSE / REGRESSIONS: Something regressed (new spike, depth increase >= 0.25,
+    or significant confirmed clipping jump). Check the offending shape names.
+
+--- Step 3: Inspect in BodySlide (3D Visual Check) ---
+  - Open BodySlide, filter groups by "DV Bench Preview".
+  - Test extreme presets (e.g. HyperBody, HyperPlus, BVore).
+
+--- Step 4: Validate Judge vs Visuals (WP20) ---
+If a shape looks clean in BodySlide but the judge flags it (or vice-versa):
+  1. Generate template: py -3 Bench.py validate --init-template
+  2. Fill your visual verdict ("clean", "minor", or "clipping") in:
+       .dv_bench\visual_labels.json
+  3. Run validation and export posed .obj meshes:
+       py -3 Bench.py validate --export-obj .dv_bench\val_objs
+
+--- Step 5: Accept a New Baseline (Mode D / G2) ---
+When an improvement is verified and you want to lock it as the new standard:
+  py -3 Bench.py accept latest --human-confirm
+  (Must be run in a real terminal; type ACCEPT when prompted).
+
+--- Step 6: Verify Byte Determinism (Mode E / L2) ---
+Verify that engine updates do not cause random drift across runs:
+  py -3 Bench.py golden check
+  (Or test 2 back-to-back runs: py -3 Bench.py golden verify-determinism).
+
+
+================================================================================
+6. COMPLETE COMMAND REFERENCE TABLE
+================================================================================
+
+| Goal                                   | Command                                      |
+|----------------------------------------|----------------------------------------------|
+| **Convert outfit mod**                 | `py -3 Converter.py "<ModFolder>"`           |
+| **Surgically convert single OSP**      | `py -3 Converter.py "<path\to\file.osp>"`    |
+| **Rerun last conversion**              | `py -3 Converter.py --rerun`                 |
+| **Deploy body to follower**            | `py -3 Tools.py deploy-followers "<Mod>"`    |
+| **Deploy body to ALL followers**       | `py -3 Tools.py deploy-followers --scan-all` |
+| **Prune dead outfits from groups**     | `py -3 Tools.py clean-groups "<Mod>"`        |
+| **Reconvert kept outfits only**        | `py -3 Tools.py reconvert "<Mod>"`           |
+| **List SliderSets in OSP**             | `py -3 Tools.py slidersets "<path.osp>"`     |
+| **Find distorted / spiky shapes**      | `py -3 Debug.py shapes "<Mod>"`              |
+| **Run benchmark test pack**            | `py -3 Bench.py run --preview`               |
+| **Compare latest run with baseline**   | `py -3 Bench.py compare`                     |
+| **Accept run as new baseline**         | `py -3 Bench.py accept latest --human-confirm` |
+| **Validate judge vs your eyes**        | `py -3 Bench.py validate`                    |
+| **Verify byte-identical golden output**| `py -3 Bench.py golden check`                |
+| **Verify run determinism (A/B)**       | `py -3 Bench.py golden verify-determinism`   |
+| **Clean up cached bench runs**         | `py -3 Bench.py prune`                       |
+| **Run unit test suite**                | `py -3 -m unittest discover -s tests -v`     |
+================================================================================
