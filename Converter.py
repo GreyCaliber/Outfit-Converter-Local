@@ -292,29 +292,37 @@ def resolve_stress_poses(preset_configs, input_mod_path=INPUT_MOD_PATH):
             if base_name not in by_name:
                 raise ValueError(f"Stress preset '{pose_name}' references base_preset '{base_name}' before it is defined.")
             weights = dict(by_name[base_name]["weights"])
+            small_weights = dict(by_name[base_name].get("small_weights", {}))
         else:
             weights = {}
+            small_weights = {}
 
         source_desc = "inline"
-        xml_path = None
         if cfg.get("preset_xml"):
             xml_path = find_preset_xml(cfg["preset_xml"], search_roots, cfg.get("preset_name", ""))
             if not xml_path:
                 raise FileNotFoundError(f"Stress preset XML '{cfg['preset_xml']}' not found.")
             p_label, xml_weights = load_bodyslide_preset_weights(xml_path, cfg.get("preset_name", ""), cfg.get("size", "big"))
+            _, xml_small = load_bodyslide_preset_weights(xml_path, cfg.get("preset_name", ""), "small")
             weights.update(xml_weights)
+            small_weights.update(xml_small)
             source_desc = f"{os.path.basename(xml_path)} ({p_label}, {cfg.get('size', 'big')})"
 
         if cfg.get("stack_preset_xml"):
-            # Adds a second preset's weights on top (e.g. an OBody base body under the winter-weight preset).
+            # Adds a scaled overlay preset (e.g. Winterweight) onto the base preset.
             stack_name = cfg.get("stack_preset_name", "")
             stack_path = find_preset_xml(cfg["stack_preset_xml"], search_roots, stack_name)
             if not stack_path:
                 raise FileNotFoundError(f"Stress preset XML '{cfg['stack_preset_xml']}' (stack_preset_xml of '{pose_name}') not found.")
+            stack_scale = float(cfg.get("stack_scale", 1.0))
             s_label, stack_weights = load_bodyslide_preset_weights(stack_path, stack_name, cfg.get("size", "big"))
+            _, stack_small = load_bodyslide_preset_weights(stack_path, stack_name, "small")
             for k, v in stack_weights.items():
-                weights[k] = weights.get(k, 0.0) + v
-            source_desc += f" + {os.path.basename(stack_path)} ({s_label}) stacked"
+                weights[k] = weights.get(k, 0.0) + stack_scale * v
+            for k, v in stack_small.items():
+                small_weights[k] = small_weights.get(k, 0.0) + stack_scale * v
+            scale_tag = f"{stack_scale:g}x " if stack_scale != 1.0 else ""
+            source_desc += f" + {scale_tag}{os.path.basename(stack_path)} ({s_label}) stacked"
 
         scale_pos = float(cfg.get("scale_positive", 1.0))
         if scale_pos != 1.0:
@@ -338,16 +346,15 @@ def resolve_stress_poses(preset_configs, input_mod_path=INPUT_MOD_PATH):
         if cfg.get("skip_smaller_than"):
             base_w = by_name[cfg["skip_smaller_than"]]["weights"]
             targets = {s for s in targets if weights.get(s, 0.0) > base_w.get(s, 0.0) + 0.05}
-        if cfg.get("skip_negative_small") and xml_path:
-            _, small_w = load_bodyslide_preset_weights(xml_path, cfg.get("preset_name", ""), "small")
-            safe_targets = {s for s in targets if small_w.get(s, 0.0) >= -0.05}
+        if cfg.get("skip_negative_small") and small_weights:
+            safe_targets = {s for s in targets if small_weights.get(s, 0.0) >= -0.05}
             if safe_targets:
                 skipped = sorted(targets - safe_targets)
                 targets = safe_targets
                 if skipped:
                     print(f"    (skip_negative_small excluded {len(skipped)} from '{pose_name}': {', '.join(skipped)})")
 
-        entry = {"name": pose_name, "weights": weights, "targets": targets, "min_weight": min_w}
+        entry = {"name": pose_name, "weights": weights, "small_weights": small_weights, "targets": targets, "min_weight": min_w}
         resolved.append(entry)
         by_name[pose_name] = entry
         print(f"[+] Stress Pose '{pose_name}' <- {source_desc}: {len(weights)} sliders ({len(targets)} targets)")

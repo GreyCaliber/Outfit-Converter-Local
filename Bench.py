@@ -899,19 +899,19 @@ def _init_visual_labels_template(path, force=False):
         print(f"[!] Labels file already exists: {path} (use --force to overwrite)")
         return False
     template = {
-        "default_preset": "HyperBody",
+        "default_preset": "WinterOnBustier",
         "default_scale": 1.0,
         "notes": "Fill 'label' with: clean, minor, or clipping. Leave 'shape' blank or omit it to check the whole outfit (SliderSet).",
         "items": [
-            {"sliderset": "[Odd] Queen Marika's Dress (UniBoob) CBBE 3BA", "shape": "QueenMarika_Dress", "label": "", "preset": "HyperBody"},
-            {"sliderset": "[Odd] Queen Marika's Dress (UniBoob) CBBE 3BA", "shape": "QueenMarika_Dress_ClothInside", "label": "", "preset": "HyperBody"},
-            {"sliderset": "[Odd] Queen Marika's Dress (UniBoob) CBBE 3BA", "shape": "QueenMarika_Dress_Neck", "label": "", "preset": "HyperBody"},
-            {"sliderset": "Bikini Replacer - Steel Pauldron Armor (3BA)", "label": "", "preset": "HyperPlus"},
-            {"sliderset": "Bikini Replacer - Blades Armor (3BA)", "label": "", "preset": "HyperBody"},
-            {"sliderset": "BWY 3BA - clothes farmclothes01 torsof", "label": "", "preset": "HyperPlus"},
-            {"sliderset": "BWY 3BA - clothes merchantclothes torsof", "label": "", "preset": "HyperPlus"},
-            {"sliderset": "Bikini Replacer - Nord Plate Armor (3BA)", "shape": "T1 buckles", "label": "", "preset": "HyperBody"},
-            {"sliderset": "Bikini Replacer - Nord Plate Armor (3BA)", "shape": "T3 plate left", "label": "", "preset": "HyperBody"},
+            {"sliderset": "[Odd] Queen Marika's Dress (UniBoob) CBBE 3BA", "shape": "QueenMarika_Dress", "label": "", "preset": "WinterOnBustier"},
+            {"sliderset": "[Odd] Queen Marika's Dress (UniBoob) CBBE 3BA", "shape": "QueenMarika_Dress_ClothInside", "label": "", "preset": "WinterOnBustier"},
+            {"sliderset": "[Odd] Queen Marika's Dress (UniBoob) CBBE 3BA", "shape": "QueenMarika_Dress_Neck", "label": "", "preset": "WinterOnBustier"},
+            {"sliderset": "Bikini Replacer - Steel Pauldron Armor (3BA)", "label": "", "preset": "PlusOnBaphomet"},
+            {"sliderset": "Bikini Replacer - Blades Armor (3BA)", "label": "", "preset": "WinterOnBustier"},
+            {"sliderset": "BWY 3BA - clothes farmclothes01 torsof", "label": "", "preset": "PlusOnBaphomet"},
+            {"sliderset": "BWY 3BA - clothes merchantclothes torsof", "label": "", "preset": "PlusOnBaphomet"},
+            {"sliderset": "Bikini Replacer - Nord Plate Armor (3BA)", "shape": "T1 buckles", "label": "", "preset": "WinterOnBustier"},
+            {"sliderset": "Bikini Replacer - Nord Plate Armor (3BA)", "shape": "T3 plate left", "label": "", "preset": "WinterOnBustier"},
         ],
     }
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
@@ -943,7 +943,7 @@ def _resolve_item_weights(item, labels_cfg, pose_map, search_roots):
     preset_xml = str(item.get("preset_xml") or "").strip()
     raw_weights = item.get("weights") or {}
     if not preset_name and not preset_xml and not raw_weights:
-        preset_name = str(labels_cfg.get("default_preset") or "HyperBody").strip()
+        preset_name = str(labels_cfg.get("default_preset") or "WinterOnBustier").strip()
 
     weights = {}
     view_tag = preset_name or "custom"

@@ -27,7 +27,7 @@ if not errorlevel 2 set "PREV=1"
 
 :run
 echo.
-%PY_CMD% -c "import sys; s=open(sys.argv[1],encoding='utf-8').read(); exec(s.split(':: PY_BELOW',1)[1])" "%~f0" %MODE% %PREV%
+%PY_CMD% -c "import sys; s=open(sys.argv[1],encoding='utf-8').read(); exec(s.split(':: PY_'+'BELOW',1)[1])" "%~f0" %MODE% %PREV%
 echo.
 pause
 goto :eof

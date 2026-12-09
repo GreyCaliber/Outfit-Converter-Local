@@ -237,7 +237,7 @@ def shapes_main(argv):
     ap.add_argument("--compare-nostress", action="store_true", help="Compare against the '<converted name> NoStress' copy made by Converter.py --test-copy")
     ap.add_argument("--compare", default="", help="Second converted mod to compare against (A/B), e.g. a --no-stress conversion")
     ap.add_argument("--raw", action="store_true", help="Analyse the exact mod/OSP given without redirecting to its converted copy")
-    ap.add_argument("--pose", default="HyperBody", help="Pose name from Config.STRESS_PRESETS (default HyperBody = winter-weight 1.2)")
+    ap.add_argument("--pose", default="WinterOnBustier", help="Pose name from Config.STRESS_PRESETS (default HyperBody = winter-weight 1.2)")
     ap.add_argument("--preset-xml", default="", help="Use this preset file instead of a pose (name or path)")
     ap.add_argument("--preset-name", default="", help="Preset name inside --preset-xml")
     ap.add_argument("--scale", type=float, default=1.0, help="Multiply every weight (1.0 = 100%%)")
@@ -358,7 +358,7 @@ class Ctx:
     def poses(self):
         return Converter.resolve_stress_poses(Config.STRESS_PRESETS, input_mod_path=ORIG)
 
-    def weights(self, name="HyperBody"):
+    def weights(self, name="WinterOnBustier"):
         return next(p["weights"] for p in self.poses if p["name"] == name)
 
     @cached_property
@@ -446,7 +446,7 @@ def cmd_t3(c):
 
 # ---------------------------------------------------------------- shape
 def cmd_shape(c):
-    surf = c.engine._get_stress_pose_body("HyperBody", c.w)
+    surf = c.engine._get_stress_pose_body("WinterOnBustier", c.w)
     print("\n=== Shapes with center-chest verts (|x|<4, y>1.5, z in [88,102]) ===")
     for sh in c.sets["C"][0].findall("Shape"):
         t, s = sh.get("target"), sh.text

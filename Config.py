@@ -220,24 +220,53 @@ ANATOMICAL_BASE_ROOTS = ("arm", "boob", "back", "leg", "hand", "foot", "thigh")
 
 
 # =========================================================================
-# 6. STRESS-TEST CALIBRATION PRESETS (Worst-Case Combination Testing)
+# 6. STRESS-TEST CALIBRATION PRESETS (Tiered Orthogonal Stack)
 # =========================================================================
-# Bare filenames (e.g. "(HXR) WBB ASTM WGXXL1.2.xml") also work via find_preset_xml.
+# Bare filenames (e.g. "(HXR) Wenchbody Bustier XL.xml") resolve via find_preset_xml.
 
 STRESS_TARGET_MIN_WEIGHT = 0.50
 STRESS_PRESETS = [
     {
-        "name": "HyperBody",
-        "preset_xml": r"D:\Modlists\JOJ\mods\[NoDelete] zRacemenuPresetsSettings\CalienteTools\BodySlide\SliderPresets\(HXR) WBB ASTM WGXXL1.2.xml",
-        "preset_name": "",
+        "name": "BustierXL",
+        "preset_xml": "(HXR) Wenchbody Bustier XL.xml",
+        "preset_name": "(Hxr) Wenchbody Bustier XL",
         "size": "big",
-        "weights": {"NipBGone": 0.0},
         "target_min_weight": STRESS_TARGET_MIN_WEIGHT,
         "skip_negative_small": True,
     },
     {
+        "name": "WinterOnBustier",
+        "base_preset": "BustierXL",
+        "stack_preset_xml": r"D:\Modlists\JOJ\mods\[NoDelete] zRacemenuPresetsSettings\CalienteTools\BodySlide\SliderPresets\(HXR) WBB ASTM WGXXL1.2.xml",
+        "stack_preset_name": "",
+        "stack_scale": 0.70,
+        "size": "big",
+        "weights": {"NipBGone": 0.0},
+        "target_min_weight": STRESS_TARGET_MIN_WEIGHT,
+        "skip_smaller_than": "BustierXL",
+        "skip_negative_small": True,
+    },
+    {
+        "name": "PlusOnBaphomet",
+        "preset_xml": "Baphomet Body Plus.xml",
+        "preset_name": "Baphomet Body Plus",
+        "stack_preset_xml": "(HXR) WBB ASTM WGXXL PLUS XL.xml",
+        "stack_preset_name": "(HXR) WBB ASTM WG PLUS XL",
+        "stack_scale": 0.75,
+        "size": "big",
+        "target_sliders": {
+            "SSBBW UltKir body", "SSBBW2 body", "SSBBW3 body",
+            "BellyFrontUpFat_v2", "BellyFrontDownFat_v2",
+            "BellySideUpFat_v2", "BellySideDownFat_v2", "BellyUnder_v2",
+            "BreastUnderDepth", "ThighOutsideThicc_v2", "ThighInsideThicc_v2",
+            "CalfFBThicc_v2", "LegSpread_v2", "Clavicle_v2",
+        },
+        "target_min_weight": 0.25,
+        "skip_negative_small": True,
+    },
+    {
         "name": "DevourmentBelly",
-        "base_preset": "HyperBody",
+        "base_preset": "WinterOnBustier",
         "weights": {
             "Belly": 1.10, "BigBelly": 1.05, "FatBelly": 0.90, "PregnancyBelly": 0.85,
             "Giant belly (coldsteelj)": 1.03, "SSBBW WGBelly": 0.80,
@@ -245,75 +274,12 @@ STRESS_PRESETS = [
             "BellySideUpFat_v2": 1.80, "BellySideDownFat_v2": 1.20, "BellyUnder_v2": 1.50,
             "Vore prey belly": 1.00,
         },
-        "target_sliders": {
-            "Giant belly (coldsteelj)", "SSBBW WGBelly",
-            "BellyFrontUpFat_v2", "BellyFrontDownFat_v2",
-            "BellySideUpFat_v2", "BellySideDownFat_v2", "BellyUnder_v2",
-            "Vore prey belly",
-        },
-    },
-    {
-        "name": "PlusSize",
-        "weights": {
-            "SSBBW UltKir body": 0.65,
-            "SSBBW2 body": 0.65,
-            "SSBBW3 body": 0.75,
-            "SSBBW_Muscled": 0.50,
-        },
-        "target_min_weight": 0.30,
-    },
-    {
-        "name": "HyperPlus",
-        "base_preset": "HyperBody",
-        "add_weights": {
-            "SSBBW UltKir body": 0.40, "SSBBW2 body": 0.41, "SSBBW3 body": 0.78, "SSBBW_Muscled": 0.35,
-            "Arms": 0.30, "BreastGravity2": 0.50, "Breasts": 0.30, "BubbleButt": -0.30,
-            "CalfFBThicc_v2": 0.40, "ChubbyArms": 0.35, "ChubbyLegs": 0.50, "ForearmSize": 0.40, "Thighs": -0.30,
-        },
-        "target_sliders": {"SSBBW UltKir body", "SSBBW2 body", "SSBBW3 body", "SSBBW_Muscled"},
-        "target_min_weight": 0.30,
-    },
-    {
-        "name": "LowerBelly",
-        "weights": {
-            "BellyFrontDownFat_v2": 0.70, "BellySideDownFat_v2": 0.70, "HipForward": 0.70,
-            "TummyTuck": 0.75, "ChubbyWaist": 0.60, "PregnancyBelly": 0.40, "Vore prey belly": 0.10,
-            "Giant belly (coldsteelj)": 0.10, "SSBBW3 body": 0.20, "SSBBW2 body": 0.15,
-            "ChubbyLegs": 1.00, "Hips": 0.75, "BigBelly": -0.35, "CrotchBack": -0.80,
-        },
-        "target_sliders": {"BellyFrontDownFat_v2", "BellySideDownFat_v2", "ChubbyWaist"},
+        "target_sliders": {"Giant belly (coldsteelj)", "SSBBW WGBelly", "Vore prey belly"},
     },
     {
         "name": "BVore",
         "weights": {"BVoreL": 1.0, "BVoreR": 1.0, "Breasts": 1.5, "BreastGravity2": 1.5},
         "target_sliders": {"BVoreL", "BVoreR"},
-    },
-    {
-        "name": "HyperBVore",
-        "base_preset": "HyperBody",
-        "weights": {"BVoreL": 1.0, "BVoreR": 1.0, "Breasts": 1.5, "BreastGravity2": 1.5},
-        "target_sliders": {"BVoreL", "BVoreR"},
-    },
-    {
-        "name": "WinterOnBustierXL",
-        "base_preset": "HyperBody",
-        "stack_preset_xml": "(HXR) Wenchbody Bustier XL.xml",
-        "stack_preset_name": "(Hxr) Wenchbody Bustier XL",
-        "target_sliders": {
-            "MuscleAbs", "CalfFBThicc_v2", "ButtCrack",
-            "RoundAss", "LegShapeClassic", "ShoulderSmooth", "ThighOutsideThicc_v2",
-        },
-    },
-    {
-        "name": "WGPlusXL",
-        "preset_xml": "(HXR) WBB ASTM WGXXL PLUS XL.xml",
-        "preset_name": "(HXR) WBB ASTM WG PLUS XL",
-        "size": "big",
-        "target_sliders": {
-            "BellyFrontUpFat_v2", "BellyFrontDownFat_v2", "BellySideUpFat_v2",
-            "BellySideDownFat_v2", "BellyUnder_v2", "BreastUnderDepth",
-            "ThighOutsideThicc_v2", "CalfFBThicc_v2", "LegSpread_v2",
-        },
     },
 ]
 

@@ -1091,6 +1091,51 @@ class MorphConformEngine:
                 cache[slider_name] = (None, None)
         return cache[slider_name]
 
+    def _classify_ref_slider(self, ref_delta):
+        """Returns (is_inward, is_midline_pull) from reference body delta geometry."""
+        if ref_delta is None:
+            return False, False
+        nz = np.linalg.norm(ref_delta, axis=1) > 0.05
+        if not np.any(nz):
+            return False, False
+        mean_norm_dot = float(np.mean(np.einsum("ij,ij->i", ref_delta[nz], self.ref.base_normals[nz])))
+        is_inward = mean_norm_dot < -0.05
+        bv = self.ref.base_verts
+        chest_lr = (
+            nz
+            & (bv[:, 2] >= self.ref.chest_z_min)
+            & (bv[:, 2] <= self.ref.chest_z_max)
+            & (bv[:, 1] >= 1.5)
+            & (np.abs(bv[:, 0]) >= 0.8)
+        )
+        is_midline_pull = False
+        if np.any(chest_lr):
+            inward_x = -ref_delta[chest_lr, 0] * np.sign(bv[chest_lr, 0])
+            is_midline_pull = float(np.mean(inward_x)) > 0.20 and mean_norm_dot < 0.25
+        return is_inward, is_midline_pull
+
+    def _smooth_delta_outliers(self, delta, topo, knot_mask=None, iters=2):
+        """Relaxes isolated 1-ring single-vertex jumps in transported base deltas."""
+        if topo is None or topo.get("adj_norm") is None or len(delta) == 0:
+            return delta
+        A = topo["adj_norm"]
+        has_nbr = topo["deg"] > 0
+        if not np.any(has_nbr):
+            return delta
+        avg_e = topo["avg_edge_len"]
+        thresh = np.maximum(0.35, np.minimum(1.20, 0.50 * avg_e))
+        out = delta.copy()
+        for _ in range(iters):
+            nb_mean = A @ out
+            dev = np.linalg.norm(out - nb_mean, axis=1)
+            mask = has_nbr & (dev > thresh)
+            if knot_mask is not None:
+                mask &= (~knot_mask)
+            if not np.any(mask):
+                break
+            out[mask] = 0.5 * out[mask] + 0.5 * nb_mean[mask]
+        return out
+
     def _get_cleav_knot_mask(self, armor_verts, topo):
         if topo is None or len(armor_verts) == 0:
             return None
@@ -1131,12 +1176,15 @@ class MorphConformEngine:
             topo["_cleav_ribbon_mask"] = rm
         return topo["_cleav_ribbon_mask"]
 
-    def apply_cleavage_corridor_bridge(self, armor_verts, deltas, topo, binding=None, slider_name=None, preserve_push=False):
+    def apply_cleavage_corridor_bridge(
+        self, armor_verts, deltas, topo, binding=None, slider_name=None,
+        preserve_push=False, clamp_midline=True,
+    ):
         """
         Bilateral Cleavage Corridor Bridge:
         - Translates central knots and dangling tails (<= 125v, |x| <= 1.8) rigidly over the whole island using local Z-band anchors.
         - Smoothly ramps vertical abdomen-to-bra straps (z_min < 86, 90 <= z_max <= 94.5) in (X, Z) up to breast displacement.
-        - Clamps full-torso continuous cuirasses/bodices (> 160v, non-ribbon) so cups cannot cross X=0.
+        - Clamps full-torso continuous cuirasses/bodices (> 160v, non-ribbon) so cups cannot cross X=0 (when clamp_midline=True).
         - Bridges connector cords/ribbons across Z in [91.5, 100.0] between left and right breast cup anchors.
         """
         ref_L, ref_R = self._get_ref_lr(slider_name)
@@ -1229,7 +1277,7 @@ class MorphConformEngine:
             # 3. Full-torso continuous cuirasses / large cup plates (> 160v, non-ribbon):
             #    If the island only meets the center cleavage in a narrow lower-cup seam (<= 4.5u tall, Z <= 98),
             #    bridge its center Y/Z to the cup anchors so inner corners don't sink into a V-peak behind the bow,
-            #    then clamp X so left/right halves cannot cross X=0.
+            #    then clamp X so left/right halves cannot cross X=0 (unless clamp_midline=False for negative/shrink sliders).
             if not is_rib and isl_size > 160 and float(rz_full.max()) > 94.0:
                 cup_mid = im & (np.abs(armor_verts[:, 0]) < 3.0) & (armor_verts[:, 2] >= 91.5)
                 if np.any(cup_mid):
@@ -1253,12 +1301,13 @@ class MorphConformEngine:
                         br = (1.0 - u) * dL[None, :] + u * dR[None, :]
                         w_b = np.where(np.abs(rx_c) <= 2.2, 1.0, np.clip(0.5 * (1.0 + np.cos(np.pi * np.clip((np.abs(rx_c) - 2.2) / 1.8, 0.0, 1.0))), 0.0, 1.0))[:, None]
                         out[cup_bridge] = w_b * br + (1.0 - w_b) * out[cup_bridge]
-                left_side = im & (armor_verts[:, 0] < -0.05) & (armor_verts[:, 2] >= 92.0)
-                right_side = im & (armor_verts[:, 0] > 0.05) & (armor_verts[:, 2] >= 92.0)
-                if np.any(left_side):
-                    out[left_side, 0] = np.minimum(out[left_side, 0], 0.05 - armor_verts[left_side, 0])
-                if np.any(right_side):
-                    out[right_side, 0] = np.maximum(out[right_side, 0], -0.05 - armor_verts[right_side, 0])
+                if clamp_midline:
+                    left_side = im & (armor_verts[:, 0] < -0.05) & (armor_verts[:, 2] >= 92.0)
+                    right_side = im & (armor_verts[:, 0] > 0.05) & (armor_verts[:, 2] >= 92.0)
+                    if np.any(left_side):
+                        out[left_side, 0] = np.minimum(out[left_side, 0], 0.05 - armor_verts[left_side, 0])
+                    if np.any(right_side):
+                        out[right_side, 0] = np.maximum(out[right_side, 0], -0.05 - armor_verts[right_side, 0])
                 continue
 
             # 4. Cleavage connectors (ribbons or <= 160v) across Z in [91.5, 100.0] (skip collar/shoulder straps)
@@ -1282,13 +1331,20 @@ class MorphConformEngine:
 
         return out
 
-    def solve_cleavage_bridge(self, armor_verts, deltas, topo, binding=None, apply_anchors=True, slider_name=None, preserve_push=False):
-        out = self.apply_cleavage_corridor_bridge(armor_verts, deltas, topo, binding=binding, slider_name=slider_name, preserve_push=preserve_push)
+    def solve_cleavage_bridge(
+        self, armor_verts, deltas, topo, binding=None, apply_anchors=True,
+        slider_name=None, preserve_push=False, clamp_midline=True,
+    ):
+        out = self.apply_cleavage_corridor_bridge(
+            armor_verts, deltas, topo, binding=binding, slider_name=slider_name,
+            preserve_push=preserve_push, clamp_midline=clamp_midline,
+        )
         knot_exempt = self._get_cleav_knot_mask(armor_verts, topo)
         rib_exempt = self._get_cleav_ribbon_mask(armor_verts, topo)
-        wrap_exempt = self._get_wrap_mask(armor_verts, deltas)
-        exempt = knot_exempt if rib_exempt is None else (rib_exempt if knot_exempt is None else (knot_exempt | rib_exempt))
-        out = self._clamp_chest_midline_crossing(armor_verts, out, exempt_mask=exempt, wrap_mask=wrap_exempt)
+        if clamp_midline:
+            wrap_exempt = self._get_wrap_mask(armor_verts, deltas)
+            exempt = knot_exempt if rib_exempt is None else (rib_exempt if knot_exempt is None else (knot_exempt | rib_exempt))
+            out = self._clamp_chest_midline_crossing(armor_verts, out, exempt_mask=exempt, wrap_mask=wrap_exempt)
         if apply_anchors:
             anchored = self._apply_charm_anchors(armor_verts, out, topo, binding)
             if knot_exempt is not None and np.any(knot_exempt):
@@ -1297,7 +1353,48 @@ class MorphConformEngine:
         out = rigidify_deltas(out, topo, binding=binding)
         return out
 
-    def compute_armor_binding(self, armor_verts, armor_normals, armor_tris):
+    def _binding_normal_penalty(self, dists, dots):
+        """Enforce normal compatibility near contact; relax only on near-coincident non-opposing faces."""
+        base_pen = np.minimum(4.5, 3.0 * np.maximum(0.0, self.normal_threshold - dots))
+        opposing = dots < 0.0
+        near_coincident = (dists < 0.08) & (~opposing)
+        return np.where(near_coincident, 0.0, np.where(opposing, np.maximum(1.5, base_pen), base_pen))
+
+    def _compute_rim_push_weights(self, can_push, near_extremity, armor_tris, topo=None, iters=4):
+        """Smooths extremity rim cutoffs across connected edges into [0..1], keeping interior folds at 1.0."""
+        n_armor = len(can_push)
+        if n_armor == 0 or not np.any(can_push):
+            return np.zeros(n_armor, dtype=np.float32)
+        if not np.any(near_extremity):
+            return np.ones(n_armor, dtype=np.float32)
+
+        w = (~near_extremity).astype(np.float32)
+        if topo is not None and topo.get("adj_norm") is not None:
+            A = topo["adj_norm"]
+            has_nbr = topo["deg"] > 0
+            for _ in range(iters):
+                nb_avg = A @ w
+                w = np.where(has_nbr, 0.5 * w + 0.5 * nb_avg, w)
+                w[near_extremity] = 0.0
+            return w.astype(np.float32)
+
+        if len(armor_tris) > 0:
+            e01, e12, e20 = armor_tris[:, [0, 1]], armor_tris[:, [1, 2]], armor_tris[:, [2, 0]]
+            raw_e = np.vstack([e01, e01[:, [1, 0]], e12, e12[:, [1, 0]], e20, e20[:, [1, 0]]])
+            raw_e = raw_e[raw_e[:, 0] != raw_e[:, 1]]
+            if len(raw_e) > 0:
+                edges = unique_edges(raw_e, n_armor)
+                eu, ev = edges[:, 0], edges[:, 1]
+                deg = np.bincount(eu, minlength=n_armor).astype(np.float32)
+                has_nbr = deg > 0
+                for _ in range(iters):
+                    nb_sum = np.bincount(eu, weights=w[ev], minlength=n_armor).astype(np.float32)
+                    nb_avg = np.divide(nb_sum, deg, out=w.copy(), where=has_nbr)
+                    w = np.where(has_nbr, 0.5 * w + 0.5 * nb_avg, w)
+                    w[near_extremity] = 0.0
+        return w.astype(np.float32)
+
+    def compute_armor_binding(self, armor_verts, armor_normals, armor_tris, topo=None):
         n_armor = len(armor_verts)
         if n_armor == 0:
             return {
@@ -1311,6 +1408,7 @@ class MorphConformEngine:
                 "h_pos": np.zeros(0, dtype=np.float32),
                 "armor_zone": np.zeros(0, dtype=np.int8),
                 "can_push": np.zeros(0, dtype=bool),
+                "push_weight": np.zeros(0, dtype=np.float32),
                 "max_dot": np.zeros(0, dtype=np.float32),
                 "base_dist": np.zeros(0, dtype=np.float32),
                 "base_signed": np.zeros(0, dtype=np.float32),
@@ -1329,7 +1427,7 @@ class MorphConformEngine:
             dists, indices = dists[:, None], indices[:, None]
 
         dots = np.einsum("nkj,nj->nk", self.ref.base_normals[indices], armor_normals)
-        norm_pen = np.where(dists < 0.35, 0.0, np.minimum(4.5, 3.0 * np.maximum(0.0, self.normal_threshold - dots)))
+        norm_pen = self._binding_normal_penalty(dists, dots)
         penalized_dists = dists + norm_pen
 
         order = np.argsort(penalized_dists, axis=1)[:, :4]
@@ -1360,7 +1458,7 @@ class MorphConformEngine:
 
             c_dists = np.linalg.norm(armor_verts[:, None, :] - c_pts, axis=2)
             c_dots = np.einsum("nkj,nj->nk", c_norms, armor_normals)
-            c_pen = np.where(c_dists < 0.35, 0.0, np.minimum(4.5, 3.0 * np.maximum(0.0, self.normal_threshold - c_dots)))
+            c_pen = self._binding_normal_penalty(c_dists, c_dots)
             best_t = np.argmin(c_dists + c_pen, axis=1)
             r_idx = np.arange(n_armor)
 
@@ -1449,6 +1547,7 @@ class MorphConformEngine:
             | in_ext_clamp
         )
         can_push = (max_dot > -0.15) & (~near_extremity) & (base_dist < 10.0) & (base_signed > np.where(max_dot > 0.15, -0.55, -0.25))
+        push_weight = self._compute_rim_push_weights(can_push, near_extremity, armor_tris, topo=topo)
         valid_tris = armor_tris[np.all(can_push[armor_tris], axis=1)] if len(armor_tris) > 0 else np.zeros((0, 3), dtype=np.int32)
 
         if len(armor_tris) > 0:
@@ -1482,6 +1581,7 @@ class MorphConformEngine:
             "h_pos": h_pos,
             "armor_zone": armor_zone,
             "can_push": can_push,
+            "push_weight": push_weight,
             "max_dot": max_dot,
             "base_dist": base_dist,
             "base_signed": base_signed,
@@ -1649,6 +1749,7 @@ class MorphConformEngine:
         self, armor_verts, armor_normals, armor_tris, topo,
         binding, body_surf, morphed_armor, max_push=12.0,
         max_step=4.0, num_iters=4, full_edge_sampling=True,
+        allow_cleav_rescue=True, smooth_outliers=False,
     ):
         (
             morphed_body, morphed_body_normals, body_local_disp,
@@ -1881,7 +1982,7 @@ class MorphConformEngine:
                         adjusted_mask[touched] = True
 
             # Pass D: STRICT Bilateral canyon pinch only
-            if wall_entry is not None and not is_final:
+            if wall_entry is not None and not is_final and allow_cleav_rescue:
                 wall_pts, wall_tree = wall_entry
                 mid_cand = (
                     v_can_push
@@ -1921,7 +2022,7 @@ class MorphConformEngine:
                             adjusted_mask[p_o] = True
 
             # Forward-only rescue for front-cleavage / underboob clothing buried in breast tissue
-            if not is_final:
+            if not is_final and allow_cleav_rescue:
                 fc_base = (v_can_push | ribbon_mask) if ribbon_mask is not None else v_can_push
                 fc_cand = (
                     fc_base
@@ -1975,11 +2076,45 @@ class MorphConformEngine:
                     old_mag = np.linalg.norm(pinned, axis=1)
                     new_proj = np.einsum("ij,ij->i", smoothed[smooth_adj], p_dirs)
                     restore = new_proj < old_mag
+                    if topo.get("adj_norm") is not None:
+                        has_nbr = topo["deg"][smooth_adj] > 0
+                        nb_mean = (topo["adj_norm"] @ total_push)[smooth_adj]
+                        dev = np.linalg.norm(pinned - nb_mean, axis=1)
+                        nb_mag = np.linalg.norm(nb_mean, axis=1)
+                        avg_e = topo["avg_edge_len"][smooth_adj]
+                        outlier_thresh = np.maximum(0.60, np.minimum(1.80, 0.75 * avg_e))
+                        is_outlier = has_nbr & (dev > outlier_thresh) & (old_mag > nb_mag + 0.45)
+                        restore &= (~is_outlier)
                     if np.any(restore):
                         a_idx = np.where(smooth_adj)[0][restore]
                         smoothed[a_idx] = pinned[restore]
                     total_push = sync_seam_push(rigidify_push(smoothed, topo, binding=binding), topo)
                     curr_armor = morphed_armor + total_push
+
+        if smooth_outliers and topo is not None and topo.get("adj_norm") is not None and np.any(adjusted_mask):
+            smooth_adj = adjusted_mask & (~knot_mask) if knot_mask is not None else adjusted_mask
+            if np.any(smooth_adj):
+                for _ in range(2):
+                    cur_adj = total_push[smooth_adj]
+                    has_nbr = topo["deg"][smooth_adj] > 0
+                    nb_mean = (topo["adj_norm"] @ total_push)[smooth_adj]
+                    dev = np.linalg.norm(cur_adj - nb_mean, axis=1)
+                    old_mag = np.linalg.norm(cur_adj, axis=1)
+                    nb_mag = np.linalg.norm(nb_mean, axis=1)
+                    avg_e = topo["avg_edge_len"][smooth_adj]
+                    outlier_thresh = np.maximum(0.60, np.minimum(1.80, 0.75 * avg_e))
+                    is_outlier = has_nbr & (dev > outlier_thresh) & (old_mag > nb_mag + 0.45)
+                    if not np.any(is_outlier):
+                        break
+                    out_idx = np.where(smooth_adj)[0][is_outlier]
+                    total_push[out_idx] = 0.5 * total_push[out_idx] + 0.5 * nb_mean[is_outlier]
+
+        push_w = binding.get("push_weight")
+        if push_w is not None and np.any(adjusted_mask):
+            scale_pw = push_w.copy()
+            if knot_mask is not None and np.any(knot_mask):
+                scale_pw[knot_mask] = 1.0
+            total_push *= scale_pw[:, None]
 
         if topo is not None and np.any(adjusted_mask):
             feather_ring = adjusted_ring(adjusted_mask, topo, hops=STRESS_FEATHER_HOPS) & (~adjusted_mask)
@@ -2009,6 +2144,8 @@ class MorphConformEngine:
         ref_delta = self.ref.slider_deltas.get(slider_name)
         has_eval = slider_name in self.ref.body_eval_deltas
         body_surf = self._get_morph_body(slider_name, include_tri_tree=False) if has_eval else None
+        is_inward, is_midline_pull = self._classify_ref_slider(ref_delta)
+        clamp_mid = not (is_inward or is_midline_pull)
 
         if existing_delta is None:
             if binding is None:
@@ -2023,59 +2160,68 @@ class MorphConformEngine:
                 floating_moved = binding["is_floating"] & (np.linalg.norm(base_delta, axis=1) >= 1e-4)
                 if np.any(floating_moved):
                     base_delta = smooth_deltas_cohesive(base_delta, topo, mask=floating_moved, iterations=2, factor=0.45)
+            if not is_body and topo is not None:
+                knot_m = self._get_cleav_knot_mask(armor_verts, topo)
+                base_delta = self._smooth_delta_outliers(base_delta, topo, knot_mask=knot_m)
             max_push, max_step = 2.5, 1.5
         else:
             self._ensure_active_charms(topo, binding)
             if is_body or body_surf is None:
                 return existing_delta
-            if ref_delta is not None:
-                nz = np.linalg.norm(ref_delta, axis=1) > 0.05
-                if np.any(nz) and float(np.mean(np.einsum("ij,ij->i", ref_delta[nz], self.ref.base_normals[nz]))) < -0.05:
-                    out = self.solve_cleavage_bridge(
-                        armor_verts, existing_delta, topo, binding=binding, apply_anchors=False, slider_name=slider_name,
-                    )
-                    return sync_seam_deltas(out, topo)
+            if is_inward:
+                out = self.solve_cleavage_bridge(
+                    armor_verts, existing_delta, topo, binding=binding, apply_anchors=False,
+                    slider_name=slider_name, clamp_midline=False,
+                )
+                return sync_seam_deltas(out, topo)
             body_surf = self._get_morph_body(slider_name, include_tri_tree=True)
             push, _ = self._compute_pushout_vector(
                 armor_verts, armor_normals, armor_tris, topo, binding,
                 body_surf, armor_verts + existing_delta,
-                max_push=1.5, max_step=1.0, num_iters=1, full_edge_sampling=False,
+                max_push=1.5, max_step=1.0, num_iters=2, full_edge_sampling=False,
+                allow_cleav_rescue=not is_midline_pull, smooth_outliers=True,
             )
             out = existing_delta + rigidify_push(push, topo, binding=binding) if np.max(np.abs(push)) > 1e-4 else existing_delta
             out = self.solve_cleavage_bridge(
-                armor_verts, out, topo, binding=binding, apply_anchors=False, slider_name=slider_name,
+                armor_verts, out, topo, binding=binding, apply_anchors=False,
+                slider_name=slider_name, clamp_midline=clamp_mid,
             )
             return sync_seam_deltas(out, topo)
 
         if is_body or np.max(np.abs(base_delta)) < 1e-5:
             if is_body:
                 return base_delta
-            wrap_m = self._get_wrap_mask(armor_verts, base_delta)
-            out = self._clamp_chest_midline_crossing(armor_verts, base_delta, wrap_mask=wrap_m)
+            out = base_delta
+            if clamp_mid:
+                wrap_m = self._get_wrap_mask(armor_verts, base_delta)
+                out = self._clamp_chest_midline_crossing(armor_verts, base_delta, wrap_mask=wrap_m)
             out = self._apply_charm_anchors(armor_verts, out, topo, binding)
             out = rigidify_deltas(out, topo, binding=binding)
             return sync_seam_deltas(out, topo)
 
         base_delta = self.solve_cleavage_bridge(
-            armor_verts, base_delta, topo, binding=binding, apply_anchors=True, slider_name=slider_name,
+            armor_verts, base_delta, topo, binding=binding, apply_anchors=True,
+            slider_name=slider_name, clamp_midline=clamp_mid,
         )
 
-        if body_surf is not None:
+        if body_surf is not None and not is_inward:
             big_single = float(np.max(body_surf[2])) > 2.2
             body_surf = self._get_morph_body(slider_name, include_tri_tree=True)
             push, _ = self._compute_pushout_vector(
                 armor_verts, armor_normals, armor_tris, topo, binding,
                 body_surf, armor_verts + base_delta,
                 max_push=max_push, max_step=max_step,
-                num_iters=(2 if big_single else 1), full_edge_sampling=big_single,
+                num_iters=2, full_edge_sampling=big_single,
+                allow_cleav_rescue=not is_midline_pull, smooth_outliers=True,
             )
             out = base_delta + push
+            out = self.solve_cleavage_bridge(
+                armor_verts, out, topo, binding=binding, apply_anchors=True,
+                slider_name=slider_name, clamp_midline=clamp_mid,
+            )
         else:
             out = base_delta
 
-        out = self.solve_cleavage_bridge(
-            armor_verts, out, topo, binding=binding, apply_anchors=True, slider_name=slider_name,
-        )
         return sync_seam_deltas(out, topo)
 
     def calibrate_stacked_stress_pose(
@@ -2116,7 +2262,7 @@ class MorphConformEngine:
                 m_mat[idx] = m_mat[idx].mean(axis=0)
 
         w_arr = np.array([float(pose_weights[s]) for s in eligible], dtype=np.float32)
-        chest_fb = [s for s in ("Breasts", "BreastsNewSH", "DoubleMelon", "BreastCenter", "BigBelly", "Giant belly (coldsteelj)", "BVoreL", "BVoreR") if s in eligible] or eligible
+        chest_fb = [s for s in ("Breasts", "BreastsNewSH", "DoubleMelon", "BreastCenter", "BigBelly", "Giant belly (coldsteelj)", "BVoreL", "BVoreR") if s in eligible]
         fb_w_sq_sum = sum(float(pose_weights[s]) ** 2 for s in chest_fb)
 
         tube_couples = self._get_tube_couples(armor_verts, topo, binding, armor_normals=armor_normals)
@@ -2131,6 +2277,7 @@ class MorphConformEngine:
             residual_push, moved_count = self._compute_pushout_vector(
                 armor_verts, armor_normals, armor_tris, topo, binding,
                 body_surf, armor_verts + armor_stack, max_push=12.0, max_step=4.0, num_iters=4, full_edge_sampling=True,
+                smooth_outliers=True,
             )
             if _pass == 0:
                 total_moved = moved_count
@@ -2141,11 +2288,21 @@ class MorphConformEngine:
             r_hat = normalize_rows(residual_push)
             align_cols = [np.maximum(0.0, np.einsum("ij,ij->i", s_vecs[k], r_hat)).astype(np.float32) for k in range(len(eligible))]
             a_mat = np.column_stack(align_cols)
+            m_use = m_mat
+            if topo is not None and topo.get("adj_norm") is not None:
+                A = topo["adj_norm"]
+                has_nbr = topo["deg"] > 0
+                a_smooth = a_mat.copy()
+                m_smooth = m_mat.copy()
+                for _ in range(3):
+                    a_nb = A @ a_smooth
+                    m_nb = A @ m_smooth
+                    a_smooth[has_nbr] = 0.5 * a_smooth[has_nbr] + 0.5 * a_nb[has_nbr]
+                    m_smooth[has_nbr] = 0.5 * m_smooth[has_nbr] + 0.5 * m_nb[has_nbr]
+                a_mat = a_smooth
+                m_use = m_smooth
+            a_mat = np.maximum(a_mat, 0.12 * m_use)
             denom = a_mat @ (w_arr * w_arr)
-            no_pos = denom <= 1e-4
-            if np.any(no_pos):
-                a_mat[no_pos] = 0.15 * m_mat[no_pos]
-                denom = a_mat @ (w_arr * w_arr)
             active_mask = denom > 1e-4
 
             needs_fb = (~active_mask) & (np.linalg.norm(residual_push, axis=1) > 1e-4)

@@ -1,0 +1,64 @@
+# DV Outfit Converter — General Solver & Preset Redesign
+
+## 1. Problem Statement
+Ablation testing (`AblatePack.bat`, 220 shapes) showed that per-outfit micro-tuning fails because of three systemic design issues:
+1. **Spiky 1x single-slider foundation (`No-Stress` = 5,023 spikes):** Binary binding cutoffs (`dists < 0.35` disables normal check, sharp `can_push` rim cutoffs), unsmoothed `num_iters=1` pushouts on existing sliders, and one-sided `X=0` clamps baked into negative-weight shrink sliders (`BreastsSmall*`, `BreastsTogether`) get multiplied by `2x–4.4x` in presets.
+2. **Coordinate-box cleavage surgery (`apply_cleavage_corridor_bridge`):** Hard `Z`/`X` cutoffs (`Z in [91.5, 100.0]`, `|x| <= 3.0`, `|x| <= 1.8`) create 90° stair-steps (*Nord Plate*), mangle torso pieces (*Imperial Light Abs*), and still leave `X=0` M-kinks from `_clamp_chest_midline_crossing` and `cleav_x_fade`.
+3. **Misaligned `STRESS_PRESETS` & fallback cross-baking:** `WinterOnBustierXL` (`414% Breasts`, `-440% BreastsSmall`) and synthetic `PlusSize`/`HyperPlus` (`194%–255%` combined `SSBBW*`) over-bake extreme distortions into normal outfits, `skip_negative_small` blocks primary breast sliders in `HyperBody`, `chest_fb ... or eligible` dumps chest pushouts into leg/abs sliders, and the one-way `restore` ratchet locks in single-vertex spikes.
+
+---
+
+## 2. Priority Tiers & Target Preset Model
+
+Calibration and `Bench.py` grading align to three gameplay tiers:
+
+| Tier | Goal | In-Game Scenario | Target Calibration / Gate | Status |
+|---|---|---|---|---|
+| **Tier 1 (Primary)** | Look clean, no spikes/kinks | Normal OBody base (`(Hxr) Wenchbody Bustier XL`) + Winterweight (`(HXR) WBB ASTM WGXXL1.2`) | **0% WW (`BustierXL`)** + **60–70% WW (`WinterOnBustier`)** strictly gated; **75%–100% WW** aim-higher | **Active (Phase 1 Done)** |
+| **Tier 2 (Secondary)** | Look fine | Plus OBody base (`Baphomet Body Plus`) + PlusXL Winterweight (`(HXR) WBB ASTM WG PLUS XL`) | **60%–75% PlusXL (`PlusOnBaphomet`)** gated normally; **100%** stretch tracked | **Active (Phase 1 Done)** |
+| **Tier 3 (Temporary)** | Passable, never regress Tiers 1–2 | Temporary belly/breast vore (`DevourmentBelly`, `BVore`) | Isolated strictly to temporary sliders; loose depth/clip caps, zero extreme spikes | **Active (Phase 1 Done)** |
+
+---
+
+## 3. Implementation Phases & Status
+
+### [x] Phase 1: Preset Architecture & Fallback Cleanup (COMPLETED)
+- **Delivered Changes:**
+  - Added `stack_scale` and combined `small_weights` tracking in `Converter.py:resolve_stress_poses`.
+  - Replaced 9 overlapping presets with 5 clean orthogonal poses (`BustierXL`, `WinterOnBustier`, `PlusOnBaphomet`, `DevourmentBelly`, `BVore`).
+  - Removed `or eligible` fallback on `chest_fb` in `MorphEngine.py:calibrate_stacked_stress_pose`, stopping unaligned chest errors from leaking into leg/abs sliders.
+  - Aligned `Debug.py` defaults to `WinterOnBustier`.
+- **Measured Results (`AblatePack.bat`, 220 shapes):**
+  - **Permanent Spikes:** Dropped from **3,810 -> 3,096** (`-714` spikes, **-18.7%** reduction).
+  - **Permanent MaxEdge:** Dropped from **42.5 -> 31.8** (`-10.7` units, **-25.2%** reduction).
+  - **Permanent Confirmed Depth (MaxD):** Dropped from **14.98 -> 11.63** (`-3.35` units).
+  - **Permanent Total Confirmed Clipping:** Dropped from **18,516 -> 16,395** (`-2,121` verts, **-11.5%** reduction; median conf delta: `-2.5`).
+  - **Clean Shapes:** Increased from **4 -> 7**.
+  - *Imperial Light T1-strap* worst depth cut from `9.10 -> 4.12` and spikes cut from `12 -> 8`.
+  *(Note: Compare v2 flags drift on temporary presets because `DevourmentBelly` was re-based from raw `HyperBody` onto realistic `WinterOnBustier`, shifting temporary spike counts slightly).*
+
+---
+
+### [ ] Phase 2: Single-Slider Binding, Negative-Slider Guard & Outlier Smoothing (NEXT)
+- **Goal:** Eliminate the remaining ~3,000 spikes and rim artifacts baked into the 1x basis before stress calibration runs.
+- **Planned Work in `MorphEngine.py`:**
+  1. **Surface binding (`compute_armor_binding`):** Restore normal compatibility penalty near contact (`dists < 0.35` only relaxes for coincident contact `dists < 0.08`, never letting opposing faces `dot < 0` bind).
+  2. **Rim smoothing (`compute_armor_binding`):** Smooth binary `can_push` / `near_extremity` flags into a continuous `[0..1]` scalar across connected mesh edges.
+  3. **Shrink / negative slider protection (`conform_single_slider_delta`):** Exempt inward/negative-used sliders (`BreastsSmall*`, `BreastsTogether`, etc.) from one-sided spatial `X=0` clamps.
+  4. **Ratchet relaxation (`_compute_pushout_vector`):** Replace unconditional `restore = new_proj < old_mag` with a neighbor-deviation check so smoothing can pull down isolated 1-vertex spikes.
+  5. **Remove `num_iters=1` unsmoothed push:** Always run neighbor smoothing on existing slider pushouts.
+
+---
+
+### [ ] Phase 3: Topology-Based Strap Bridging & Bow Transport
+- **Goal:** Eliminate Pic 3's 90° stair-steps and `X=0` M-kinks across all outfits without manual tweaking.
+- **Planned Work in `MorphEngine.py`:**
+  1. Replace world-space `Z in [91.5, 100.0]` / `|x| <= 3.0` boxes in `apply_cleavage_corridor_bridge` with mesh connectivity classification (connected strap vs. disconnected island).
+  2. Solve connected chest straps via harmonic (Laplacian) edge interpolation between cup anchors + forward clearance against convex breast span (no hard `X=0` clamp).
+  3. Translate disconnected center bows (*Blades*) as cohesive single units via smooth 3D RBF / nearest-anchor transport.
+
+---
+
+### [ ] Phase 4: Baseline Acceptance & Golden Update
+- Refresh `.dv_bench/baselines/fast.json` (`py -3 Bench.py accept latest --human-confirm`).
+- Record new official golden hashes (`py -3 Bench.py golden record --human-confirm`).
