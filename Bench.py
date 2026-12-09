@@ -34,7 +34,7 @@ if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 
 import Config
-from Common import clean_path_arg, parse_xml_safe
+from Common import clean_path_arg, parse_xml_safe, write_obj
 import Converter
 import Metrics
 import MorphEngine
@@ -51,7 +51,6 @@ MODE_FACTORS = {
     "fast": (1.0,),
     "full": (0.25, 0.50, 0.75, 1.0),
 }
-DEFAULT_TEMP_PRESETS = {"DevourmentBelly", "BVore", "HyperBVore"}
 DEFAULT_IGNORE_SHAPE_PATTERNS = ("coll_*", "VirtualGround")
 
 
@@ -70,8 +69,8 @@ def load_test_pack(path=TEST_PACK_PATH):
 
 def _pack_temp_settings(pack):
     if not pack:
-        return set(DEFAULT_TEMP_PRESETS), None
-    t_names = set(pack.get("temporary_presets", DEFAULT_TEMP_PRESETS))
+        return set(Report.DEFAULT_TEMP_PRESETS), None
+    t_names = set(pack.get("temporary_presets", Report.DEFAULT_TEMP_PRESETS))
     raw_caps = pack.get("temp_caps")
     t_caps = None
     if isinstance(raw_caps, dict):
@@ -346,7 +345,7 @@ def score_osp_list(osp_items, pack, mode="fast", ref_lib=None, stress_poses=None
                         for pkey, pweights in pose_weights_map.items()
                     }
 
-                temp_names = set(pack.get("temporary_presets", DEFAULT_TEMP_PRESETS))
+                temp_names = set(pack.get("temporary_presets", Report.DEFAULT_TEMP_PRESETS))
                 per_pose, _ = Metrics.score_shape_across_poses(
                     verts, tris, posed_by_pose, rest_surf, pose_surfs_map,
                     orig_posed_by_pose=orig_posed_by_pose,
@@ -688,8 +687,7 @@ def cmd_run(args):
         if cmp_sum["regressions"] > 0:
             print(f"\n[!] WARNING: {cmp_sum['regressions']} regression(s) vs {mode} baseline!")
 
-    do_preview = bool(args.preview) and not bool(args.no_preview)
-    if do_preview:
+    if args.preview:
         refresh_preview_mod(pack, osp_items, enable_mo2=bool(args.enable_mo2))
     elif args.enable_mo2:
         print("[!] Note: --enable-mo2 ignored because --preview was not specified.")
@@ -896,15 +894,6 @@ def cmd_prune(args):
     return 0
 
 
-def _write_obj(path, verts, tris):
-    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        for x, y, z in verts:
-            f.write(f"v {float(x):.5f} {float(y):.5f} {float(z):.5f}\n")
-        for a, b, c in tris:
-            f.write(f"f {int(a) + 1} {int(b) + 1} {int(c) + 1}\n")
-
-
 def _init_visual_labels_template(path, force=False):
     if os.path.isfile(path) and not force:
         print(f"[!] Labels file already exists: {path} (use --force to overwrite)")
@@ -931,6 +920,7 @@ def _init_visual_labels_template(path, force=False):
         f.write("\n")
     print(f"[✓] Wrote visual labels template -> {path}")
     return True
+
 
 def _preset_search_roots():
     mo2_dir = os.path.dirname(Config.MO2_EXE_PATH) if Config.MO2_EXE_PATH else ""
@@ -1080,7 +1070,7 @@ def cmd_validate(args):
     nif_cache, osd_cache, body_cache = {}, {}, {}
     run_id, run_dir = _create_unique_run_dir(prefix="validate_")
     results, lines = [], [
-        f"# WP20 Judge Validation ({run_id})",
+        f"# Judge Validation ({run_id})",
         f"{'Outfit / Shape':<32} {'View':<12} {'Owner':<8} {'Judge':<8} {'Match':<6} {'Conf%':>6} {'MaxD':>5} {'RestIn':>6}  Notes",
         "-" * 108,
     ]
@@ -1152,10 +1142,10 @@ def cmd_validate(args):
 
             if args.export_obj:
                 safe = "".join(c if c.isalnum() or c in "-_." else "_" for c in f"{sset_name}__{sh_name}__{view_tag}")
-                _write_obj(os.path.join(args.export_obj, safe + ".obj"), posed_by_fac[f"{view_tag}@1"], tris)
+                write_obj(os.path.join(args.export_obj, safe + ".obj"), posed_by_fac[f"{view_tag}@1"], tris)
                 if view_tag not in exported_bodies:
                     safe_b = "".join(c if c.isalnum() or c in "-_." else "_" for c in f"_body__{view_tag}")
-                    _write_obj(os.path.join(args.export_obj, safe_b + ".obj"), body_cache[f"{view_tag}@1"][0], ref_lib.base_tri_arr)
+                    write_obj(os.path.join(args.export_obj, safe_b + ".obj"), body_cache[f"{view_tag}@1"][0], ref_lib.base_tri_arr)
                     exported_bodies.add(view_tag)
 
             per_shape_eval.append({
@@ -1221,8 +1211,9 @@ def cmd_validate(args):
     print(f"\n[✓] Saved validation details -> {val_json}")
     return 0
 
+
 # =========================================================================
-# GOLDEN HASH HARNESS (Spec Level L2): is conversion output byte-identical?
+# GOLDEN HASH HARNESS: is conversion output byte-identical?
 # =========================================================================
 GOLDEN_DIR = os.path.join(BENCH_DIR, "golden")
 DEFAULT_GOLDEN_OSP = (
@@ -1264,7 +1255,7 @@ def hash_output_tree(out_dir):
 
 
 def compare_file_hashes(expected_files, actual_files):
-    """Compares two {rel_path: {sha256, size}} maps. Pure function for L1/L2 testing."""
+    """Compares two {rel_path: {sha256, size}} maps."""
     exp_keys = set(expected_files)
     act_keys = set(actual_files)
     missing = sorted(exp_keys - act_keys)
@@ -1356,7 +1347,7 @@ def cmd_golden_record(args):
         print("[!] Refused: 'record' must be run interactively on a real terminal (TTY).")
         return 2
     if getattr(Config, "ENABLE_COARSE_STRETCH_FIX", False) and not args.allow_coarse_stretch:
-        print("[!] Refused: Config.ENABLE_COARSE_STRETCH_FIX is True (Spec D1/G7 requires False for golden, or pass --allow-coarse-stretch).")
+        print("[!] Refused: Config.ENABLE_COARSE_STRETCH_FIX is True (requires False for golden, or pass --allow-coarse-stretch).")
         return 2
 
     osp_path = clean_path_arg(args.osp or DEFAULT_GOLDEN_OSP)
@@ -1430,7 +1421,7 @@ def cmd_golden_check(args):
 def cmd_golden_determinism(args):
     osp_path = clean_path_arg(args.osp or DEFAULT_GOLDEN_OSP)
     slidersets = [s.strip() for s in (args.sliderset or []) if s and s.strip()]
-    print(f"[*] Verifying L2 determinism (2 isolated runs): {osp_path}")
+    print(f"[*] Verifying determinism (2 isolated runs): {osp_path}")
 
     with tempfile.TemporaryDirectory(prefix="dv_golden_det_") as tmpdir:
         files_a = run_isolated_convert(osp_path, os.path.join(tmpdir, "run_a"), slidersets=slidersets)
@@ -1453,7 +1444,6 @@ def build_parser():
     p_run.add_argument("--mode", choices=("fast", "full"), default=None)
     p_run.add_argument("--preview", action="store_true", help="Update the BodySlide preview mod (opt-in)")
     p_run.add_argument("--enable-mo2", action="store_true", help="Also enable preview mod in MO2 modlist.txt (requires --preview)")
-    p_run.add_argument("--no-preview", action="store_true", help=argparse.SUPPRESS)
     p_run.add_argument("--keep-converted", action="store_true", help="Keep converted/ mesh copies inside the run folder")
 
     p_scan = sub.add_parser("scan", help="Read-only score of already-converted outfits")
@@ -1475,14 +1465,14 @@ def build_parser():
     p_prune = sub.add_parser("prune", help="Remove converted/ workspaces (and optionally old run folders) from .dv_bench/runs")
     p_prune.add_argument("--keep-runs", type=int, default=None, help="Also delete oldest run folders beyond the newest N")
 
-    p_val = sub.add_parser("validate", help="WP20: Compare judge scores against visual_labels.json")
+    p_val = sub.add_parser("validate", help="Compare judge scores against visual_labels.json")
     p_val.add_argument("--labels", default=VISUAL_LABELS_PATH, help="Path to visual_labels.json")
     p_val.add_argument("--target", default="", help="Converted mod folder to inspect (defaults to preview mod or test_pack)")
     p_val.add_argument("--init-template", action="store_true", help="Create starter visual_labels.json template")
     p_val.add_argument("--force", action="store_true", help="Overwrite existing visual_labels.json with --init-template")
     p_val.add_argument("--export-obj", default="", help="Export posed cloth & body .obj files into this folder")
 
-    p_gold = sub.add_parser("golden", help="Byte-identity golden hash harness (spec level L2)")
+    p_gold = sub.add_parser("golden", help="Byte-identity golden hash harness")
     gsub = p_gold.add_subparsers(dest="golden_cmd", required=True)
     g_rec = gsub.add_parser("record", help="Convert target OSP into temp folder and save SHA-256 golden set")
     g_rec.add_argument("--osp", default="", help="Path to small .osp (defaults to TEWOBA Imp Light)")

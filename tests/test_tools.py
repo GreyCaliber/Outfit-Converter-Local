@@ -1,7 +1,6 @@
 import contextlib
 import io
 import os
-import shutil
 import sys
 import tempfile
 import unittest
@@ -74,7 +73,7 @@ class TestTools(unittest.TestCase):
             g = os.path.join(bs, "SliderGroups", "g.xml")
             code, out = _run(["clean-groups", tmp, "--dry-run"])
             self.assertEqual(code, 0)
-            self.assertEqual(_members(g)["Outfits"], ["Set A", "Set B", "Gone"])  # dry run changed nothing
+            self.assertEqual(_members(g)["Outfits"], ["Set A", "Set B", "Gone"])
             code, out = _run(["clean-groups", tmp])
             self.assertEqual(code, 0)
             self.assertEqual(_members(g), {"Outfits": ["Set A", "Set B"]})
@@ -91,10 +90,10 @@ class TestTools(unittest.TestCase):
     def test_clean_groups_excludes_sets_with_missing_shapedata(self):
         with tempfile.TemporaryDirectory() as tmp:
             bs = _make_mod(tmp, with_nif=False)
-            os.makedirs(os.path.join(bs, "ShapeData"), exist_ok=True)  # folder exists, NIF does not
+            os.makedirs(os.path.join(bs, "ShapeData"), exist_ok=True)
             code, out = _run(["clean-groups", tmp])
             self.assertEqual(code, 0)
-            self.assertFalse(os.path.exists(os.path.join(bs, "SliderGroups", "g.xml")))  # nothing valid left -> file removed
+            self.assertFalse(os.path.exists(os.path.join(bs, "SliderGroups", "g.xml")))
 
     def test_deploy_followers_dry_run_then_copy_with_backup(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -122,7 +121,7 @@ class TestTools(unittest.TestCase):
     def test_reconvert_resolves_pair_and_passes_kept_sets(self):
         try:
             import Converter
-        except Exception as e:  # engine deps (pynifly) not installed here
+        except Exception as e:
             self.skipTest(f"Converter not importable: {e}")
         with tempfile.TemporaryDirectory() as tmp:
             orig = os.path.join(tmp, "Orig")

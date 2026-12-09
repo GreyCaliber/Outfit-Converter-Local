@@ -84,7 +84,6 @@ def make_concave_v_notch():
             b = a + 1
             c = a + nx
             d = c + 1
-            # Winding chosen so cross(b-a, d-a) points in +Y (upward into the V open side)
             tris.append([a, d, b])
             tris.append([a, c, d])
     return verts, np.array(tris, dtype=np.int32)
@@ -137,7 +136,6 @@ class TestMetrics(unittest.TestCase):
         b_surf = Metrics.prepare_body_surface(b_verts, b_tris)
         c_rest, c_tris = make_front_cap(10.4)
         c_posed = c_rest.copy()
-        # Push center vertex 0.9 units inward -> ~0.5 inside sphere
         mid_v = 14
         c_posed[mid_v] *= 0.90
 
@@ -152,23 +150,21 @@ class TestMetrics(unittest.TestCase):
         b_verts, b_tris = make_uv_sphere(10.0, 20, 40)
         b_surf = Metrics.prepare_body_surface(b_verts, b_tris)
 
-        # Three vertices on sphere r=10.1 spaced wide (~50 deg apart) around +Y -> chord midpoint dips below r=10.0
         a = np.deg2rad(35.0)
         c_rest = np.array([
             [0.0, 10.1 * np.cos(a), 10.1 * np.sin(a)],
             [-10.1 * np.sin(a), 10.1 * np.cos(a), -2.0],
             [10.1 * np.sin(a), 10.1 * np.cos(a), -2.0],
         ], dtype=np.float64)
-        ## Keep rest completely outside sphere (y > 10.2), then pose to r=10.1 with outward (+Y) winding
         c_rest_safe = c_rest * (12.5 / 10.1)
         c_tris = np.array([[0, 2, 1]], dtype=np.int32)
 
         oracle = Metrics.build_rest_oracle(c_rest_safe, c_tris, b_surf)
         sc = Metrics.score_shape_pose(c_rest_safe, c_rest, c_tris, b_surf, oracle)
-        self.assertEqual(sc.pen_confirmed, 0)       # vertices themselves are outside (r=10.1)
-        self.assertEqual(sc.pen_tris, 1)            # yet triangle pokes through!
+        self.assertEqual(sc.pen_confirmed, 0)
+        self.assertEqual(sc.pen_tris, 1)
         self.assertGreater(sc.pen_max, 0.1)
-        self.assertGreater(sc.body_poke, 0)         # reverse check also sees body outside cloth face
+        self.assertGreater(sc.body_poke, 0)
 
     def test_inner_lining_excluded_by_rest_oracle(self):
         b_verts, b_tris = make_uv_sphere(10.0, 18, 36)
@@ -187,7 +183,7 @@ class TestMetrics(unittest.TestCase):
         self.assertEqual(sc_clean.pen_confirmed, 0)
 
         posed = verts.copy()
-        posed[len(inner_v) + 5] *= 0.88   # bury one outer vertex
+        posed[len(inner_v) + 5] *= 0.88
         sc_bad = Metrics.score_shape_pose(verts, posed, tris, b_surf, oracle)
         self.assertEqual(sc_bad.pen_confirmed, 1)
 
@@ -196,14 +192,13 @@ class TestMetrics(unittest.TestCase):
         b_verts, b_tris = make_uv_sphere(10.0, 18, 36)
         b_surf = Metrics.prepare_body_surface(b_verts, b_tris)
 
-        # Build a small square-section tube along theta in [-0.3, 0.3] at z=0
         ths = np.linspace(-0.3, 0.3, 7) + np.pi / 2.0
-        ring = np.array([[0.0, -0.15], [0.15, 0.0], [0.0, 0.15], [-0.15, 0.0]])  # (dr, dz)
+        ring = np.array([[0.0, -0.15], [0.15, 0.0], [0.0, 0.15], [-0.15, 0.0]])
         verts = []
         for th in ths:
             ux, uy = np.cos(th), np.sin(th)
             for dr, dz in ring:
-                r = 10.22 + dr  # inner edge at 10.07 (outside sphere), outer at 10.37
+                r = 10.22 + dr
                 verts.append([r * ux, r * uy, dz])
         verts = np.array(verts, dtype=np.float64)
         tris = []
@@ -221,7 +216,7 @@ class TestMetrics(unittest.TestCase):
         self.assertEqual(sc_ok.pen_confirmed, 0)
 
         buried = verts.copy()
-        buried[12:16, :2] *= 0.94  # pull middle ring inward inside sphere
+        buried[12:16, :2] *= 0.94
         sc_bad = Metrics.score_shape_pose(verts, buried, tris, b_surf, oracle)
         self.assertGreaterEqual(sc_bad.pen_confirmed, 4)
 
@@ -230,10 +225,10 @@ class TestMetrics(unittest.TestCase):
         v_surf = Metrics.prepare_body_surface(v_verts, v_tris)
 
         pts = np.array([
-            [0.0, 0.5, 0.0],     # outside in open V
-            [0.12, 0.08, 0.0],   # shallow inside right wall near notch -> walls disagree -> suspect
-            [0.05, -0.02, 0.0],  # just under V apex -> suspect
-            [1.5, 0.5, 0.0],     # deep inside right wall away from left wall -> confirmed
+            [0.0, 0.5, 0.0],
+            [0.12, 0.08, 0.0],
+            [0.05, -0.02, 0.0],
+            [1.5, 0.5, 0.0],
         ], dtype=np.float64)
         q = Metrics.query_signed_distance(pts, v_surf)
         self.assertFalse(q["is_viol"][0])
@@ -248,7 +243,6 @@ class TestMetrics(unittest.TestCase):
         b_verts, b_tris = make_uv_sphere(10.0, 14, 28)
         b_surf = Metrics.prepare_body_surface(b_verts, b_tris)
 
-        # Triangle near front chest (z > 0.55*span)
         c_rest = np.array([
             [-1.0, 10.2, 4.0],
             [1.0, 10.2, 4.0],
@@ -257,8 +251,8 @@ class TestMetrics(unittest.TestCase):
         c_tris = np.array([[0, 1, 2]], dtype=np.int32)
         c_orig = c_rest.copy()
         c_posed = c_rest.copy()
-        c_posed[0, 0] = 0.5       # crossed X=0 from -1.0 -> +0.5
-        c_posed[2, 1] += 8.0      # flung far outward -> spike, smear, float_n, grow
+        c_posed[0, 0] = 0.5
+        c_posed[2, 1] += 8.0
 
         oracle = Metrics.build_rest_oracle(c_rest, c_tris, b_surf)
         sc = Metrics.score_shape_pose(c_rest, c_posed, c_tris, b_surf, oracle, orig_posed_verts=c_orig)
@@ -267,6 +261,67 @@ class TestMetrics(unittest.TestCase):
         self.assertGreaterEqual(sc.smear, 1)
         self.assertGreaterEqual(sc.float_n, 1)
         self.assertGreater(sc.grow, 1.0)
+
+
+class TestSpikes(unittest.TestCase):
+    def test_judge_version_1_1(self):
+        self.assertEqual(Metrics.JUDGE_VERSION, "1.1")
+
+    def test_single_flung_vertex(self):
+        xs = np.arange(5, dtype=np.float64)
+        ys = np.arange(5, dtype=np.float64)
+        rest = np.array([[x, y, 0.0] for y in ys for x in xs])
+        tris = []
+        for j in range(4):
+            for i in range(4):
+                a = j * 5 + i
+                tris.append([a, a + 1, a + 6])
+                tris.append([a, a + 6, a + 5])
+        tris = np.array(tris, dtype=np.int32)
+        posed = rest.copy()
+        posed[12, 2] += 10.0
+        sp = Metrics.compute_spikes(rest, posed, tris=tris)
+        self.assertEqual(sp["spike_verts"], 1)
+        self.assertTrue(sp["spike_mask"][12])
+        self.assertAlmostEqual(sp["spike_max_dev"], 10.0, places=5)
+
+
+class TestChunkedQueries(unittest.TestCase):
+    def test_chunked_signed_distance_bit_identical(self):
+        radius = 10.0
+        n_lat, n_lon = 10, 16
+        verts = [[0.0, 0.0, radius]]
+        for i in range(1, n_lat):
+            phi = np.pi * i / n_lat
+            for j in range(n_lon):
+                th = 2.0 * np.pi * j / n_lon
+                verts.append([radius * np.sin(phi) * np.cos(th), radius * np.sin(phi) * np.sin(th), radius * np.cos(phi)])
+        verts.append([0.0, 0.0, -radius])
+        verts = np.array(verts, dtype=np.float64)
+        south = len(verts) - 1
+        tris = []
+        for j in range(n_lon):
+            jn = (j + 1) % n_lon
+            tris.append([0, 1 + j, 1 + jn])
+        for i in range(n_lat - 2):
+            r0 = 1 + i * n_lon
+            r1 = r0 + n_lon
+            for j in range(n_lon):
+                jn = (j + 1) % n_lon
+                tris.append([r0 + j, r1 + j, r1 + jn])
+                tris.append([r0 + j, r1 + jn, r0 + jn])
+        last_r = 1 + (n_lat - 2) * n_lon
+        for j in range(n_lon):
+            jn = (j + 1) % n_lon
+            tris.append([last_r + j, south, last_r + jn])
+        tris = np.array(tris, dtype=np.int32)
+
+        bsurf = Metrics.prepare_body_surface(verts, tris)
+        pts = np.array([[0.0, 0.0, 15.0], [0.0, 12.0, 0.0], [5.0, 5.0, 5.0], [-12.0, 0.0, 0.0]])
+        full = Metrics.query_signed_distance(pts, bsurf, chunk_size=1000)
+        chunked = Metrics.query_signed_distance(pts, bsurf, chunk_size=2)
+        for k in ("signed_dist", "min_dist", "is_viol", "confirmed", "suspect", "nearest_tri"):
+            self.assertTrue(np.array_equal(full[k], chunked[k]))
 
 
 if __name__ == "__main__":

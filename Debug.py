@@ -1,12 +1,7 @@
 """
-Debug probes for one outfit. Replaces InspectT3, InspectShape, TraceStress, FinderCentershape,
-TestCrossoverfix, TraceClamping, InspectTriVertices, Inspect Stack Sliders, CheckMidlineSeam, Compare Visual.
+Debug probes for one outfit and report-only shape distortion ranking.
 Usage: py -3 Debug.py <command> [sliderset_or_filter]
-
-Also hosts the report-only distortion ranking that used to be FindBadShapes.py:
-       py -3 Debug.py shapes <mod folder or .osp> [--compare ...] [--pose ...] [--obj <folder>] (see --help)
-It poses every shape of a converted mod with one preset and ranks the shapes by smeared triangles,
-crushed triangles and stretched edges (changes nothing).
+       py -3 Debug.py shapes <mod folder or .osp> [--compare ...] [--pose ...] [--obj <folder>]
 """
 import argparse
 import csv
@@ -20,69 +15,23 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import Config
 import Converter
-from Common import clean_path_arg, parse_xml_safe
+import Metrics
+from Common import clean_path_arg, parse_xml_safe, write_obj
 from MorphEngine import (
     pynifly, read_osd, dense_delta_from_osd_block, extract_shape_data, apply_xf_deltas,
     build_mesh_topology, stack_weighted_deltas, closest_points_on_triangles,
     is_reference_body_shape, ReferenceSliderLibrary, MorphConformEngine,
 )
 
-MODS = r"D:\Modlists\JOJ\mods"
+MODS = Config.MODS_DIR or r"D:\Modlists\JOJ\mods"
 ORIG = rf"{MODS}\TAWOBA Replacer (3BA)"
-NS = rf"{MODS}\[NoDelete] DV TAWOBA Replacer (3BA) NoStress"
-CONV = rf"{MODS}\[NoDelete] DV TAWOBA Replacer (3BA)"
+CONV = rf"{MODS}\{Config.OUTPUT_PREFIX}TAWOBA Replacer (3BA)"
+NS = CONV + Config.TEST_COPY_SUFFIX
 SSET = "Bikini Replacer - Blades Armor (3BA)"
 TRACE_WATCH = {"T3 Base": 524}
-VERTS = [532, 534, 537, 1495, 1496, 1500]
-SHAPE_TRACK = (("T2", 61), ("T3 Base", 524), ("Abs 1", 191), ("Abs 1 main", 189))
 r2 = lambda v, n=2: tuple(round(float(x), n) for x in v)
 
-
-# =========================================================================
-# SHAPE DISTORTION REPORT (was FindBadShapes.py): Debug.py shapes ...
-# =========================================================================
-SMEAR_ANISO = 4.0           # a triangle stretched this many times more in one direction than the other (streaky texture)
-CRUSH_MIN_SCALE = 0.2       # a triangle squeezed below this fraction of its size in one direction (bunched / folded cloth)
-SPIKE_MIN_LEN = 4.0         # an edge longer than this many units AND ...
-SPIKE_MIN_RATIO = 3.0       # ... more than this many times its rest length counts as stretched
 BODY_NAME_PREFIXES = ("3bbb", "3ba", "cbbe", "body")
-
-
-def unique_edges_from_tris(tris):
-    e = np.concatenate((tris[:, [0, 1]], tris[:, [1, 2]], tris[:, [2, 0]]))
-    e.sort(axis=1)
-    return np.unique(e, axis=0)
-
-
-def tri_areas(p, tris):
-    return 0.5 * np.linalg.norm(np.cross(p[tris[:, 1]] - p[tris[:, 0]], p[tris[:, 2]] - p[tris[:, 0]]), axis=1)
-
-
-def tri_frames(p, tris):
-    """Per-triangle 2D frame (3 vectors a,b,c): the triangle's edge e1 along x, e2 = (b, c) in that plane."""
-    e1, e2 = p[tris[:, 1]] - p[tris[:, 0]], p[tris[:, 2]] - p[tris[:, 0]]
-    l1 = np.maximum(np.linalg.norm(e1, axis=1), 1e-9)
-    u = e1 / l1[:, None]
-    b = np.einsum("ij,ij->i", e2, u)
-    c = np.linalg.norm(e2 - b[:, None] * u, axis=1)
-    return l1, b, c
-
-
-def deformation_scales(verts, posed, tris):
-    """
-    Principal stretch factors (s_max, s_min) of every triangle from rest to posed. Uniform inflation (cloth
-    simply getting bigger with the body) gives s_max == s_min; smearing gives s_max >> s_min.
-    """
-    a0, b0, c0 = tri_frames(verts, tris)
-    a1, b1, c1 = tri_frames(posed, tris)
-    c0 = np.maximum(c0, 1e-9)
-    # F = Q1 * inverse(Q0) with Q = [[a, b], [0, c]]
-    f00 = a1 / a0
-    f01 = (b1 - f00 * b0) / c0
-    f11 = c1 / c0
-    s1 = f00 ** 2 + f01 ** 2 + f11 ** 2
-    s2 = np.sqrt((f00 ** 2 + f01 ** 2 - f11 ** 2) ** 2 + 4 * (f01 * f11) ** 2)
-    return np.sqrt((s1 + s2) / 2), np.sqrt(np.maximum((s1 - s2) / 2, 0.0))
 
 
 def analyze_shape(verts, tris, deltas, weights):
@@ -99,19 +48,19 @@ def analyze_shape(verts, tris, deltas, weights):
             stack += float(w) * deltas[s]
     posed = verts + stack
 
-    ok = tri_areas(verts, tris) > 0.02
-    s_max, s_min = deformation_scales(verts, posed, tris)
+    ok = Metrics.tri_areas(verts, tris) > Metrics.TRI_MIN_AREA
+    s_max, s_min = Metrics.deformation_scales(verts, posed, tris)
     aniso = np.where(ok, s_max / np.maximum(s_min, 1e-6), 1.0)
-    smear = ok & (aniso > SMEAR_ANISO)
-    crush = ok & (s_min < CRUSH_MIN_SCALE)
+    smear = ok & (aniso > Metrics.SMEAR_ANISO)
+    crush = ok & (s_min < Metrics.CRUSH_MIN_SCALE)
     stretched_tris = int(np.count_nonzero(smear))
     collapsed_tris = int(np.count_nonzero(crush))
     ratio = aniso
 
-    eu, ev = unique_edges_from_tris(tris).T
+    eu, ev = Metrics.unique_edges(tris)
     l0 = np.linalg.norm(verts[eu] - verts[ev], axis=1)
     l1 = np.linalg.norm(posed[eu] - posed[ev], axis=1)
-    bad = (l1 > SPIKE_MIN_LEN) & (l1 > SPIKE_MIN_RATIO * np.maximum(l0, 0.25))
+    bad = (l1 > Metrics.SPIKE_MIN_LEN) & (l1 > Metrics.SPIKE_MIN_RATIO * np.maximum(l0, 0.25))
     out = {
         "verts": n, "tris": len(tris),
         "stretched_tris": stretched_tris, "collapsed_tris": collapsed_tris,
@@ -145,14 +94,11 @@ def analyze_shape(verts, tris, deltas, weights):
 
 
 def looks_like_body(t_name, s_name, n_verts):
-    from Config import is_body_part_name
     low = (s_name or t_name or "").lower()
-    return is_body_part_name(t_name, s_name) or low.startswith(BODY_NAME_PREFIXES) or n_verts > 12000
+    return Config.is_body_part_name(t_name, s_name) or low.startswith(BODY_NAME_PREFIXES) or n_verts > 12000
 
 
 def scan_mod(mod_dir, weights, only_osp=None, include_body=False):
-    from MorphEngine import pynifly, extract_shape_data, read_osd, dense_delta_from_osd_block
-
     bs = os.path.join(mod_dir, "CalienteTools", "BodySlide")
     sets_dir, shapedata = os.path.join(bs, "SliderSets"), os.path.join(bs, "ShapeData")
     if not os.path.isdir(sets_dir):
@@ -219,21 +165,12 @@ def scan_mod(mod_dir, weights, only_osp=None, include_body=False):
     return rows, objs
 
 
-def write_obj(path, posed, tris):
-    with open(path, "w", encoding="utf-8") as f:
-        for p in posed:
-            f.write(f"v {p[0]:.5f} {p[1]:.5f} {p[2]:.5f}\n")
-        for t in tris:
-            f.write(f"f {t[0] + 1} {t[1] + 1} {t[2] + 1}\n")
-
-
 def resolve_target(path, raw=False):
     """
     Accepts a mod folder OR a single .osp file (dropped from anywhere inside a mod).
     Returns (mod_dir, only_osp_filters). If the mod is an original (unprefixed) mod and its converted copy
     '<OUTPUT_PREFIX><name>' exists, the converted copy is analysed instead (unless raw=True).
     """
-    from Config import MODS_DIR, OUTPUT_PREFIX
     path = clean_path_arg(path)
     osp_rel = None
     if os.path.isfile(path):
@@ -250,24 +187,22 @@ def resolve_target(path, raw=False):
     else:
         mod_dir = path
     name = os.path.basename(mod_dir)
-    if not raw and not name.startswith(OUTPUT_PREFIX):
-        converted = os.path.join(MODS_DIR or os.path.dirname(mod_dir), f"{OUTPUT_PREFIX}{name}")
+    if not raw and not name.startswith(Config.OUTPUT_PREFIX):
+        converted = os.path.join(Config.MODS_DIR or os.path.dirname(mod_dir), f"{Config.OUTPUT_PREFIX}{name}")
         if os.path.isdir(os.path.join(converted, "CalienteTools", "BodySlide", "SliderSets")):
             print(f"[i] '{name}' is an original mod; analysing its converted copy '{os.path.basename(converted)}' instead.")
             mod_dir = converted
         else:
-            print(f"[i] '{name}' has no converted copy '{OUTPUT_PREFIX}{name}'; analysing it as it is (original sliders only).")
+            print(f"[i] '{name}' has no converted copy '{Config.OUTPUT_PREFIX}{name}'; analysing it as it is (original sliders only).")
     return mod_dir, ([osp_rel] if osp_rel else [])
 
 
 def resolve_weights(args, mod_dir):
-    import Converter
-    from Config import STRESS_PRESETS
     if args.preset_xml:
         cfgs = [{"name": "custom", "preset_xml": args.preset_xml, "preset_name": args.preset_name, "size": "big"}]
         pose_name = "custom"
     else:
-        cfgs, pose_name = STRESS_PRESETS, args.pose
+        cfgs, pose_name = Config.STRESS_PRESETS, args.pose
     poses = {p["name"]: p for p in Converter.resolve_stress_poses(cfgs, input_mod_path=mod_dir)}
     if pose_name not in poses:
         raise KeyError(f"Pose '{pose_name}' not in STRESS_PRESETS ({', '.join(poses)}).")
@@ -320,8 +255,7 @@ def shapes_main(argv):
         return
     folder, osp_filter = resolve_target(raw, raw=args.raw)
     if args.compare_nostress:
-        from Config import TEST_COPY_SUFFIX
-        args.compare = folder + TEST_COPY_SUFFIX
+        args.compare = folder + Config.TEST_COPY_SUFFIX
         if not os.path.isdir(args.compare):
             raise FileNotFoundError(f"No test copy '{os.path.basename(args.compare)}' yet. Make it first (DV Tools mode 6 on the same .osp).")
     label, weights = resolve_weights(args, folder)
@@ -335,9 +269,9 @@ def shapes_main(argv):
         r["bad_frac"] = r["bad_tris"] / max(r["tris"], 1)
     rows.sort(key=lambda r: (-r["bad_frac"], -r["worst_edge_stretch"]))
 
-    print(f"\nWorst {min(args.top, len(rows))} of {len(rows)} shapes. smearT = triangles stretched {SMEAR_ANISO:g}x+ more in one direction than the other "
-          f"(streaky texture; plain inflation does NOT count), crushT = triangles squeezed under {CRUSH_MIN_SCALE:g}x in one direction (bunched cloth), "
-          f"badEdges = edges {SPIKE_MIN_RATIO:g}x+ and {SPIKE_MIN_LEN:g}+ units longer than at rest, scale = typical size growth of the shape:")
+    print(f"\nWorst {min(args.top, len(rows))} of {len(rows)} shapes. smearT = triangles stretched {Metrics.SMEAR_ANISO:g}x+ more in one direction than the other "
+          f"(streaky texture; plain inflation does NOT count), crushT = triangles squeezed under {Metrics.CRUSH_MIN_SCALE:g}x in one direction (bunched cloth), "
+          f"badEdges = edges {Metrics.SPIKE_MIN_RATIO:g}x+ and {Metrics.SPIKE_MIN_LEN:g}+ units longer than at rest, scale = typical size growth of the shape:")
     print(f"{'shape (Outfit Studio name)':<36}{'verts':>6}{'smearT':>8}{'crushT':>8}{'badEdges':>9}{'worstEdge':>10}{'maxMove':>8}{'scale':>7}")
     for r in rows[:args.top]:
         print(f"{(r['shape'] or r['target'])[:35]:<36}{r['verts']:>6}{r['stretched_tris']:>8}{r['collapsed_tris']:>8}"
@@ -498,9 +432,9 @@ def cmd_t3(c):
               f"restX=[{p[:,0].min():.1f},{p[:,0].max():.1f}] Y=[{p[:,1].min():.1f},{p[:,1].max():.1f}] Z=[{p[:,2].min():.1f},{p[:,2].max():.1f}] | "
               f"O_Z={zr(mo, im)} NS_Z={zr(mn, im)} C_Z={zr(mc, im)} "
               f"C_Y=[{mc['posed'][im,1].min():.1f},{mc['posed'][im,1].max():.1f}]")
-    aniso = lambda m: (lambda a, b: a / np.maximum(b, 1e-6))(*deformation_scales(verts, m["posed"], tris))
+    aniso = lambda m: (lambda a, b: a / np.maximum(b, 1e-6))(*Metrics.deformation_scales(verts, m["posed"], tris))
     ao, ac = aniso(mo), aniso(mc)
-    mt = np.any(mid[tris], axis=1) & (tri_areas(verts, tris) > 0.02)
+    mt = np.any(mid[tris], axis=1) & (Metrics.tri_areas(verts, tris) > Metrics.TRI_MIN_AREA)
     print("\nWorst smeared center tris in T3 Base:")
     for ti in np.where(mt)[0][np.argsort(-ac[mt])[:6]]:
         vs = tris[ti]
@@ -633,11 +567,9 @@ def cmd_clamp(c):
         d_c = osd_deltas(ss_c, sd_c, t, len(verts), xf, only=c.w, cache=osd_cache)
         wrap_exempt = c.engine._get_wrap_mask(verts, d_c)
 
-        # Pose in Converted
         stack_c = stack_weighted_deltas(d_c, c.w, verts)
         pos_c = verts + stack_c
 
-        # Pose in Original
         t_o = orig_targets.get(s, t)
         if ss_o is not None:
             d_o = osd_deltas(ss_o, sd_o, t_o, len(verts), xf, only=c.w, cache=osd_cache)
@@ -646,7 +578,6 @@ def cmd_clamp(c):
         else:
             pos_o = None
 
-        # Check clamp conditions
         front = c.engine._front_chest_mask(verts, x_limit=4.5)
         raw_front = front.copy()
         if knot_exempt is not None:
@@ -659,7 +590,6 @@ def cmd_clamp(c):
         right_x = front & (verts[:, 0] > 0.02) & (x_stack < 0.15 * verts[:, 0])
         clamped = left_x | right_x
 
-        # What clamp would do if exemptions weren't there
         unexempt_left = raw_front & (verts[:, 0] < -0.02) & (x_stack > 0.15 * verts[:, 0])
         unexempt_right = raw_front & (verts[:, 0] > 0.02) & (x_stack < 0.15 * verts[:, 0])
         would_clamp = unexempt_left | unexempt_right
@@ -668,12 +598,10 @@ def cmd_clamp(c):
         clamped_mid = [v for v in m_idx if clamped[v]]
         would_clamp_mid = [v for v in m_idx if would_clamp[v]]
 
-        # Also find vertices where ConvX shifted significantly towards X=0 vs OrigX
         pinched_vs_orig = []
         if pos_o is not None:
             for v in m_idx:
                 rx, ox, cx = verts[v, 0], pos_o[v, 0], pos_c[v, 0]
-                # Shifted inwards towards 0 compared to original pose
                 if abs(rx) > 0.05 and abs(cx) < abs(ox) - 0.10:
                     pinched_vs_orig.append(v)
 
@@ -742,7 +670,6 @@ if __name__ == "__main__":
         else:
             print(f"Usage: py -3 Debug.py <{' | '.join(CMDS)}> [sliderset_or_filter]\n       py -3 Debug.py shapes <mod folder or .osp> [options]  (--help for options)")
     except Exception:
-        import traceback
         traceback.print_exc()
     if not os.environ.get("DV_NO_PY_PAUSE"):
         input("\nPress ENTER to close...")

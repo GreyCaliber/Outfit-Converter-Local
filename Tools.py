@@ -1,19 +1,14 @@
 """
-Tools.py — BodySlide Maintenance Tools (one CLI, four subcommands)
-==================================================================
+Tools.py — BodySlide Maintenance Tools
+======================================
   py -3 Tools.py clean-groups [mod folder ...] [--dry-run]
-      Prunes deleted SliderSets from a mod's SliderGroups\\*.xml (dead <Member> tags, empty <Group>
-      blocks, empty .xml files). Assumes the referenced SliderSets live in the same mod; do not run it on a
-      standalone SliderGroups patch mod that points to another mod's outfits.
+      Prunes deleted SliderSets from a mod's SliderGroups\\*.xml.
   py -3 Tools.py reconvert [converted or original mod folder ...] [--resume] [--no-stress] [--only-osp TEXT] [--profile]
       Re-converts ONLY the outfits still listed in SliderGroups, fresh from the original mod.
   py -3 Tools.py deploy-followers [follower mod folder ...] [--source DIR] [--scan-all] [--dry-run] [--no-backup]
       Copies your built Devourment/3BA body and .tri morph files into standalone follower mods.
   py -3 Tools.py slidersets <.osp file ...>
       Lists the SliderSet names inside .osp files in a paste-ready form for .dv_bench/test_pack.json.
-
-(was CleanSliderGroups.py, ReconvertKept.py, DeployFollowerBody.py and getslidersetnames.bat; Converter is
-only imported when 'reconvert' runs, so the other commands stay light.)
 """
 
 import argparse
@@ -36,7 +31,7 @@ from Config import (
     PRESET_COMPAT_GROUPS,
     PAUSE_ON_FINISH,
 )
-from Common import clean_path_arg, parse_xml_safe, save_last_run
+from Common import clean_path_arg, parse_xml_safe, save_last_run, get_mo2_modlist
 
 
 def _converter():
@@ -46,18 +41,7 @@ def _converter():
 
 
 # =========================================================================
-# 1. clean-groups (was CleanSliderGroups.py)
-# =========================================================================
-# =========================================================================
-# CONFIGURATION
-# =========================================================================
-CHECK_SHAPEDATA = True   # True = also treat SliderSets with missing local ShapeData NIFs as deleted
-                         #        (automatically skipped if the mod has no ShapeData folder)
-DRY_RUN         = False  # True = preview what would be removed without modifying any files
-
-
-# =========================================================================
-# HELPERS
+# 1. clean-groups
 # =========================================================================
 def resolve_bodyslide_dir(folder):
     bs = os.path.join(folder, "CalienteTools", "BodySlide")
@@ -165,7 +149,7 @@ def clean_slider_groups(bs_dir, live_ssets, dry_run=False):
     return xml_count, removed_members, removed_groups, deleted_files
 
 
-def process_folder(folder, dry_run=DRY_RUN):
+def process_folder(folder, dry_run=False):
     folder = clean_path_arg(folder)
     label = os.path.basename(folder) or folder
     print(f"\n=== {label} ===")
@@ -186,7 +170,7 @@ def process_folder(folder, dry_run=DRY_RUN):
 
     parse_errors = []
     osp_count, live_ssets, missing_sd = collect_live_slidersets(
-        bs_dir, check_shapedata=CHECK_SHAPEDATA, parse_errors=parse_errors
+        bs_dir, check_shapedata=True, parse_errors=parse_errors
     )
     print(f"  [+] SliderSets found: {len(live_ssets)} valid across {osp_count} .osp file(s)")
     if missing_sd:
@@ -217,8 +201,9 @@ def process_folder(folder, dry_run=DRY_RUN):
     for xml_rel in del_files:
         print(f"        * Empty file deleted : {xml_rel}")
 
+
 # =========================================================================
-# 2. reconvert (was ReconvertKept.py)
+# 2. reconvert
 # =========================================================================
 def resolve_mod_pair(folder, single_run=False):
     Converter = _converter()
@@ -243,7 +228,6 @@ def resolve_mod_pair(folder, single_run=False):
         if not orig_dir or not has_bodyslide(orig_dir):
             raise FileNotFoundError(f"Could not locate original mod for '{conv_dir}'.")
 
-        # Older converted mods may lack a marker; write one so workspace safety accepts it
         if not os.path.exists(os.path.join(conv_dir, Converter.MARKER_FILE)):
             Converter.write_marker_file(conv_dir, orig_dir)
         else:
@@ -340,8 +324,9 @@ def reconvert_main(folders=None, resume=False, no_stress=False, only_osp=None, p
     )
     return bool(had_errors or prep_errors)
 
+
 # =========================================================================
-# 3. deploy-followers (was DeployFollowerBody.py)
+# 3. deploy-followers
 # =========================================================================
 BODY_FILENAMES = ("femalebody_0.nif", "femalebody_1.nif", "femalebody.tri")
 HANDS_FILENAMES = ("femalehands_0.nif", "femalehands_1.nif", "femalehands.tri")
@@ -349,41 +334,20 @@ FEET_FILENAMES = ("femalefeet_0.nif", "femalefeet_1.nif", "femalefeet.tri")
 
 
 def _get_active_mo2_mods():
-    """Reads the active MO2 profile's modlist.txt and returns active mods from highest priority to lowest."""
-    if not Config.MO2_EXE_PATH or not os.path.isfile(Config.MO2_EXE_PATH):
+    """Returns active MO2 mod folders from highest priority to lowest."""
+    _, modlist_path = get_mo2_modlist(Config.MO2_EXE_PATH)
+    if not modlist_path:
         return []
-    mo2_dir = os.path.dirname(Config.MO2_EXE_PATH)
-    ini_path = os.path.join(mo2_dir, "ModOrganizer.ini")
-    if not os.path.isfile(ini_path):
-        return []
-
-    profile_name = "Default"
-    in_general = False
-    with open(ini_path, "r", encoding="utf-8", errors="ignore") as f:
-        for line in f:
-            s = line.strip()
-            if s.startswith("["):
-                in_general = s.lower() == "[general]"
-            elif in_general and s.lower().startswith("selected_profile="):
-                raw = s.split("=", 1)[1].strip()
-                profile_name = raw[len("@ByteArray("):-1] if raw.startswith("@ByteArray(") and raw.endswith(")") else raw
-                break
-
-    modlist_path = os.path.join(mo2_dir, "profiles", profile_name, "modlist.txt")
-    if not os.path.isfile(modlist_path):
-        return []
-
-    mods_root = Config.MODS_DIR or os.path.join(mo2_dir, "mods")
-    active_mods_highest_first = []
+    mods_root = Config.MODS_DIR or os.path.join(os.path.dirname(Config.MO2_EXE_PATH), "mods")
+    active = []
     with open(modlist_path, "r", encoding="utf-8-sig") as f:
         for line in f:
             line = line.strip()
             if line.startswith("+"):
-                mod_name = line[1:].strip()
-                mod_path = os.path.join(mods_root, mod_name)
+                mod_path = os.path.join(mods_root, line[1:].strip())
                 if os.path.isdir(mod_path):
-                    active_mods_highest_first.append(mod_path)
-    return active_mods_highest_first
+                    active.append(mod_path)
+    return active
 
 
 def find_source_body_dir(custom_source=""):
@@ -397,19 +361,16 @@ def find_source_body_dir(custom_source=""):
             return sub
         raise FileNotFoundError(f"Source folder does not contain femalebody_0.nif: {custom_source}")
 
-    # 1. Check active MO2 mods from highest priority to lowest
     for mod_path in _get_active_mo2_mods():
         cand = os.path.join(mod_path, "meshes", "actors", "character", "character assets")
         if os.path.isdir(cand) and os.path.isfile(os.path.join(cand, "femalebody_0.nif")):
             return cand
 
-    # 2. Check MO2 overwrite
     if Config.MO2_EXE_PATH:
         cand = os.path.join(os.path.dirname(Config.MO2_EXE_PATH), "overwrite", "meshes", "actors", "character", "character assets")
         if os.path.isdir(cand) and os.path.isfile(os.path.join(cand, "femalebody_0.nif")):
             return cand
 
-    # 3. Fallback scan of MODS_DIR
     mods_root = Config.MODS_DIR or (os.path.dirname(Config.INPUT_MOD_PATH.rstrip(r"\/")) if Config.INPUT_MOD_PATH else "")
     if mods_root and os.path.isdir(mods_root):
         for entry in os.scandir(mods_root):
@@ -492,7 +453,6 @@ def deploy_to_mod(mod_dir, src_body_dir, dry_run=False, backup=True):
 
 
 def deploy_main(args):
-
     src_dir = find_source_body_dir(args.source)
     if not src_dir:
         print("[!] ERROR: Could not locate built 3BA body files (femalebody_0.nif).")
@@ -500,8 +460,7 @@ def deploy_main(args):
         return 1
 
     print(f"[*] Winning source body: {src_dir}")
-    has_tri = os.path.isfile(os.path.join(src_dir, "femalebody.tri"))
-    if not has_tri:
+    if not os.path.isfile(os.path.join(src_dir, "femalebody.tri")):
         print("  [!] WARNING: 'femalebody.tri' is missing from the source folder!")
         print("      Followers will have the 3BA body, but won't morph in-game (belly growth/vore).")
         print("      Re-build the body in BodySlide with 'Build Morphs' checked to fix this.")
@@ -516,7 +475,7 @@ def deploy_main(args):
             if entry.is_dir() and not entry.name.startswith("[NoDelete] DV"):
                 target_mods.append(entry.path)
     else:
-        raw_mods = args.mods or ([input("Drop follower mod folder: ")] if not args.mods else [])
+        raw_mods = args.mods or [input("Drop follower mod folder: ")]
         target_mods = [clean_path_arg(m) for m in raw_mods if m and m.strip()]
 
     if not target_mods:
@@ -545,7 +504,7 @@ def deploy_main(args):
 
 
 # =========================================================================
-# 4. slidersets (was getslidersetnames.bat)
+# 4. slidersets
 # =========================================================================
 def slidersets_main(args):
     paths = [clean_path_arg(a) for a in args.paths if a.strip()]
@@ -569,11 +528,10 @@ def clean_groups_main(args):
         if not p:
             return 0
         folders = [p]
-    dry_run = DRY_RUN or args.dry_run
-    if dry_run:
+    if args.dry_run:
         print("[*] DRY_RUN = True (no files will be modified)")
     for folder in folders:
-        process_folder(folder, dry_run=dry_run)
+        process_folder(folder, dry_run=args.dry_run)
     print("\n[✓] Done!")
     return 0
 
@@ -611,7 +569,7 @@ def build_parser():
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     args = build_parser().parse_args(argv)
-    interactive = len(argv) <= 1  # nothing after the subcommand = started by hand / double-click
+    interactive = len(argv) <= 1
     no_pause = bool(os.environ.get("DV_NO_PY_PAUSE"))
     code = 0
     try:

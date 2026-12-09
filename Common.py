@@ -42,3 +42,34 @@ def parse_xml_safe(filepath):
             return ET.ElementTree(ET.fromstring(raw.decode(enc)))
         except UnicodeDecodeError:
             continue
+
+
+def write_obj(path, verts, tris):
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        for p in verts:
+            f.write(f"v {float(p[0]):.5f} {float(p[1]):.5f} {float(p[2]):.5f}\n")
+        for t in tris:
+            f.write(f"f {int(t[0]) + 1} {int(t[1]) + 1} {int(t[2]) + 1}\n")
+
+
+def get_mo2_modlist(mo2_exe_path):
+    """Returns (profile_name, modlist_path) for the active MO2 profile, or (None, None)."""
+    if not mo2_exe_path:
+        return None, None
+    mo2_dir = os.path.dirname(mo2_exe_path)
+    ini_path = os.path.join(mo2_dir, "ModOrganizer.ini")
+    if not os.path.isfile(ini_path):
+        return None, None
+    profile_name, in_general = "Default", False
+    with open(ini_path, "r", encoding="utf-8", errors="ignore") as f:
+        for line in f:
+            s = line.strip()
+            if s.startswith("["):
+                in_general = s.lower() == "[general]"
+            elif in_general and s.lower().startswith("selected_profile="):
+                raw = s.split("=", 1)[1].strip()
+                profile_name = raw[len("@ByteArray("):-1] if raw.startswith("@ByteArray(") and raw.endswith(")") else raw
+                break
+    modlist_path = os.path.join(mo2_dir, "profiles", profile_name, "modlist.txt")
+    return (profile_name, modlist_path) if os.path.isfile(modlist_path) else (None, None)
