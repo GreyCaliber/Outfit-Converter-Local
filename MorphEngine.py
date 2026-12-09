@@ -3,7 +3,7 @@ Devourment / 3BAv2 Morph Engine
 ===============================
 Handles NIF/OSD I/O, mesh topology & rigid-charm protection,
 barycentric surface-frame binding, exact point-to-triangle collision,
-tubular string coupling, bilateral cleavage corridor bridging,
+tubular string coupling, harmonic topology-based cleavage bridging,
 crossover wrap preservation, seam-safe pushout, and direction-aligned
 stress calibration.
 """
@@ -1140,7 +1140,11 @@ class MorphConformEngine:
         if topo is None or len(armor_verts) == 0:
             return None
         if "_cleav_knot_mask" not in topo:
-            ch = (armor_verts[:, 2] >= 92.0) & (armor_verts[:, 2] <= self.ref.chest_z_max + 1.0) & (armor_verts[:, 1] >= 2.0)
+            ch = (
+                (armor_verts[:, 2] >= self.ref.chest_z_min - 2.0)
+                & (armor_verts[:, 2] <= self.ref.chest_z_max + 1.0)
+                & (armor_verts[:, 1] >= 2.0)
+            )
             c_mask = ch & (np.abs(armor_verts[:, 0]) <= 1.8)
             km = np.zeros(len(armor_verts), dtype=bool)
             if np.any(c_mask):
@@ -1155,7 +1159,9 @@ class MorphConformEngine:
         if topo is None or len(armor_verts) == 0:
             return None
         if "_cleav_ribbon_mask" not in topo:
-            ch = (armor_verts[:, 2] >= 91.0) & (armor_verts[:, 2] <= 100.0) & (armor_verts[:, 1] >= 2.0)
+            z_lo = self.ref.chest_z_min + 2.5
+            z_hi = self.ref.chest_z_max + 0.5
+            ch = (armor_verts[:, 2] >= z_lo) & (armor_verts[:, 2] <= z_hi) & (armor_verts[:, 1] >= 2.0)
             c_mask = ch & (np.abs(armor_verts[:, 0]) <= 3.0)
             rm = np.zeros(len(armor_verts), dtype=bool)
             if np.any(c_mask):
@@ -1167,8 +1173,8 @@ class MorphConformEngine:
                     rx = armor_verts[isl_v, 0]
                     rz = armor_verts[isl_v, 2]
                     if (
-                        float(rz.min()) >= 91.0
-                        and float(rz.max()) <= 100.0
+                        float(rz.min()) >= z_lo
+                        and float(rz.max()) <= z_hi
                         and float(rz.max() - rz.min()) <= 6.0
                         and float(np.max(np.abs(rx))) <= 4.2
                     ):
@@ -1176,23 +1182,80 @@ class MorphConformEngine:
             topo["_cleav_ribbon_mask"] = rm
         return topo["_cleav_ribbon_mask"]
 
+    def _get_cleav_bridge_components(self, armor_verts, topo):
+        """
+        Topology-based strap/bridge classifier: finds connected components in the front
+        chest center (|x| < 2.6, excluding knots) whose mesh edges span continuously
+        from left (x <= -2.4) to right (x >= +2.4) with strap-like Z span (<= 5.5u).
+        Returns (bridge_mask, [(comp_indices, island_id), ...]).
+        """
+        if topo is None or len(armor_verts) == 0:
+            return None, []
+        if "_cleav_bridge_cache" in topo:
+            return topo["_cleav_bridge_cache"]
+
+        n = len(armor_verts)
+        ch = (
+            (armor_verts[:, 2] >= self.ref.chest_z_min - 3.0)
+            & (armor_verts[:, 2] <= self.ref.chest_z_max + 4.0)
+            & (armor_verts[:, 1] >= 1.5)
+        )
+        knot_m = self._get_cleav_knot_mask(armor_verts, topo)
+        mid_zone = ch & (np.abs(armor_verts[:, 0]) < 2.6)
+        if knot_m is not None:
+            mid_zone &= (~knot_m)
+
+        bm = np.zeros(n, dtype=bool)
+        comps = []
+        eu, ev = topo["edges_u"], topo["edges_v"]
+        if np.any(mid_zone) and len(eu) > 0:
+            e_in = mid_zone[eu] & mid_zone[ev]
+            sub_labels, _ = graph_components(n, eu[e_in], ev[e_in])
+            mid_idx = np.where(mid_zone)[0]
+            for cid in np.unique(sub_labels[mid_idx]):
+                comp = mid_idx[sub_labels[mid_idx] == cid]
+                if len(comp) < 2:
+                    continue
+                comp_mask = np.zeros(n, dtype=bool)
+                comp_mask[comp] = True
+                ring1 = comp_mask.copy()
+                ring1[eu[comp_mask[ev]]] = True
+                ring1 &= ch
+                rx_r = armor_verts[ring1, 0]
+                rz_c = armor_verts[comp, 2]
+                spans_lr = (float(rx_r.min()) <= -2.4) and (float(rx_r.max()) >= 2.4)
+                z_span = float(rz_c.max() - rz_c.min())
+                if spans_lr and z_span <= 5.5 and len(comp) <= 280:
+                    bm[comp] = True
+                    comps.append((comp.astype(np.int32), int(topo["island_id"][comp[0]])))
+
+        res = (bm, comps)
+        topo["_cleav_bridge_cache"] = res
+        return res
+
     def apply_cleavage_corridor_bridge(
         self, armor_verts, deltas, topo, binding=None, slider_name=None,
         preserve_push=False, clamp_midline=True,
     ):
         """
-        Bilateral Cleavage Corridor Bridge:
-        - Translates central knots and dangling tails (<= 125v, |x| <= 1.8) rigidly over the whole island using local Z-band anchors.
-        - Smoothly ramps vertical abdomen-to-bra straps (z_min < 86, 90 <= z_max <= 94.5) in (X, Z) up to breast displacement.
-        - Clamps full-torso continuous cuirasses/bodices (> 160v, non-ribbon) so cups cannot cross X=0 (when clamp_midline=True).
-        - Bridges connector cords/ribbons across Z in [91.5, 100.0] between left and right breast cup anchors.
+        Topology-Based Cleavage Bridge:
+        1. Disconnected center knots/bows (<= 125v, |x| <= 1.8) -> rigid translation from nearest Z-band cup anchors.
+        2. Continuous chest-spanning straps (left-to-right across |x| < 2.6, Z-span <= 5.5u) -> harmonic Laplacian
+           interpolation between left & right anchors (no hard Z-box cutoffs or X=0 pinch).
+        3. Vertical abdomen-to-bra straps -> smooth Z/X ramp up to breast displacement.
+        4. Disconnected ribbons / short center connectors -> smooth cosine + Laplacian blend to cup anchors.
+        5. Non-bridging full cuirasses / separate cups -> midline non-crossing only (when clamp_midline=True).
         """
         ref_L, ref_R = self._get_ref_lr(slider_name)
         has_ref_lr = ref_L is not None and (float(np.max(np.abs(ref_L))) > 1e-5 or float(np.max(np.abs(ref_R))) > 1e-5)
         if topo is None or len(armor_verts) == 0 or (np.max(np.abs(deltas)) < 1e-5 and not has_ref_lr):
             return deltas
 
-        ch = (armor_verts[:, 2] >= self.ref.chest_z_min - 2.0) & (armor_verts[:, 2] <= self.ref.chest_z_max + 1.0) & (armor_verts[:, 1] >= 2.0)
+        ch = (
+            (armor_verts[:, 2] >= self.ref.chest_z_min - 3.0)
+            & (armor_verts[:, 2] <= self.ref.chest_z_max + 4.0)
+            & (armor_verts[:, 1] >= 1.5)
+        )
         c_mask = ch & (np.abs(armor_verts[:, 0]) <= 3.0)
         if not np.any(c_mask):
             return deltas
@@ -1200,17 +1263,21 @@ class MorphConformEngine:
         out = deltas.copy()
         knot_m = self._get_cleav_knot_mask(armor_verts, topo)
         rib_m = self._get_cleav_ribbon_mask(armor_verts, topo)
-        excl_m = knot_m if rib_m is None else (rib_m if knot_m is None else (knot_m | rib_m))
+        bridge_m, bridge_comps = self._get_cleav_bridge_components(armor_verts, topo)
+        excl_m = np.zeros(len(armor_verts), dtype=bool)
+        if knot_m is not None:
+            excl_m |= knot_m
+        if rib_m is not None:
+            excl_m |= rib_m
+        if bridge_m is not None:
+            excl_m |= bridge_m
 
-        l_c_raw = ch & (armor_verts[:, 0] <= -2.2) & (armor_verts[:, 0] >= -5.5) & (armor_verts[:, 2] >= 92.0)
-        r_c_raw = ch & (armor_verts[:, 0] >= 2.2) & (armor_verts[:, 0] <= 5.5) & (armor_verts[:, 2] >= 92.0)
-        if excl_m is not None:
-            l_c_clean = l_c_raw & (~excl_m)
-            r_c_clean = r_c_raw & (~excl_m)
-            l_c = l_c_clean if np.any(l_c_clean) else l_c_raw
-            r_c = r_c_clean if np.any(r_c_clean) else r_c_raw
-        else:
-            l_c, r_c = l_c_raw, r_c_raw
+        l_c_raw = ch & (armor_verts[:, 0] <= -2.2) & (armor_verts[:, 0] >= -5.5)
+        r_c_raw = ch & (armor_verts[:, 0] >= 2.2) & (armor_verts[:, 0] <= 5.5)
+        l_c_clean = l_c_raw & (~excl_m)
+        r_c_clean = r_c_raw & (~excl_m)
+        l_c = l_c_clean if np.any(l_c_clean) else l_c_raw
+        r_c = r_c_clean if np.any(r_c_clean) else r_c_raw
 
         has_local_anchors = np.any(l_c) and np.any(r_c)
         if has_local_anchors:
@@ -1223,8 +1290,57 @@ class MorphConformEngine:
             dR_all = out.mean(0)
         dMid_all = 0.5 * (dL_all + dR_all)
 
+        # 2. Continuous chest-spanning straps / bridges via harmonic Laplacian interpolation
+        A = topo.get("adj_norm")
+        handled_bridge_isls = set()
+        for comp, isl in bridge_comps:
+            handled_bridge_isls.add(isl)
+            isl_full = topo["island_id"] == isl
+            rz_c = armor_verts[comp, 2]
+            z_lo, z_hi = float(rz_c.min()) - 1.5, float(rz_c.max()) + 1.5
+            isl_l = isl_full & ch & (armor_verts[:, 0] <= -2.4) & (armor_verts[:, 0] >= -5.5)
+            isl_r = isl_full & ch & (armor_verts[:, 0] >= 2.4) & (armor_verts[:, 0] <= 5.5)
+            isl_l_z = isl_l & (armor_verts[:, 2] >= z_lo) & (armor_verts[:, 2] <= z_hi)
+            isl_r_z = isl_r & (armor_verts[:, 2] >= z_lo) & (armor_verts[:, 2] <= z_hi)
+            if np.any(isl_l_z) and np.any(isl_r_z):
+                dL = out[isl_l_z].mean(0)
+                dR = out[isl_r_z].mean(0)
+            elif np.any(isl_l) and np.any(isl_r):
+                dL = out[isl_l].mean(0)
+                dR = out[isl_r].mean(0)
+            else:
+                l_z = l_c & (armor_verts[:, 2] >= z_lo) & (armor_verts[:, 2] <= z_hi)
+                r_z = r_c & (armor_verts[:, 2] >= z_lo) & (armor_verts[:, 2] <= z_hi)
+                if np.any(l_z) and np.any(r_z):
+                    dL = out[l_z].mean(0)
+                    dR = out[r_z].mean(0)
+                else:
+                    dL, dR = dL_all, dR_all
+
+            h_out = out.copy()
+            u = np.clip((armor_verts[comp, 0] - (-2.6)) / 5.2, 0.0, 1.0)[:, None]
+            h_out[comp] = (1.0 - u) * dL[None, :] + u * dR[None, :]
+            if A is not None:
+                comp_upd = comp[topo["deg"][comp] > 0]
+                if len(comp_upd) > 0:
+                    A_sub = A[comp_upd]
+                    for _ in range(40):
+                        h_out[comp_upd] = A_sub @ h_out
+
+            if preserve_push:
+                cur_f = out[comp] @ self.ref.fwd_dir
+                h_f = h_out[comp] @ self.ref.fwd_dir
+                behind = cur_f < h_f
+                if np.any(behind):
+                    out[comp[behind]] = h_out[comp[behind]]
+            else:
+                out[comp] = h_out[comp]
+
         isls = np.unique(topo["island_id"][c_mask])
+        ch_lo = self.ref.chest_z_min
+        ch_hi = self.ref.chest_z_max
         for isl in isls:
+            isl_int = int(isl)
             isl_full = topo["island_id"] == isl
             im = isl_full & ch
             if not np.any(im):
@@ -1234,13 +1350,17 @@ class MorphConformEngine:
             rx_full = armor_verts[isl_full, 0]
             rz_full = armor_verts[isl_full, 2]
 
-            # 1. Central knot, tails, or small charms (<= 125v, |x| <= 1.8) -> rigid translation over the whole island
-            if isl_size <= 125 and float(np.max(np.abs(rx_full))) <= 1.8:
+            # 1. Disconnected center knot / bow (<= 125v, |x| <= 1.8) -> rigid island transport
+            if knot_m is not None and np.any(knot_m[isl_full]):
                 z_lo, z_hi = float(rz_full.min()) - 1.5, float(rz_full.max()) + 1.5
                 l_z = l_c & (armor_verts[:, 2] >= z_lo) & (armor_verts[:, 2] <= z_hi)
                 r_z = r_c & (armor_verts[:, 2] >= z_lo) & (armor_verts[:, 2] <= z_hi)
                 if np.any(l_z) and np.any(r_z):
-                    mid_use = 0.5 * (out[l_z].mean(0) + out[r_z].mean(0))
+                    dL_k = out[l_z].mean(0)
+                    dR_k = out[r_z].mean(0)
+                    cx = float(rx_full.mean())
+                    u_k = float(np.clip((cx + 2.2) / 4.4, 0.0, 1.0))
+                    mid_use = (1.0 - u_k) * dL_k + u_k * dR_k
                 else:
                     mid_use = dMid_all
                     if preserve_push and not has_local_anchors:
@@ -1250,11 +1370,15 @@ class MorphConformEngine:
                 out[isl_full] = mid_use[None, :]
                 continue
 
-            # 2. Vertical abdomen-to-bra straps: start below chest (z_min < 86) and meet bra (90 <= z_max <= 94.5)
-            if float(rz_full.min()) < 86.0 and 90.0 <= float(rz_full.max()) <= 94.5:
-                ramp_m = isl_full & (armor_verts[:, 2] >= 84.0) & (armor_verts[:, 2] <= 94.5) & (np.abs(armor_verts[:, 0]) <= 4.2)
+            if isl_int in handled_bridge_isls:
+                continue
+
+            # 3. Vertical abdomen-to-bra straps: start below chest and terminate inside chest
+            if float(rz_full.min()) < ch_lo and (ch_lo + 2.0) <= float(rz_full.max()) <= (ch_hi - 3.0):
+                z_ramp_lo = ch_lo - 2.0
+                z_top = max(ch_lo + 1.0, float(rz_full.max()))
+                ramp_m = isl_full & (armor_verts[:, 2] >= z_ramp_lo) & (armor_verts[:, 2] <= z_top + 0.5) & (np.abs(armor_verts[:, 0]) <= 4.2)
                 if np.any(ramp_m):
-                    z_top = max(88.0, float(rz_full.max()))
                     dL_use, dR_use = dL_all, dR_all
                     if preserve_push and not has_local_anchors:
                         tip_m = ramp_m & (armor_verts[:, 2] >= z_top - 1.5) & (np.abs(armor_verts[:, 0]) <= 2.5)
@@ -1264,7 +1388,7 @@ class MorphConformEngine:
                                 extra = tip_d - dMid_all
                                 dL_use = dL_all + extra
                                 dR_use = dR_all + extra
-                    w_z = np.clip((armor_verts[ramp_m, 2] - 84.0) / (z_top - 84.0), 0.0, 1.0)
+                    w_z = np.clip((armor_verts[ramp_m, 2] - z_ramp_lo) / max(1.0, z_top - z_ramp_lo), 0.0, 1.0)
                     ax = np.abs(armor_verts[ramp_m, 0])
                     w_x = np.where(ax <= 2.0, 1.0, np.clip(0.5 * (1.0 + np.cos(np.pi * np.clip((ax - 2.0) / 2.2, 0.0, 1.0))), 0.0, 1.0))
                     w = (w_z * w_x)[:, None]
@@ -1274,60 +1398,43 @@ class MorphConformEngine:
                 continue
 
             is_rib = bool(rib_m is not None and np.any(rib_m[isl_full]))
-            # 3. Full-torso continuous cuirasses / large cup plates (> 160v, non-ribbon):
-            #    If the island only meets the center cleavage in a narrow lower-cup seam (<= 4.5u tall, Z <= 98),
-            #    bridge its center Y/Z to the cup anchors so inner corners don't sink into a V-peak behind the bow,
-            #    then clamp X so left/right halves cannot cross X=0 (unless clamp_midline=False for negative/shrink sliders).
-            if not is_rib and isl_size > 160 and float(rz_full.max()) > 94.0:
-                cup_mid = im & (np.abs(armor_verts[:, 0]) < 3.0) & (armor_verts[:, 2] >= 91.5)
-                if np.any(cup_mid):
-                    cm_z = armor_verts[cup_mid, 2]
-                    if float(cm_z.max() - cm_z.min()) <= 4.5 and float(cm_z.max()) <= 98.0:
-                        cup_bridge = im & (np.abs(armor_verts[:, 0]) < 4.0) & (armor_verts[:, 2] >= 91.5)
-                        z_lo, z_hi = float(cm_z.min()) - 1.5, float(cm_z.max()) + 1.5
-                        l_z_all = l_c & (armor_verts[:, 2] >= z_lo) & (armor_verts[:, 2] <= z_hi)
-                        r_z_all = r_c & (armor_verts[:, 2] >= z_lo) & (armor_verts[:, 2] <= z_hi)
-                        l_z_out = l_z_all & (armor_verts[:, 0] <= -3.2)
-                        r_z_out = r_z_all & (armor_verts[:, 0] >= 3.2)
-                        l_z = l_z_out if np.any(l_z_out) else l_z_all
-                        r_z = r_z_out if np.any(r_z_out) else r_z_all
-                        if np.any(l_z) and np.any(r_z):
-                            dL = out[l_z].mean(0)
-                            dR = out[r_z].mean(0)
-                        else:
-                            dL, dR = dL_all, dR_all
-                        rx_c = armor_verts[cup_bridge, 0]
-                        u = np.clip((rx_c - (-2.2)) / 4.4, 0.0, 1.0)[:, None]
-                        br = (1.0 - u) * dL[None, :] + u * dR[None, :]
-                        w_b = np.where(np.abs(rx_c) <= 2.2, 1.0, np.clip(0.5 * (1.0 + np.cos(np.pi * np.clip((np.abs(rx_c) - 2.2) / 1.8, 0.0, 1.0))), 0.0, 1.0))[:, None]
-                        out[cup_bridge] = w_b * br + (1.0 - w_b) * out[cup_bridge]
-                if clamp_midline:
-                    left_side = im & (armor_verts[:, 0] < -0.05) & (armor_verts[:, 2] >= 92.0)
-                    right_side = im & (armor_verts[:, 0] > 0.05) & (armor_verts[:, 2] >= 92.0)
-                    if np.any(left_side):
-                        out[left_side, 0] = np.minimum(out[left_side, 0], 0.05 - armor_verts[left_side, 0])
-                    if np.any(right_side):
-                        out[right_side, 0] = np.maximum(out[right_side, 0], -0.05 - armor_verts[right_side, 0])
+            # 4. Disconnected ribbons / short one-sided center connectors
+            if is_rib or isl_size <= 160:
+                is_shoulder_only = (float(rz_full.min()) >= ch_hi - 4.0) and (float(rz_full.max()) > ch_hi + 1.0)
+                cord_m = im & (armor_verts[:, 2] <= ch_hi + 0.5) & (np.abs(armor_verts[:, 0]) <= 3.8)
+                if np.any(cord_m) and not is_shoulder_only:
+                    rz_c = armor_verts[cord_m, 2]
+                    z_lo, z_hi = float(rz_c.min()) - 1.5, float(rz_c.max()) + 1.5
+                    l_z = l_c & (armor_verts[:, 2] >= z_lo) & (armor_verts[:, 2] <= z_hi)
+                    r_z = r_c & (armor_verts[:, 2] >= z_lo) & (armor_verts[:, 2] <= z_hi)
+                    if np.any(l_z) and np.any(r_z):
+                        dL = out[l_z].mean(0)
+                        dR = out[r_z].mean(0)
+                    else:
+                        dL, dR = dL_all, dR_all
+                    rx_c = armor_verts[cord_m, 0]
+                    u = np.clip((rx_c - (-2.0)) / 4.0, 0.0, 1.0)[:, None]
+                    br = (1.0 - u) * dL[None, :] + u * dR[None, :]
+                    fade_w = 1.8 if is_rib else 1.2
+                    w_b = np.where(np.abs(rx_c) <= 2.0, 1.0, np.clip(0.5 * (1.0 + np.cos(np.pi * np.clip((np.abs(rx_c) - 2.0) / fade_w, 0.0, 1.0))), 0.0, 1.0))[:, None]
+                    if preserve_push:
+                        cur_f = out[cord_m] @ self.ref.fwd_dir
+                        br_f = br @ self.ref.fwd_dir
+                        keep_fwd = cur_f > br_f
+                        blend_val = w_b * br + (1.0 - w_b) * out[cord_m]
+                        out[cord_m] = np.where(keep_fwd[:, None], out[cord_m], blend_val)
+                    else:
+                        out[cord_m] = w_b * br + (1.0 - w_b) * out[cord_m]
                 continue
 
-            # 4. Cleavage connectors (ribbons or <= 160v) across Z in [91.5, 100.0] (skip collar/shoulder straps)
-            cord_m = im & (armor_verts[:, 2] >= 91.5) & (armor_verts[:, 2] <= 100.0)
-            if (is_rib or isl_size <= 160) and np.any(cord_m) and float(rz_full.min()) <= 100.0 and not (float(rz_full.min()) >= 96.5 and float(rz_full.max()) > 102.0):
-                rz_c = armor_verts[cord_m, 2]
-                z_lo, z_hi = float(rz_c.min()) - 1.5, float(rz_c.max()) + 1.5
-                l_z = l_c & (armor_verts[:, 2] >= z_lo) & (armor_verts[:, 2] <= z_hi)
-                r_z = r_c & (armor_verts[:, 2] >= z_lo) & (armor_verts[:, 2] <= z_hi)
-                if np.any(l_z) and np.any(r_z):
-                    dL = out[l_z].mean(0)
-                    dR = out[r_z].mean(0)
-                else:
-                    dL, dR = dL_all, dR_all
-                rx_c = armor_verts[cord_m, 0]
-                u = np.clip((rx_c - (-2.0)) / 4.0, 0.0, 1.0)[:, None]
-                br = (1.0 - u) * dL[None, :] + u * dR[None, :]
-                fade_w = 1.8 if is_rib else 1.0
-                w_b = np.where(np.abs(rx_c) <= 2.0, 1.0, np.clip(0.5 * (1.0 + np.cos(np.pi * np.clip((np.abs(rx_c) - 2.0) / fade_w, 0.0, 1.0))), 0.0, 1.0))[:, None]
-                out[cord_m] = w_b * br + (1.0 - w_b) * out[cord_m]
+            # 5. Full-torso cuirasses / separate cup plates: non-crossing midline clamp when enabled
+            if clamp_midline and isl_size > 160 and float(rz_full.max()) > ch_lo + 4.0:
+                left_side = im & (armor_verts[:, 0] < -0.05) & (armor_verts[:, 2] >= ch_lo + 2.0)
+                right_side = im & (armor_verts[:, 0] > 0.05) & (armor_verts[:, 2] >= ch_lo + 2.0)
+                if np.any(left_side):
+                    out[left_side, 0] = np.minimum(out[left_side, 0], 0.05 - armor_verts[left_side, 0])
+                if np.any(right_side):
+                    out[right_side, 0] = np.maximum(out[right_side, 0], -0.05 - armor_verts[right_side, 0])
 
         return out
 
@@ -1341,9 +1448,13 @@ class MorphConformEngine:
         )
         knot_exempt = self._get_cleav_knot_mask(armor_verts, topo)
         rib_exempt = self._get_cleav_ribbon_mask(armor_verts, topo)
+        bridge_exempt, _ = self._get_cleav_bridge_components(armor_verts, topo)
         if clamp_midline:
             wrap_exempt = self._get_wrap_mask(armor_verts, deltas)
-            exempt = knot_exempt if rib_exempt is None else (rib_exempt if knot_exempt is None else (knot_exempt | rib_exempt))
+            exempt = np.zeros(len(armor_verts), dtype=bool)
+            for m in (knot_exempt, rib_exempt, bridge_exempt):
+                if m is not None:
+                    exempt |= m
             out = self._clamp_chest_midline_crossing(armor_verts, out, exempt_mask=exempt, wrap_mask=wrap_exempt)
         if apply_anchors:
             anchored = self._apply_charm_anchors(armor_verts, out, topo, binding)
@@ -1354,11 +1465,11 @@ class MorphConformEngine:
         return out
 
     def _binding_normal_penalty(self, dists, dots):
-        """Enforce normal compatibility near contact; relax only on near-coincident non-opposing faces."""
+        """Enforce normal compatibility; near contact (<0.35) only reject genuinely opposing faces (dot < -0.30)."""
         base_pen = np.minimum(4.5, 3.0 * np.maximum(0.0, self.normal_threshold - dots))
-        opposing = dots < 0.0
-        near_coincident = (dists < 0.08) & (~opposing)
-        return np.where(near_coincident, 0.0, np.where(opposing, np.maximum(1.5, base_pen), base_pen))
+        opposing = dots < -0.30
+        near_contact = (dists < 0.35) & (~opposing)
+        return np.where(near_contact, 0.0, np.where(opposing, np.maximum(1.5, base_pen), base_pen))
 
     def _compute_rim_push_weights(self, can_push, near_extremity, armor_tris, topo=None, iters=4):
         """Smooths extremity rim cutoffs across connected edges into [0..1], keeping interior folds at 1.0."""
@@ -2054,7 +2165,7 @@ class MorphConformEngine:
             in_cleav_corridor = (
                 (np.abs(armor_verts[:, 0]) < 2.5)
                 & (armor_verts[:, 1] >= 4.0)
-                & (armor_verts[:, 2] >= 92.0)
+                & (armor_verts[:, 2] >= self.ref.chest_z_min + 3.0)
                 & (armor_verts[:, 2] <= self.ref.chest_z_max + 1.0)
             )
             if np.any(in_cleav_corridor):
@@ -2194,7 +2305,11 @@ class MorphConformEngine:
             out = base_delta
             if clamp_mid:
                 wrap_m = self._get_wrap_mask(armor_verts, base_delta)
-                out = self._clamp_chest_midline_crossing(armor_verts, base_delta, wrap_mask=wrap_m)
+                bridge_m, _ = self._get_cleav_bridge_components(armor_verts, topo)
+                exempt = np.zeros(len(armor_verts), dtype=bool)
+                if bridge_m is not None:
+                    exempt |= bridge_m
+                out = self._clamp_chest_midline_crossing(armor_verts, base_delta, exempt_mask=exempt, wrap_mask=wrap_m)
             out = self._apply_charm_anchors(armor_verts, out, topo, binding)
             out = rigidify_deltas(out, topo, binding=binding)
             return sync_seam_deltas(out, topo)
@@ -2239,6 +2354,7 @@ class MorphConformEngine:
             return 0, 0
 
         knot_exempt = self._get_cleav_knot_mask(armor_verts, topo)
+        bridge_exempt, _ = self._get_cleav_bridge_components(armor_verts, topo)
         wrap_exempt = self._get_wrap_mask(armor_verts, shape_deltas_dict)
         body_surf = self._get_stress_pose_body(pose_key, pose_weights)
         sv_cache = binding.setdefault("_svec_cache", {})
@@ -2325,6 +2441,8 @@ class MorphConformEngine:
         front_chest = self._front_chest_mask(armor_verts, x_limit=4.5)
         if knot_exempt is not None:
             front_chest &= (~knot_exempt)
+        if bridge_exempt is not None:
+            front_chest &= (~bridge_exempt)
         if wrap_exempt is not None:
             front_chest &= (~wrap_exempt)
 

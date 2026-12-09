@@ -1,100 +1,100 @@
 # Ablation Overview (Permanent Presets)
 Mode                   Shapes  Clean    Conf   MaxD  Spikes  Crush  MaxEdge
 --------------------------------------------------------------------------
-Normal                    221      6   16952  10.56    3033   1806     31.0
+Normal                    220      7   17448  10.64    2561   2116     28.6
 
 # Ablation: Normal
-Fingerprint: fp=102e9664d907 eng=1.0(a7f1b5) cfg=f65a9c in=4050ad judge=1.1[fast](be250c)
+Fingerprint: fp=d392562f3cb3 eng=1.0(2b3c06) cfg=f65a9c in=4050ad judge=1.1[fast](be250c)
 Ignored helper shapes (3): VirtualGround, coll_body_accurate, coll_skirt
-Permanent presets -> Shapes: 221 (6 clean, 203 clipping) | Conf: 16952 (maxD 10.56) | Susp: 7727 | Spikes: 3033 | Crush: 1806 | MaxEdge: 31.0
-Temporary (Devourment/BVore) -> clip: 213/221 | conf: 28570 (maxD 42.01) | Spikes: 12009 | MaxEdge: 64.5
+Permanent presets -> Shapes: 220 (7 clean, 201 clipping) | Conf: 17448 (maxD 10.64) | Susp: 7557 | Spikes: 2561 | Crush: 2116 | MaxEdge: 28.6
+Temporary (Devourment/BVore) -> clip: 213/220 | conf: 27913 (maxD 39.14) | Spikes: 10717 | MaxEdge: 62.3
 
 Worst shapes (permanent presets):
 Outfit / Shape [Pose]                         Conf  Conf%  MaxD  Spk Crsh  Smr%  wEdge  Clusters
 ----------------------------------------------------------------------------------------------------------------
-Steel Pauldron Armor / T4 main [PlusOnBa...    137   3.9%  1.12  238    5   8.6    9.7  chest_back(48v@0.68), breast_R(31v@0.46) +6
-Steel Pauldron Armor / T1 [WinterOnBusti...    156   1.8%  0.98  196    7   4.2   11.6  head_neck(21v@0.05), chest_back(18v@0.98) +26
-Blades Armor / T1 Left [PlusOnBaphomet@1]       19   4.1%  4.65  192    0   9.4   10.7  breast_L(19v@1.06), breast_L_2(3v@0.00)
-Nord Plate Armor / T5 strings [PlusOnBap...     40   2.3%  1.20  120    0  10.2    6.7  cleavage(44v@0.78), cleavage_2(20v@0.75) +2
-Nord Plate Armor / T10 [PlusOnBaphomet@1]       99   7.5%  8.65  107    6   5.8   18.7  breast_L(42v@6.34), breast_R(41v@6.41) +10
-Steel Pauldron Armor / Breastplate (+1) ...     47   8.8%  3.37   80    7  16.3   18.1  chest_back(30v@1.19), chest_back_2(24v@1.46) +11
-Nord Plate Armor / B5 [PlusOnBaphomet@1]        97   5.8%  1.16   80    0   9.3    5.7  waist_back(48v@0.74), waist_back_2(17v@0.39) +22
-Blades Armor / Breastplate main (Bouncy)...    133  14.3% 10.56   67    8   9.8   12.6  breast_L(67v@8.51), chest_back(22v@3.23) +13
-Blades Armor / Breastplate base [PlusOnB...    133  14.3% 10.56   62    7   9.7   12.6  breast_L(68v@8.51), chest_back(24v@2.51) +13
-Nordic Carved Armor / T1 main [PlusOnBap...      0   0.0%  0.00   65    0  19.8   12.5  
-Nord Plate Armor / T2 plates [WinterOnBu...     15   1.8%  0.76   65    4  11.1   10.3  chest_back(5v@0.72), chest_back_2(5v@0.36) +2
-Blades Armor / T4 [PlusOnBaphomet@1]           213   7.0%  1.50   56   19   6.3    9.9  chest_back(90v@1.23), chest_back_2(88v@0.95) +19
-[BWY] Alternatives - Wench dress 4 (CT77...    112   7.2%  4.01   56    9   7.8   13.1  cleavage(115v@3.57), belly(30v@0.56) +13
-Blades Armor / Abs 3 Upper [PlusOnBaphom...    261  30.5%  4.32   43    8  18.1   11.9  cleavage(60v@1.61), cleavage_2(44v@4.08) +24
-Steel Pauldron Armor / T6 [PlusOnBaphome...     56   2.6%  1.77   57    2   3.7    8.6  breast_L(27v@0.78), breast_R(22v@0.79) +9
-Blades Armor / T1 Right [PlusOnBaphomet@1]      15   1.7% 10.44   50    3   7.5   31.0  breast_R(12v@1.49), chest_back(12v@0.00) +9
-Nord Plate Armor / T7 [PlusOnBaphomet@1]       218   7.5%  2.48   47    9   3.8   11.1  cleavage(50v@2.33), cleavage_2(44v@2.18) +19
-Blades Armor / T2 [WinterOnBustier@1]           10   1.9%  1.71   54    1   7.5   12.6  chest_back(18v@0.79), chest_back_2(16v@1.19) +4
-Nord Plate Armor / T4 plates [PlusOnBaph...      6   0.6%  1.19   55    2   6.8   11.6  foot_L(7v@0.36), foot_R(6v@0.30) +2
-Steel Pauldron Armor / T7 [PlusOnBaphome...     54   2.2%  1.47   51    7   9.0   11.9  chest_back(27v@0.74), chest_back_2(27v@0.71) +15
-Nord Plate Armor / T8 [PlusOnBaphomet@1]        63   2.4%  2.45   46   18   6.9   11.5  chest_back(21v@0.60), chest_back_2(21v@0.44) +18
-Nord Plate Armor / T9 plates [PlusOnBaph...     19   2.1%  6.15   48    2   4.8   18.3  breast_L(27v@0.41), breast_R(26v@0.42)
-Nord Plate Armor / B2 straps [PlusOnBaph...     45   7.0%  4.25   42   10  25.4    9.1  waist_back(30v@0.48), chest_back(16v@0.98) +14
-Nord Plate Armor / T1 straps [WinterOnBu...     49   5.6%  2.28   41   13  28.2    9.5  cleavage(26v@2.28), cleavage_2(17v@1.14) +9
-Blades Armor / T3 Base [WinterOnBustier@1]      26   1.4%  0.46   47    7   7.1    7.3  chest_back(23v@0.46), chest_back_2(18v@0.42)
+Steel Pauldron Armor / T4 main [PlusOnBa...    166   4.7%  2.35  231   12  11.0    9.7  cleavage(40v@2.18), cleavage_2(40v@2.02) +8
+Steel Pauldron Armor / T1 [WinterOnBusti...    156   1.8%  0.96  196    4   4.2   12.0  head_neck(21v@0.05), chest_back(18v@0.96) +26
+Blades Armor / T1 Left [PlusOnBaphomet@1]       19   4.1%  4.58  167    0   8.8   10.1  breast_L(19v@1.05), breast_L_2(4v@0.00)
+Nord Plate Armor / T10 [PlusOnBaphomet@1]      139  10.5%  8.32   86   38  11.3   16.2  cleavage(50v@1.47), breast_L(25v@7.66) +10
+Nord Plate Armor / B5 [PlusOnBaphomet@1]       104   6.2%  1.36   81    4  10.6    5.5  waist_back(72v@1.36), waist_back_2(19v@0.49) +20
+Steel Pauldron Armor / Abs 7 [PlusOnBaph...    154  30.5%  6.37   65    9  31.7   11.8  cleavage(68v@3.43), chest_back(47v@6.37) +6
+Steel Pauldron Armor / T6 [WinterOnBusti...     48   2.2%  1.35   76    5   6.6   11.6  breast_L(33v@1.31), breast_R(29v@1.35) +5
+Steel Pauldron Armor / Breastplate (+1) ...     55  10.3%  3.49   72    7  19.7   17.0  chest_back(27v@1.12), chest_back_2(21v@3.06) +10
+Blades Armor / T4 [PlusOnBaphomet@1]           465  15.3%  2.38   61   12   8.9    9.7  cleavage(116v@2.17), cleavage_2(103v@2.21) +25
+Nord Plate Armor / T5 strings [WinterOnB...      0   0.0%  0.03   76    0   3.7    7.0  head_neck(6v@0.00), head_neck_2(6v@0.00)
+Blades Armor / Breastplate base [PlusOnB...    121  13.1% 10.64   61    4   9.8   12.4  breast_L(69v@8.46), chest_back(20v@2.89) +15
+Nord Plate Armor / T2 plates [WinterOnBu...     15   1.8%  0.73   71    5  10.4   10.3  chest_back(5v@0.70), chest_back_2(5v@0.36) +2
+Blades Armor / Breastplate main (Bouncy)...    125  13.5% 10.64   59    5  10.1   12.4  breast_L(68v@8.46), chest_back(20v@2.88) +15
+Blades Armor / Abs 1 [PlusOnBaphomet@1]        247  20.7% 10.32   43   15  20.0   12.9  chest_back(40v@10.02), chest_back_2(38v@1.11) +32
+Steel Pauldron Armor / B3 main [WinterOn...    520  17.9%  4.24   38   25   9.8    5.5  waist_back(78v@0.58), waist_back_2(71v@0.56) +34
+[BWY] Alternatives - Wench dress 4 (CT77...    107   6.9%  3.96   49   11   9.4   13.0  breast_L(96v@3.96), belly(35v@0.59) +16
+Steel Pauldron Armor / Abs 5 [PlusOnBaph...    193  19.6%  9.40   31   28  19.5   10.5  cleavage(125v@2.03), chest_back(47v@9.40) +11
+Blades Armor / T3 Base [WinterOnBustier@1]      25   1.3%  0.45   47    6   7.1    7.8  chest_back(20v@0.45), chest_back_2(19v@0.40) +1
+Nord Plate Armor / T8 [PlusOnBaphomet@1]       183   7.1%  2.31   31   46   9.5   11.6  breast_R(49v@0.90), breast_L(45v@0.86) +21
+Steel Pauldron Armor / B6 [WinterOnBusti...    612  29.4%  3.13   14   28   8.9    7.5  waist_back(131v@0.34), waist_back_2(120v@0.32) +17
+Nordic Carved Armor / T1 main [WinterOnB...      0   0.0%  0.00   37   13  21.6   12.2  
+Blades Armor / T2 [WinterOnBustier@1]            9   1.7%  2.18   39    3   8.2   12.3  chest_back(22v@0.77), chest_back_2(20v@0.72) +4
+Nord Plate Armor / B2 straps [PlusOnBaph...     50   7.8%  1.53   33    9  23.7    9.4  waist_back(27v@0.64), chest_back(19v@0.93) +12
+Nord Plate Armor / Breastplate (+1) [Plu...    175  11.2%  4.68   32    3   4.5   14.1  cleavage(259v@4.51), chest_back(30v@0.30) +8
+Blades Armor / T1 Right [PlusOnBaphomet@1]      19   2.2%  8.96   31   10  10.1   28.6  chest_back(13v@0.00), chest_back_2(9v@0.60) +7
 
 # Compare v2: Baseline vs Normal
 Baseline: fp=3e97bf1a6fc4 eng=1.0(67da98) cfg=55b241 in=4050ad judge=1.1[fast](788b13)
-Normal: fp=102e9664d907 eng=1.0(a7f1b5) cfg=f65a9c in=4050ad judge=1.1[fast](be250c)
-Grouped: 221 (raw 224) | Better: 23 | Same: 10 | Drift: 58 | Mixed: 27 | Worse: 103 | Missing: 0 | New: 0 | Reg: 130
-Totals: Conf 18538->16952 | Spikes 3833->3033 | Crush 1886->1806 | Median Conf delta: +0.0
+Normal: fp=d392562f3cb3 eng=1.0(2b3c06) cfg=f65a9c in=4050ad judge=1.1[fast](be250c)
+Grouped: 220 (raw 224) | Better: 44 | Same: 11 | Drift: 56 | Mixed: 37 | Worse: 72 | Missing: 0 | New: 0 | Reg: 109
+Totals: Conf 18516->17448 | Spikes 3810->2561 | Crush 1886->2116 | Median Conf delta: +0.0
 
 Shape [Pose]                           Status       Conf  Conf%         MaxD     Spk     Crsh
 -----------------------------------------------------------------------------------------------
-Blades Armor / T1 Left [Devourment...  WORSE       5->20   4.3%   2.31->1.38 114->186     0->0
-Steel Pauldron Armor / T6 [Devourm...  WORSE     89->129   6.0%  3.01->10.86  31->90     1->0
-Nord Plate Armor / Abs 2 [Devourme...  MIXED    225->237  17.4% 35.20->34.94 257->316     3->2
-Nord Plate Armor / T5 strings [Dev...  WORSE      12->16   0.9%   0.99->2.80 78->136     3->1
-Steel Pauldron Armor / T1 [Devourm...  WORSE     80->344   4.0%   1.46->3.66 144->201     5->9
-Nord Plate Armor / T7 [DevourmentB...  WORSE    374->169   5.8%   4.05->3.43  26->72   14->15
-Nord Plate Armor / T10 [BVore@1]       WORSE    124->138  10.4%   4.68->5.48  15->56     5->2
-Nord Plate Armor / T2 plates [Devo...  WORSE      19->23   2.7%   1.43->2.06  31->67     1->4
-Nord Plate Armor / T8 [DevourmentB...  WORSE     121->62   2.4%   4.67->4.62  42->78    9->17
-Blades Armor / T4 [DevourmentBelly@1]  WORSE     593->98   3.2%   4.44->1.83  28->64   19->12
-Blades Armor / T2 [DevourmentBelly@1]  WORSE      30->50   9.6%   1.69->4.17  24->58     0->0
-Steel Pauldron Armor / B3 main [De...  WORSE  1103->1249  43.0%   7.86->8.75 252->285    15->8
-Steel Pauldron Armor / T4 main [BV...  WORSE     78->174   5.0%   1.69->2.16 89->121     0->3
-Nordic Carved Armor / T2 main [Dev...  WORSE     74->130  14.9%   2.16->3.97  11->40     9->1
-Steel Pauldron Armor / T7 [Devourm...  WORSE     54->151   6.0%   1.12->2.65  39->67    20->9
-Steel Pauldron Armor / T8 [Devourm...  WORSE      37->78   3.9%   1.10->1.94  20->48     6->6
-Nord Plate Armor / T4 plates [Devo...  WORSE       9->17   1.6%   1.90->2.25  36->64     1->2
-Steel Pauldron Armor / Breastplate...  WORSE      55->58  10.9%   5.51->5.26 87->115     5->3
-Steel Pauldron Armor / Abs 7 [Devo...  MIXED    105->123  24.4%  8.54->11.40 236->263     5->5
-Nordic Carved Armor / T1 main [Dev...  WORSE      11->13   2.4%   1.74->2.56  27->53     8->2
-Steel Pauldron Armor / Abs 5 [Devo...  WORSE    186->140  14.2% 10.50->13.95 224->250    3->13
-[BWY] Alternatives - Wench dress 4...  WORSE    206->218  14.1% 39.37->35.59 178->201    18->8
-Nord Plate Armor / B2 straps [Devo...  WORSE    158->174  27.1% 20.95->22.50 172->194     2->1
-Blades Armor / T3 Base [BVore@1]       WORSE       3->19   1.0%   0.21->0.36   3->23     5->1
-Steel Pauldron Armor / Abs 3 [Devo...  WORSE    150->190  23.8% 17.69->16.12 237->255     8->0
-Nord Plate Armor / T9 plates [BVor...  WORSE      22->33   3.6%   2.03->2.59   1->18     1->0
-Nord Plate Armor / T3 strings [Dev...  WORSE    226->236  21.7%   1.89->2.57   7->24    5->11
-... +103 more regression(s) in JSON
+Blades Armor / T1 Left [Devourment...  WORSE       5->15   3.3%   2.31->1.38 114->180     0->0
+Blades Armor / T4 [DevourmentBelly@1]  WORSE    593->242   8.0%   4.44->7.57  28->92   19->17
+Steel Pauldron Armor / T1 [Devourm...  MIXED     80->347   4.0%   1.46->3.67 144->201     5->3
+Steel Pauldron Armor / B3 main [De...  WORSE  1103->1292  44.5%   7.86->8.84 252->297   15->14
+Blades Armor / Abs 1 [DevourmentBe...  MIXED     99->148  12.4%   6.22->7.20 107->152     8->9
+Steel Pauldron Armor / T6 [Devourm...  WORSE     89->117   5.5%  3.01->10.79  31->73     1->3
+Nord Plate Armor / T2 plates [Devo...  WORSE      19->26   3.1%   1.43->2.02  31->73     1->6
+Nord Plate Armor / T8 [DevourmentB...  WORSE     121->87   3.4%   4.67->4.20  42->82    9->39
+Steel Pauldron Armor / T8 [Devourm...  WORSE      37->73   3.7%   1.10->1.92  20->55    6->12
+Steel Pauldron Armor / Breastplate...  WORSE      55->55  10.3%   5.51->5.39 87->118     5->3
+Nord Plate Armor / T7 [DevourmentB...  MIXED    374->165   5.7%   4.05->3.33  26->54   14->12
+Steel Pauldron Armor / T4 main [De...  WORSE    165->216   6.1%   4.41->4.10 222->248     9->5
+Nord Plate Armor / T4 plates [Devo...  MIXED       9->17   1.6%   1.90->2.25  36->60     1->3
+Nordic Carved Armor / T2 main [Dev...  WORSE     74->125  14.4%   2.16->2.96  11->34     9->3
+Blades Armor / Breastplate base [D...  WORSE      64->71   7.7%   6.91->8.65 79->102     5->9
+Steel Pauldron Armor / T7 [Devourm...  WORSE     54->125   5.0%   1.12->2.56  39->61   20->11
+Blades Armor / Breastplate main (B...  WORSE      64->71   7.7%   6.98->8.70 79->101     5->9
+Nord Plate Armor / Tas 4 [Devourme...  WORSE      89->80  13.1% 16.04->17.16 128->150     2->5
+Blades Armor / T2 [DevourmentBelly@1]  WORSE      30->39   7.5%   1.69->3.47  24->44     0->2
+Nord Plate Armor / T6 cloth [Devou...  MIXED      53->23   3.4%   4.35->4.80  28->48     5->1
+[BWY] Alternatives - Wench dress 4...  WORSE    206->212  13.7% 39.37->36.19 178->197    18->7
+Steel Pauldron Armor / Abs 7 [Devo...  MIXED     105->96  19.0%   8.54->8.63 236->254     5->1
+Nord Plate Armor / T9 plates [Devo...  MIXED       3->17   1.9%   3.40->3.55  30->47     1->1
+Nordic Carved Armor / Abs 3 main [...  MIXED     110->85  37.4% 30.95->23.31 140->157     0->0
+... +85 more regression(s) in JSON
 -- Top improvements --
-Blades Armor / Tas2-Backless [Devo...  BETTER   275->245  12.8% 17.94->19.64 337->323     4->5
-Nord Plate Armor / Tas 3 main [Dev...  BETTER   243->215  21.8%   8.09->8.92 327->318     1->6
-Steel Pauldron Armor / Tas 2 belt ...  BETTER    99->116  23.6%   7.68->8.10 134->125     3->5
-Nord Plate Armor / B6 [DevourmentB...  BETTER   207->194  15.3% 18.64->17.17 107->100   18->19
-Steel Pauldron Armor / Targe 2 str...  BETTER     10->12   8.3%   1.71->2.01    6->0     3->2
-Blades Armor / B2 Ties [Devourment...  BETTER   244->252   8.5%   1.81->2.02 662->656     0->2
-Nordic Carved Armor / B1 front [De...  BETTER   207->219  52.8% 12.06->12.22  32->26     4->8
-Steel Pauldron Armor / Tas 2 sides...  BETTER     58->58  26.4%   6.83->7.80  74->69     2->0
-Blades Armor / S1L [DevourmentBell...  BETTER     28->28   6.0%   4.81->2.57    4->0     2->2
-Imperial Light Armor / T1-strap [B...  BETTER     15->10  15.9%   9.10->3.45   12->9     0->1
-Blades Armor / Abs 1 [BVore@1]         BETTER     70->84   7.0%   5.86->4.61    6->3    10->8
-Nord Plate Armor / B1 [DevourmentB...  BETTER   108->143  19.2% 11.62->11.43  81->78   13->17
-Steel Pauldron Armor / Tas 2 cloth...  BETTER     99->91  68.9% 20.68->20.67  50->48     0->0
-Blades Armor / S1R [DevourmentBell...  BETTER     32->28   6.1%   3.22->2.34    2->0     1->2
-Nordic Carved Armor / Spine [Devou...  BETTER       0->0   0.0%   0.00->0.00    2->0   12->22
-Imperial Medium Armor / T1-strap [...  BETTER       4->5   7.9%   1.83->2.58  31->29     2->5
-Imperial Light Armor / Skirt [Devo...  BETTER   165->187  22.8% 18.25->19.43  36->34    8->11
-Nordic Carved Armor / Abs 3 strap ...  BETTER     51->88  16.6%   2.30->2.67    4->2     2->5
-Steel Pauldron Armor / T5 strings ...  BETTER     34->81   1.7%   1.74->1.51    4->2   12->14
-Nord Plate Armor / S3 [BVore@1]        BETTER     20->18   1.3%   1.28->1.13    1->0     2->0
-Imperial Medium Armor / B1-belt [D...  BETTER     77->93  19.3%   4.72->5.06  16->15     0->3
-Imperial Medium Armor / Skirt [Dev...  BETTER   181->206  25.2% 18.06->19.16  30->29   14->17
-Nord Plate Armor / B5 [DevourmentB...  BETTER   403->433  25.8% 17.91->18.69 525->524     5->0
+Nord Plate Armor / Abs 1 [Devourme...  BETTER     74->61  11.6%   8.34->4.09 349->301     8->2
+Blades Armor / Tas3 [DevourmentBel...  BETTER   200->146   6.5%   5.36->5.05 283->240   14->16
+Blades Armor / Tas3-Backless [Devo...  BETTER   210->143   6.8%   5.62->5.14 268->232   12->17
+Nord Plate Armor / B6 [DevourmentB...  BETTER   207->171  13.5% 18.64->17.80 107->77   18->18
+Nord Plate Armor / Abs 2 [Devourme...  BETTER   225->139  10.2% 35.20->31.39 257->228     3->7
+Steel Pauldron Armor / Abs 2 [Devo...  BETTER    115->95  16.8% 17.96->10.02 175->154     2->4
+Nord Plate Armor / Abs 4 chain [De...  BETTER      5->13   1.4%   1.65->2.96  40->19    6->10
+Blades Armor / B3 Sides [Devourmen...  BETTER   141->151  16.6%   2.72->3.26  79->58     1->1
+Nord Plate Armor / Abs 3 cloth [De...  BETTER     58->20   7.8%  11.05->4.04  94->75     0->0
+Nord Plate Armor / Abs 3 straps [B...  BETTER     79->83  23.1%   3.42->2.53   18->0     1->2
+Blades Armor / Abs 3 Upper [Devour...  BETTER   172->171  20.0%  11.47->6.78 156->139     3->4
+Nord Plate Armor / Tas 1 main [Dev...  BETTER   353->320  26.9% 24.31->23.95 396->381   13->11
+Steel Pauldron Armor / Tas 2 belt ...  BETTER    99->102  20.7%   7.68->8.12 134->120     3->5
+Nord Plate Armor / Tas 3 main [Dev...  BETTER   243->183  18.5%   8.09->7.82 327->314     1->3
+Steel Pauldron Armor / Abs 3 [BVor...  BETTER   133->108  13.5%   5.77->4.57   14->1     5->3
+Blades Armor / Abs 3 Lower [Devour...  BETTER   127->102  23.7% 40.41->37.98 265->253     0->0
+Steel Pauldron Armor / Tas 1 armor...  BETTER   199->187  20.0%   3.55->2.91  68->58   11->16
+Steel Pauldron Armor / B1 [Devourm...  BETTER   241->234  39.5%   8.79->8.86  74->64     6->5
+Steel Pauldron Armor / B4 [Devourm...  BETTER   219->219  39.2%   6.67->6.96  45->37     6->8
+Nordic Carved Armor / Abs 2 main [...  BETTER     62->41  21.5% 16.48->14.72  96->90     0->1
+Steel Pauldron Armor / Tas 2 cloth...  BETTER     99->92  69.7% 20.68->20.39  50->44     0->0
+[BWY] Alternatives - Wench dress 4...  BETTER       4->2  10.5%   8.25->6.33   10->4     2->2
+Nordic Carved Armor / B1 front [De...  BETTER   207->213  51.3% 12.06->12.47  32->26     4->7
+Imperial Light Armor / T1-strap (+...  BETTER       4->5   8.2%   1.83->2.64  31->27     2->4
+Nord Plate Armor / Tas 3 cloth [De...  BETTER     47->49  25.5% 13.92->17.88  69->65     1->0
+... +19 more improvement(s) in JSON
