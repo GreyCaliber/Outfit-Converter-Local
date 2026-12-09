@@ -1,50 +1,77 @@
-# Devourment / 3BAv2 BodySlide Outfit Auto-Converter
+# Devourment / 3BAv2 BodySlide Auto-Converter — Technical Reference
 
-## Setup & Requirements
-- Python 3.10+ with `numpy` and `scipy` (`pip install numpy scipy`).
-- `io_scene_nifly` (plus its native DLLs in `io_scene_nifly/pyn`) placed alongside these scripts.
-- Windows + Mod Organizer 2 (optional, for `AUTO_ENABLE_IN_MO2`; close MO2 before running if auto-enabling in `modlist.txt`).
+## Environment & Tests
+- Python 3.10+ (`numpy`, `scipy`), `io_scene_nifly` (+ native DLLs in `io_scene_nifly/pyn`), Windows + MO2.
+- Tests: `py -3 -m unittest discover -s tests -v`
+- Golden check: `py -3 Bench.py golden check`
 
-## Files
-- `Config.py` — Paths, MO2 integration, keyword filters, geometric tolerances, and `STRESS_PRESETS`.
-- `Converter.py` — Full mod conversion (`--no-stress`, `--out`, `--only-osp`, `--only-sliderset`, `--profile`, `--test-copy`, `--no-mo2`, `--no-last-run`, `--rerun`).
-- `MorphEngine.py` — NIF/OSD/Preset I/O, mesh topology, single-slider conforming, and stacked stress-pose calibration.
-- `Common.py` — Tiny shared helpers (`parse_xml_safe`, `clean_path_arg`, `save_last_run` / `load_last_run`) with no numpy/pynifly dependency.
-- `Tools.py` — Maintenance subcommands: `clean-groups` (prune deleted SliderSets from a mod's `SliderGroups/*.xml`), `reconvert` (re-convert only the outfits still kept in `SliderGroups`, fresh from the original mod; `--resume`, `--no-stress`, `--only-osp`, `--profile`), `deploy-followers` (copy your built body and `.tri` morphs into standalone follower mods; `--source`, `--scan-all`, `--dry-run`, `--no-backup`) and `slidersets` (paste-ready SliderSet names of an `.osp`).
-- `Debug.py` — Per-outfit probes (`list`, `t3`, `shape`, `trace`, `visual`, `clamp`) and `shapes`, the report-only distortion ranking: it poses every shape of a converted mod with a preset (default `HyperBody` = winter-weight 1.2 at 100%) and ranks shapes by smeared triangles (stretched much more in one direction), crushed triangles and stretched edges, naming the worst vertex and the sliders pulling it apart. `shapes` options: `--compare <second mod>` or `--compare-nostress` (A/B), `--pose`, `--preset-xml`, `--scale`, `--only-osp`, `--top`, `--csv`, `--obj <folder>` (exports posed shapes).
-- `Metrics.py` — The independent judge (numpy/scipy only): penetration against the posed body using a rest-state oracle (confirmed vs suspect), body poke-through, spikes, smear/crush, growth.
-- `Report.py` — Run fingerprints (engine, result-affecting Config, inputs, judge), stable finding IDs, short (60 lines or fewer) reports, compare v2 gates and the experiment log.
-- `Bench.py` — Test-pack runner and compare gate around the judge: `run`, `scan`, `compare`, `accept` (human only), `add`, `prune`, `validate` (judge versus your visual labels) and `golden record|check|verify-determinism` (byte-identity check of conversion output). Working files live in `.dv_bench/`.
-- `tests/` — Unit tests: `py -3 -m unittest discover -s tests`.
-- `DV Tools.bat` — One launcher with a menu: **1** Convert, **2** Re-convert kept outfits, **3** Profile one outfit, **4** Resume re-convert, **5** Find distorted shapes, **6** Make a no-stress test copy, **7** Compare normal vs no-stress copy, **8** Rerun the last conversion (same mod/.osps and options, remembered in `.dv_last_run.json`), **9** Clean SliderGroups, **A** Deploy follower bodies, **B** List SliderSet names, **C** Bench run, **D** Bench compare, **E** Golden check. Drop a folder/.osp on it (or paste a path), then pick the mode; each mode prints what it does; modes 2 to 7 also ask for an optional `--only-osp` filter (mode 3 always runs `--no-stress`, switchable at the top of the bat). Extra options can be added by starting the bat from a command prompt.
-- `pasta.bat` — Runs the commands pasted under `:: PASTE_BELOW` in parallel (at most 4 at a time), trimming noisy `Debug.py` output.
+## Repo Map
+| File | Role |
+|---|---|
+| `Config.py` | Paths, MO2 config, keyword filters, tolerances (`PENETRATION_MARGIN=0.46`, `SINGLE_SLIDER_MARGIN=0.06`, `STRETCH_LIMIT_RATIO=1.8`, `ENABLE_COARSE_STRETCH_FIX=False`, `ENABLE_CLOSED_CHARM_FIX=True`), `STRESS_PRESETS`. |
+| `Converter.py` | Workspace staging (`_WorkOSPs`/`_done`, `.dv_old` rollback), parallel `SliderSet` scheduling, 2-round stress calibration + `FinalCheck`, `SliderGroups` rebuild, MO2 `modlist.txt` update. |
+| `MorphEngine.py` | NIF/OSD I/O, `ReferenceSliderLibrary`, `MorphConformEngine` (4-NN/barycentric binding, pushout passes, cleavage bridge, midline X-clamp, rigid charms, stretch limiters). |
+| `Metrics.py` | **Independent geometry judge** (`JUDGE_VERSION="1.1"`). Pure `numpy`/`scipy` only. Chunked (`4096`) signed-distance queries, rest-state oracle, confirmed vs suspect, spikes, distortion, body poke. |
+| `Report.py` | Pure stdlib + `Config`. SHA-256 fingerprints (`engine`, `config`+`STRESS_PRESETS`, `inputs`, `judge`), stable finding IDs, <=60-line summaries & Compare v2 gates, `experiments.jsonl`. |
+| `Bench.py` | Isolated test-pack runner (`run`, `scan`, `compare`, `accept`, `add`, `prune`, `validate`, `golden`). Working state in `.dv_bench/`. |
+| `Tools.py` | Maintenance CLI (`clean-groups`, `reconvert`, `deploy-followers`, `slidersets`). Imports `Converter` lazily only for `reconvert`. |
+| `Debug.py` | `shapes` distortion ranking & per-outfit probes (`list`, `t3`, `shape`, `trace`, `visual`, `clamp`). |
+| `Common.py` | Lightweight stdlib helpers (`parse_xml_safe`, `clean_path_arg`, `save_last_run`/`load_last_run`). |
+| `DV Tools.bat` / `pasta.bat` | Interactive Windows launcher / parallel command runner (max 4 workers). |
 
-## Data Flow
-1. `prepare_bodyslide_workspace()`: Clones `INPUT_MOD_PATH/CalienteTools/BodySlide` into the output mod (with `.dv_old` rollback on failure) and queues `.osp` files into `_WorkOSPs` (completed files move to `_done`). Baselines are read pristine from `INPUT_MOD_PATH`.
-2. `ReferenceSliderLibrary`: Loads base mesh, welded extremity boundary rims (wrists, ankles, neck), and `.osd` morph deltas from `REF_BODY_OSP_PATH`.
-3. `process_bodyslide_mod()`:
-   - **Single-slider pass:** 4-NN normal-compatible binding with rim blending (`alpha`), midline X-crossing guard, rigid translation/mean-push protection for small charms, and cleavage strap relaxation.
-   - **Stress-pose calibration:** Multi-pass surface collision against stacked `STRESS_PRESETS`, distributing residual pushout across active sliders (`w >= min_weight`), followed by a final `FinalCheck` sweep across all poses.
-4. `update_bodyslide_groups()`: Rebuilds `SliderGroups/*.xml` with `GROUP_PREFIX` while keeping `PRESET_COMPAT_GROUPS` unprefixed so presets remain visible in BodySlide.
-5. `auto_enable_mod_in_mo2()`: Atomically updates the active MO2 profile's `modlist.txt` (`BOTTOM`, `BELOW_SOURCE`, or `KEEP`).
+## Hard Ground Rules
+1. **R1 (No Silent Drift):** Changes to `MorphEngine.py`, `Converter.py`, or result-affecting `Config.py` values must pass `py -3 Bench.py golden check` byte-for-byte unless explicitly changing solver behavior (Gate G6).
+2. **R2 (Single Engine Writer):** Edit `MorphEngine.py`/`Converter.py` only when a task explicitly targets solver behavior.
+3. **R3 (Judge Isolation):** `Metrics.py` must never import `MorphEngine`, `Converter`, `Config`, or `pynifly`.
+4. **R4 (Referee Principle):** "Improved" claims require a Compare v2 table showing no regressions on passing controls.
+5. **R5 (Human Exclusivity):** Only the owner accepts baselines (`Bench.py accept --human-confirm`), edits the Hard List, or flips behavior flags.
+6. **R6 (Read-Only Originals):** Never modify original mod folders; bench runs write strictly under `.dv_bench/runs/<run_id>/`.
+7. **R7 (Critical Invariants):** Preserve all geometry invariants listed below.
 
-## Performance
-- `PARALLEL_WORKERS` (Config): 0 = auto, 1 = serial, N = N processes. Work is scheduled per `<SliderSet>`. Sets that share an `.osd` file also run concurrently when every shared `.osd` has a pristine backup in the original mod (their results only depend on that backup): workers log their `.osd` changes and the parent replays them in file order, giving byte-identical files to a serial run. Shared-`.osd` sets without a backup also run concurrently when `SPLIT_UNBACKED_OSD_CHAINS = True` and no two of them share a block (same `.osd` + target name, or same explicit `<Data>` block); the files they read are untouched until the whole group has finished, so each set sees what the serial run would have shown it. Sets that do share a block (or all of them with the flag off) run together in file order in one worker. The end-of-run summary prints per-worker busy time so a serial chain is easy to spot. The parent merges results back into each `.osp` and marks it done once all its sets finish. Each worker loads its own reference body, so RAM scales with worker count.
-- Stress calibration skips poses whose sliders are unchanged since their last no-edit calibration, and `FinalCheck` reuses each pose's last measurement while its sliders are unchanged (`run_stress_rounds` / `measure_pose_cached` in `Converter.py`). Results are identical to the plain loops.
-- Profiling: pick mode 3 in `DV Tools.bat` (or use `--profile`, or set `PROFILE_FIRST_OSP = True` in Config). It converts one OSP serially into a throwaway `_profile_out` folder (your real converted mod and MO2 are untouched, and the folder is deleted afterwards) and saves `profile_report.txt`. Use `--only-osp` or the filter prompt in mode 3 to pick the OSP.
-- `KDTREE_THREADS` (Config) controls KD-tree threading when running serially (-1 = all cores, default; 1 = off); worker processes always use 1. Output is identical either way, so A/B it with the profile mode.
-- The reference body loads lazily in the parent, so a fully parallel run doesn't load it twice.
-- `WORKER_CACHE_MAX_SHAPES` (Config) caps the per-process shape/NIF caches (oldest dropped first) so RAM stops growing over long runs; results are identical.
-- The `.osd`-sharing plan is computed once per run and reused by the scheduler.
-- `DEBUG_SPIKE_DIAG` (Config) prints a `[spike]` line per shape whose edges are stretched to a point in a stress pose, naming the worst vertex and the sliders moving it most.
-- `STRETCH_LIMIT_RATIO` (Config, 0 = off) relaxes generated slider deltas that would stretch an edge by more than N x its rest length per unit weight (spikes, over-stretched ribbons), before stress calibration. Only offending vertices are smoothed; check the FinalCheck clipping counts when changing it.
-- `STRESS_SMOOTH_*` / `STRESS_FEATHER_*` (Config) control how widely the stress-pose push is blended into surrounding cloth (defaults = old hard-coded values). Wider = smoother, less smeared cloth but more growth.
-- Worker logs are captured per task and printed when the task finishes, so output appears per group rather than live.
+## Solver Data Flow & Scheduling
+1. `prepare_bodyslide_workspace()` clones `BodySlide` into `[NoDelete] DV <Mod>` (reading pristine baselines from original `ShapeData`).
+2. `ReferenceSliderLibrary` loads reference base mesh, welded extremity rims (wrists, ankles, neck), and `.osd` morph deltas.
+3. `process_bodyslide_mod()` runs per-`SliderSet`:
+   - **Single-slider pass:** 4-NN/barycentric binding with rim blending, cleavage bridge, midline X-clamp, rigid charm protection, `STRETCH_LIMIT_RATIO` relaxation.
+   - **Stress calibration:** 2-round stacked collision against `STRESS_PRESETS`, distributing residual pushout across active sliders (`w >= min_weight`), skipping poses whose sliders did not change (`pose_ver`/`pose_seen`), then `FinalCheck`.
+4. **Parallelism:** Scheduled per `SliderSet`. Sets sharing an `.osd` run concurrently via logged op-replay when backed by original `.osd`, or when unbacked with `SPLIT_UNBACKED_OSD_CHAINS=True` and disjoint blocks; otherwise chained serially. Reference body loads lazily in parent; per-worker caches cap at `WORKER_CACHE_MAX_SHAPES`.
 
-## Critical Invariants (Do NOT remove without regression testing)
-- **Pass A normal-inversion guard:** Skin folds can invert morphed normals (`-Y`); rest-normal fallback prevents chest ties from pulling inward.
-- **Cleavage `req_clear <= 0.08` (`|x| < 2.2`) & Pass D bilateral pinch:** Prevents ties inside narrow V-cleavages from being forced upward along `+Z`, only pushing forward when morphed breasts enclose both left and right sides.
-- **Cleavage strap / bow-knot system** (`_get_cleav_knot_mask`, `_get_cleav_ribbon_mask`, `apply_cleavage_corridor_bridge`, knot/cord/strap handling in `solve_cleavage_bridge`, and knot forward clearance + front-cleavage rescue in `_compute_pushout_vector`): carries the centre bow/string out with the breasts. If it is removed, the bow stays on the chest wall while the cups grow. The conversion log prints `cleavage straps/bow knots detected: ...` per outfit so you can see which shapes it found.
-- **Midline X-clamp:** Stops front-chest strap vertices (`|x| < 4.5`) from crossing `X=0` into twisted `><` loops.
-- **Extremity flood-fill:** Spreads welded rim zones outward through `d0 > 1.2` so fingers/toes don't bind to thighs or torso.
-- **Rigid charm protection:** Keeps small solid ornaments translating intact instead of shearing or warping.
+## Critical Geometry Invariants
+- **Pass A normal-inversion guard:** Falls back to rest normals if skin folds invert morphed normals (`-Y`).
+- **Cleavage `req_clear <= 0.08` (`|x| < 2.2`) & Pass D bilateral pinch:** Stops narrow V-cleavage ties from being pushed `+Z`; only pushes forward when left & right breasts enclose the point.
+- **Cleavage strap / bow-knot system** (`_get_cleav_knot_mask`, `_get_cleav_ribbon_mask`, `apply_cleavage_corridor_bridge`, `solve_cleavage_bridge`, knot/front-cleavage rescue): Carries center bows/strings (`<=125v`, `|x|<=1.8`) forward (`KNOT_MAX_FORWARD`) instead of pinning them to the chest wall.
+- **Midline X-clamp:** Prevents front-chest strap verts (`|x| < 4.5`) from crossing `X=0` (exempting knots, ribbons, crossing wraps).
+- **Extremity flood-fill:** Propagates welded rim zones outward (`d0 > 1.2`) so extremities don't bind to torso/thighs.
+- **Rigid charm protection:** Translates small islands (`RIGID_CHARM_MAX_VERTS`/`EXTENT`; closed watertight islands via `ENABLE_CLOSED_CHARM_FIX`) rigidly.
+
+## Judge (`Metrics.py`) & Compare v2 (`Report.py`)
+- **Rest-state oracle:** Verts with `signed_dist >= -0.05` at rest must remain outside; inner linings/embedded bases are excluded.
+- **Confirmed vs Suspect:** Penetration (`signed_dist < -0.001`) is *confirmed* if nearby candidate triangles agree on sign, *suspect* if competing normals disagree (armpits, notches, cleavage). Gates evaluate confirmed.
+- **Spikes:** Vertex $i$ is a spike iff neighbor displacement deviation $\ge 3.0$ AND $\ge 2$ incident edges have posed length $> 4.0$ and $> 3.0 \times \max(\text{rest}, 0.25)$.
+- **Helper shapes:** Patterns in `ignore_shape_patterns` (`coll_*`, `VirtualGround`) are excluded from scoring and preview builds.
+- **Compare v2 gates:**
+  - *Permanent presets:* Regresses if $\Delta\text{conf} \ge \max(3, 5\%)$, $\Delta\text{tris} \ge \max(3, 5\%)$, $\Delta\text{pen\_max} \ge 0.25$, $\Delta\text{crush} \ge \max(2, 10\%)$, any new spike, or missing baseline shape (`MISS`). Smaller shifts = `DRIFT`.
+  - *Temporary presets (`DevourmentBelly`, `BVore`, `HyperBVore`):* Caps (`BVore`: 5.0 / 13%, `HyperBVore`: 5.0 / 14%, `DevourmentBelly`: 20.0 / 29%) + ratchet (`> max(3, 10%)` or `> 0.5` depth); zero new spikes (legacy `edge_proxy <= 20.0` if `spike_verts` absent).
+
+## Canaries, Roadmap & Human Gates
+- **Hard List:** Empty (*Queen Marika's Dress* is currently the WP20 judge-validation canary).
+- **Canaries:**
+  - Deep clip: *Steel Pauldron* / `Abs 7` (~14.8d, ~27%)
+  - Broad shallow clip: *Blades* / `B2 Front` (~48%, <1.0d)
+  - Spike: *Blades* / `T1 Right`
+  - Crush: *farmclothes01* / `torso_0` (~94 tris)
+  - Smear: *wench 00CT77* / `WenchSkirtTrim` (~45%)
+  - Coarse strap: *Imperial Light* / `T1-strap`
+  - Rigid plate: *Nord Plate* / `Abs 1`
+  - Passing controls: *Nord Plate* / `T1 buckles`, `T2 buttons`, `T3 plate left`
+- **Done WPs:** WP0–WP5, WP13–WP17, WP19. (This doc merge completes WP12.)
+- **Active / Remaining WPs:**
+  - **WP20 (Active):** Judge validation via `Bench.py validate` (resolve eye-clean vs judge-flagged cases like *Queen Marika's Dress*).
+  - **WP18:** Investigate `ENABLE_COARSE_STRETCH_FIX` curve regressions & ~14u `chest_back` clips in `HyperPlus`.
+  - **WP6:** Read-only per-vertex exclusion reason hook in `MorphConformEngine`.
+  - **WP7:** Forced-fix trial & `queue.md` budget prioritization.
+  - **WP8:** `Sweep.py` one-at-a-time sensitivity sweeps.
+  - **WP9:** Per-outfit config overrides.
+  - **WP10:** Optional convergence / last-resort cleanup loop (default off; Gate G4).
+  - **WP11:** Synthetic sphere/shell `ReferenceSliderLibrary` test harness.
+- **Human Gates:** **G1** Final budget caps | **G2** Accept baseline | **G3** Hard List edits | **G4** WP10 default | **G5** Per-outfit overrides | **G6** Golden-hash-changing code | **G7** `ENABLE_COARSE_STRETCH_FIX` default (`False`) | **G8** Preview refresh behavior (opt-in `--preview`) | **G9** Post-WP20 visibility floor & threshold sign-off.
