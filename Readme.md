@@ -75,3 +75,38 @@
   - **WP10:** Optional convergence / last-resort cleanup loop (default off; Gate G4).
   - **WP11:** Synthetic sphere/shell `ReferenceSliderLibrary` test harness.
 - **Human Gates:** **G1** Final budget caps | **G2** Accept baseline | **G3** Hard List edits | **G4** WP10 default | **G5** Per-outfit overrides | **G6** Golden-hash-changing code | **G7** `ENABLE_COARSE_STRETCH_FIX` default (`False`) | **G8** Preview refresh behavior (opt-in `--preview`) | **G9** Post-WP20 visibility floor & threshold sign-off.
+
+## Ablation Findings & Root-Cause Summary (Dec 9 2026)
+
+### Summary
+Test-pack ablations (`AblatePack.bat`, 220 grouped shapes, `fast` mode) plus visual inspection show that most spikes and rim/cleavage artifacts **originate in the single-slider pass (`No-Stress`)**, not stress calibration. Extreme preset multipliers (200%–440%, down to -440%) amplify small 1x binding/clamp discontinuities, while hard spatial cleavage boxes and stacked preset fallbacks add localized distortions.
+
+### Ablation Numbers (Permanent Presets)
+| Mode | Shapes (Clean / Clip) | Conf (`maxD`) | Spikes | Crush | MaxEdge |
+|---|---:|---:|---:|---:|---:|
+| **Normal** | 220 (4 / 203) | 18,516 (`14.98`) | 3,810 | 1,886 | 42.5 |
+| **HyperBody-Only** | 220 (4 / 206) | 22,880 (`15.31`) | 4,579 | 1,575 | 41.8 |
+| **No-Stress** | 220 (3 / 210) | 26,785 (`15.34`) | 5,023 | 1,405 | 39.9 |
+
+- **No-Cleavage-Bridge (`apply_cleavage_corridor_bridge` bypassed):**
+  - Fixed the bottom 90° stair-step on *Nord Plate* and cut *Imperial Light / Abs* clipping (`FinalCheck 744@12.00 -> 164@3.98`, spikes `671 -> 215`).
+  - Broke disconnected cleavage ties/bows (*Blades* `T3`/`T4`, *Nordic Carved* `FinalCheck 2498 -> 3410`), leaving them pinned to the sternum.
+  - Left *Nord Plate*'s top M-kink and *Imperial Light / T1-strap*'s `X=0` pinch intact.
+
+### Confirmed Root Causes
+1. **Single-slider spikes & inverted negative clamps (`No-Stress` = 5,023 spikes):**
+   - `compute_armor_binding` disables normal checks (`norm_pen = 0.0`) when `dists < 0.35`, and `can_push` / `near_extremity` create sharp per-vertex cutoffs on rims.
+   - `PATCH_EXISTING_SLIDERS = True` calls `_compute_pushout_vector(..., num_iters=1)` (which skips inter-pass smoothing) and `solve_cleavage_bridge` (one-sided `X=0` clamp) on existing sliders at `+1.0`.
+   - `(HXR) WBB ASTM WGXXL1.2.xml` applies `Breasts=261%`, `BreastsNewSH=215%`, `DoubleMelon=165%`, `BreastsSmall=-320%`, `BreastsSmall2=-326%`, `BreastsTogether=-241%`. Any 1x clamp baked into `BreastsSmall*`/`BreastsTogether` gets multiplied by `-2.4x` to `-3.3x` (inverting backwards), and `limit_delta_stretch` (`eff_ratio=3.6`, `min_delta=3.5` at 1x) is too loose to prevent multi-slider edge blowups.
+2. **Cleavage box & `X=0` discontinuities:**
+   - `apply_cleavage_corridor_bridge` uses hard spatial boxes (`Z in [91.5, 100.0]`, `|x| <= 3.0`, `|x| <= 1.8`, `<= 125v`), producing 90° steps across cutoff boundaries and hitting torso pieces like *Imperial Light / Abs*.
+   - Remaining `X=0` kinks/pinches come from `_clamp_chest_midline_crossing`, `cleav_x_fade` (`|x| < 1.6`), `in_cleav_corridor` (zeroing X push), and `no_cleav_pinch` (plus original mesh behavior under `-320% BreastsSmall`).
+3. **Stress-preset stacking & `chest_fb` fallback:**
+   - `skip_negative_small` excludes `Breasts` and `BreastsNewSH` (`small=-30`) from `HyperBody`'s `target_sliders`, forcing breast pushouts onto secondary sliders (`DoubleMelon`, `BreastGravity2`, `BreastHeight`).
+   - `WinterOnBustierXL` double-stacks `HyperBody` + `Wenchbody Bustier XL` (`Breasts=414%`, `BreastsSmall=-440%`, `BreastsNewSH=345%`)—driving 11 of the top 25 permanent offenders in `Normal`—and lacks chest sliders in `target_sliders`, causing `chest_fb = [...] or eligible` to bake chest pushouts into leg/abs sliders (`MuscleAbs`, `ShoulderSmooth`, etc.).
+   - One-way push smoothing ratchet (`restore = new_proj < old_mag`) plus `ENABLE_COARSE_STRETCH_FIX = False` (`min_len = 7.5`) locks in rim spikes and low-poly strap shelves (*Imperial Light / T1-strap*).
+
+### Next Structural Fixes (Not Yet Applied)
+- Fix `chest_fb` fallback in `calibrate_stacked_stress_pose` (never dump chest pushouts into unrelated leg/abs sliders) and trim/rebalance over-stacked presets (`WinterOnBustierXL`).
+- Avoid baking one-sided `+1.0` clamps into negative-weight shrink sliders (`BreastsSmall*`, `BreastsTogether`) and ensure `num_iters=1` single-slider pushouts smooth outliers instead of locking spikes.
+- Replace hard coordinate boxes in `apply_cleavage_corridor_bridge` and `cleav_x_fade`/`_clamp_chest_midline_crossing` with continuous topology-aware bridging, and allow outlier spike relaxation past the `restore` ratchet.
