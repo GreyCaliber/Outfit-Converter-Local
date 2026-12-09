@@ -1,11 +1,10 @@
 """
 Report.py — Run Fingerprints, Stable Finding IDs, Short Reports (<=60 lines), Compare v2 & Experiment Log
 =======================================================================================================
-Pure stdlib + Config (no numpy / engine imports). Part 1 captures solver code, result-affecting Config
-values (including STRESS_PRESETS and STRESS_TARGET_MIN_WEIGHT), input identity and judge version/code/mode
-so runs can be checked for comparability (this was Fingerprint.py). Part 2 guarantees compact default
-reports (<=60 lines) and implements Spec Addendum B2/B3 Compare v2 gates (drift vs regression, per-pose
-ratchet, temporary-preset caps, missing-shape checks, and identical-mesh grouping).
+Pure stdlib + Config (no numpy / engine imports). Captures solver code, result-affecting Config values
+(including STRESS_PRESETS and STRESS_TARGET_MIN_WEIGHT), input identity, and judge version/code/mode for
+comparability. Guarantees compact default reports (<=60 lines) and implements Compare v2 gates (drift vs
+regression, per-pose ratchet, temporary-preset caps, missing-shape checks, and identical-mesh grouping).
 """
 
 from datetime import datetime, timezone
@@ -29,7 +28,6 @@ RESULT_CONFIG_KEYS = (
     "ENABLE_STRESS_POSE_CALIBRATION",
     "STRETCH_LIMIT_RATIO",
     "ENABLE_COARSE_STRETCH_FIX",
-    "CLEFT_X_LIMIT",
     "RIGID_CHARM_MAX_VERTS",
     "RIGID_CHARM_MAX_EXTENT",
     "ENABLE_CLOSED_CHARM_FIX",
@@ -406,7 +404,7 @@ def _temp_cap_for(pose_key, temp_caps):
 
 def classify_pose_change(pose_a, pose_b, is_temp=False, temp_caps=None, n_contact_a=0, n_contact_b=0):
     """
-    Compares one matched pose under Spec B2/B3.
+    Compares one matched pose under Compare v2 gates.
     Returns dict: {status, is_regression, improved, regressed, drift, pose_key}.
     """
     ca, cb = int(pose_a.get("pen_confirmed", 0)), int(pose_b.get("pen_confirmed", 0))
@@ -437,7 +435,6 @@ def classify_pose_change(pose_a, pose_b, is_temp=False, temp_caps=None, n_contac
         pct_b = (100.0 * cb / nc_b) if nc_b > 0 else 0.0
 
         if not has_spikes:
-            # B2 pre-WP13 proxy fallback only when baseline lacks spike_verts
             if eb > TEMP_EDGE_PROXY_CAP and eb > ea + 0.5:
                 regressed = True
 
@@ -490,7 +487,7 @@ def classify_pose_change(pose_a, pose_b, is_temp=False, temp_caps=None, n_contac
 
 
 def classify_change_detailed(rec_a, rec_b, temp_names=None, temp_caps=None):
-    """Per-pose B2/B3 evaluation of a shape record pair."""
+    """Per-pose Compare v2 evaluation of a shape record pair."""
     t_names = set(temp_names) if temp_names is not None else DEFAULT_TEMP_PRESETS
     nc_a = int(rec_a.get("n_contact", 0) or 0)
     nc_b = int(rec_b.get("n_contact", 0) or 0)

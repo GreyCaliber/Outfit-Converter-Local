@@ -1,6 +1,6 @@
 """
-Devourment / 3BAv2 Morph Engine (Pass 2.5)
-==========================================
+Devourment / 3BAv2 Morph Engine
+===============================
 Handles NIF/OSD I/O, mesh topology & rigid-charm protection,
 barycentric surface-frame binding, exact point-to-triangle collision,
 tubular string coupling, bilateral cleavage corridor bridging,
@@ -400,6 +400,7 @@ def find_rigid_charms(
             if is_closed and closed_out is not None:
                 closed_out.add(int(island_id[idx[0]]))
     return charms
+
 
 def rigidify_deltas(deltas, topo, binding=None):
     charms = (binding.get("active_charms") if binding is not None else None)
@@ -886,7 +887,7 @@ class MorphConformEngine:
             tri_disp = np.zeros(0, dtype=np.float32)
             tri_tree = swell_tree = None
 
-        fwd_pts = fwd_xz_tree = wall_entry = None
+        wall_entry = None
         if include_tri_tree:
             surf_pts, surf_norms = morphed_body, morphed_norms
             if len(tri_arr) > 0:
@@ -909,7 +910,7 @@ class MorphConformEngine:
         return (
             morphed_body, morphed_norms, local_disp,
             tri_v0, tri_v1, tri_v2, tri_centers, tri_face_norms, tri_disp, tri_tree, swell_tree,
-            fwd_pts, fwd_xz_tree, wall_entry,
+            wall_entry,
         )
 
     def _get_morph_body(self, slider_name, include_tri_tree=False):
@@ -933,12 +934,6 @@ class MorphConformEngine:
             & (verts[:, 2] >= self.ref.chest_z_min - 4.0)
             & (verts[:, 2] <= self.ref.chest_z_max + 4.0)
             & (verts[:, 1] >= 1.5)
-        )
-
-    def _crotch_midline_mask(self, verts, x_limit=4.0):
-        return (
-            (np.abs(verts[:, 0]) < x_limit)
-            & (verts[:, 2] < self.ref.chest_z_min)
         )
 
     def _clamp_chest_midline_crossing(self, verts, delta, exempt_mask=None, wrap_mask=None):
@@ -1543,8 +1538,7 @@ class MorphConformEngine:
 
         (
             _, morphed_norms, _,
-            tri_v0, tri_v1, tri_v2, tri_centers, tri_face_norms, tri_disp, tri_tree, _,
-            _, _, _,
+            tri_v0, tri_v1, tri_v2, tri_centers, tri_face_norms, tri_disp, tri_tree, _, _,
         ) = body_surf
 
         if tri_tree is None or len(tri_centers) == 0:
@@ -1658,8 +1652,7 @@ class MorphConformEngine:
     ):
         (
             morphed_body, morphed_body_normals, body_local_disp,
-            _, _, _, _, _, _, _, swell_tree,
-            fwd_pts, fwd_xz_tree, wall_entry,
+            _, _, _, _, _, _, _, swell_tree, wall_entry,
         ) = body_surf
 
         self._ensure_active_charms(topo, binding)

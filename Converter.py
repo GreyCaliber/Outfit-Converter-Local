@@ -34,7 +34,7 @@ if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 
 import Config
-from Common import clean_path_arg, parse_xml_safe, save_last_run, load_last_run
+from Common import clean_path_arg, parse_xml_safe, save_last_run, load_last_run, get_mo2_modlist
 from Config import (
     REF_BODY_OSP_PATH,
     REF_SLIDERSET_NAME,
@@ -169,7 +169,6 @@ def compute_config_hash():
         "stretch_limit_ratio": STRETCH_LIMIT_RATIO,
         "knot_max_forward": Config.KNOT_MAX_FORWARD,
         "stress_smooth": [Config.STRESS_SMOOTH_HOPS, Config.STRESS_SMOOTH_ITERS, Config.STRESS_SMOOTH_FACTOR, Config.STRESS_FEATHER_HOPS, Config.STRESS_FEATHER_ITERS],
-        "cleft_x_limit": Config.CLEFT_X_LIMIT,
         "charm_max_verts": Config.RIGID_CHARM_MAX_VERTS,
         "charm_max_extent": Config.RIGID_CHARM_MAX_EXTENT,
         "penetration_margin": PENETRATION_MARGIN,
@@ -1715,24 +1714,8 @@ def auto_enable_mod_in_mo2(mo2_exe_path, input_mod_name, output_mod_name, placem
         print(f"\n[!] ModOrganizer.exe is open; please press F5 in MO2 and ensure '{output_mod_name}' is checked ({placement}).")
         return False
 
-    mo2_dir = os.path.dirname(mo2_exe_path)
-    ini_path = os.path.join(mo2_dir, "ModOrganizer.ini")
-    if not os.path.exists(ini_path):
-        return False
-
-    profile_name, in_general = "Default", False
-    with open(ini_path, "r", encoding="utf-8", errors="ignore") as f:
-        for line in f:
-            s = line.strip()
-            if s.startswith("["):
-                in_general = s.lower() == "[general]"
-            elif in_general and s.lower().startswith("selected_profile="):
-                raw = s.split("=", 1)[1].strip()
-                profile_name = raw[len("@ByteArray("):-1] if raw.startswith("@ByteArray(") and raw.endswith(")") else raw
-                break
-
-    modlist_path = os.path.join(mo2_dir, "profiles", profile_name, "modlist.txt")
-    if not os.path.exists(modlist_path):
+    profile_name, modlist_path = get_mo2_modlist(mo2_exe_path)
+    if not modlist_path:
         return False
 
     with open(modlist_path, "r", encoding="utf-8-sig") as f:
