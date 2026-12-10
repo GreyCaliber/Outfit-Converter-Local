@@ -223,6 +223,12 @@ ANATOMICAL_BASE_ROOTS = ("arm", "boob", "back", "leg", "hand", "foot", "thigh")
 # 6. STRESS-TEST CALIBRATION PRESETS (Tiered Orthogonal Stack)
 # =========================================================================
 # Bare filenames (e.g. "(HXR) Wenchbody Bustier XL.xml") resolve via find_preset_xml.
+# How presets work in-game (do NOT remove additive stacking):
+#   1. OBody applies a normal base preset (e.g. BustierXL [already very large] or Baphomet Body Plus).
+#   2. WinterWeight (WG) dynamically ADDS a WG preset ON TOP of that base preset as weight increases
+#      (modeled via stack_preset_xml + stack_scale; large combined weights like Breasts ~3.36 are real).
+#   3. PlusXL (WGXXL PLUS XL) uses dedicated WG/SSBBW sliders not present in stock 3BA outfits;
+#      this pipeline injects and conforms them from REF_BODY_OSP_PATH (DevourmentSE - 3BAv2).
 
 STRESS_TARGET_MIN_WEIGHT = 0.50
 STRESS_PRESETS = [
@@ -254,17 +260,8 @@ STRESS_PRESETS = [
         "stack_preset_name": "(HXR) WBB ASTM WG PLUS XL",
         "stack_scale": 0.75,
         "size": "big",
-        "target_sliders": {
-            "Breasts", "BreastGravity2", "BreastsNewSH", "DoubleMelon", "BreastUnderDepth",
-            "BellyFrontUpFat_v2", "BellyFrontDownFat_v2",
-            "BellySideUpFat_v2", "BellySideDownFat_v2", "BellyUnder_v2",
-            "BigTorso", "Back", "AppleCheeks", "ChubbyButt", "Hips", "ChubbyLegs",
-            "ThighOutsideThicc_v2", "ThighInsideThicc_v2",
-            "CalfFBThicc_v2", "LegSpread_v2", "Clavicle_v2",
-            "SSBBW UltKir body", "SSBBW2 body", "SSBBW3 body",
-        },
         "target_min_weight": 0.25,
-        "skip_negative_small": True,
+        "skip_negative_small": False,
     },
     {
         "name": "DevourmentBelly",

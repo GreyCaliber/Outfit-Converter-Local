@@ -2,11 +2,13 @@ import ast
 import os
 import sys
 import unittest
+
 import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if ROOT not in sys.path:
-    sys.path.insert(0, ROOT)
+for p in (ROOT, os.path.join(ROOT, "bench"), os.path.join(ROOT, "tools")):
+    if p not in sys.path:
+        sys.path.insert(0, p)
 
 import Metrics
 
@@ -91,7 +93,9 @@ def make_concave_v_notch():
 
 class TestMetrics(unittest.TestCase):
     def test_no_forbidden_imports(self):
-        path = os.path.join(ROOT, "Metrics.py")
+        path = os.path.join(ROOT, "bench", "Metrics.py")
+        if not os.path.isfile(path):
+            path = os.path.join(ROOT, "Metrics.py")
         with open(path, "r", encoding="utf-8") as f:
             tree = ast.parse(f.read(), filename=path)
         imported = set()
@@ -265,7 +269,7 @@ class TestMetrics(unittest.TestCase):
 
 class TestSpikes(unittest.TestCase):
     def test_judge_version_1_1(self):
-        self.assertEqual(Metrics.JUDGE_VERSION, "1.1")
+        self.assertEqual(Metrics.JUDGE_VERSION, "1.2")
 
     def test_single_flung_vertex(self):
         xs = np.arange(5, dtype=np.float64)

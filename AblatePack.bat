@@ -35,7 +35,8 @@ goto :eof
 :: PY_BELOW
 import contextlib, io, os, shutil, sys, time, traceback
 
-sys.path.insert(0, os.getcwd())
+for p in (os.getcwd(), os.path.join(os.getcwd(), "bench"), os.path.join(os.getcwd(), "tools")):
+    if p not in sys.path: sys.path.insert(0, p)
 import Bench, Config, Converter, MorphEngine, Report
 
 

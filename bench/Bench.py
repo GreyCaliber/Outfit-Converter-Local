@@ -20,6 +20,7 @@ from datetime import datetime, timezone
 import fnmatch
 import hashlib
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -30,17 +31,22 @@ import xml.etree.ElementTree as ET
 import numpy as np
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-if SCRIPT_DIR not in sys.path:
-    sys.path.insert(0, SCRIPT_DIR)
+REPO_ROOT = os.path.dirname(SCRIPT_DIR)
+for p in (REPO_ROOT, SCRIPT_DIR):
+    if p not in sys.path:
+        sys.path.insert(0, p)
 
 import Config
+from scipy.spatial import cKDTree
+
+import Common
 from Common import clean_path_arg, parse_xml_safe, write_obj
 import Converter
 import Metrics
 import MorphEngine
 import Report
 
-BENCH_DIR = os.path.join(SCRIPT_DIR, ".dv_bench")
+BENCH_DIR = os.path.join(REPO_ROOT, ".dv_bench")
 TEST_PACK_PATH = os.path.join(BENCH_DIR, "test_pack.json")
 RUNS_DIR = os.path.join(BENCH_DIR, "runs")
 BASELINES_DIR = os.path.join(BENCH_DIR, "baselines")
@@ -217,8 +223,131 @@ def _score_to_dict(sc, base_key, mod_name, osp_rel, sset_name, shape_name, mesh_
     return d
 
 
-def _build_pose_surfaces(ref_lib, stress_poses, factors):
-    rest_surf = Metrics.prepare_body_surface(ref_lib.base_verts, ref_lib.base_tri_arr, ref_lib.base_normals)
+def find_build_selection_xml():
+    cands = []
+    if Config.MO2_EXE_PATH:
+        _, modlist_path = Common.get_mo2_modlist(Config.MO2_EXE_PATH)
+        mo2_dir = os.path.dirname(Config.MO2_EXE_PATH)
+        mods_root = Config.MODS_DIR or os.path.join(mo2_dir, "mods")
+        cands.append(os.path.join(mo2_dir, "overwrite"))
+        if modlist_path and os.path.isfile(modlist_path):
+            with open(modlist_path, "r", encoding="utf-8-sig") as f:
+                for line in reversed(f.read().splitlines()):
+                    if line.startswith("+"):
+                        cands.append(os.path.join(mods_root, line[1:].strip()))
+    mods_dir = Config.MODS_DIR or ""
+    if mods_dir and os.path.isdir(mods_dir):
+        cands.append(os.path.join(mods_dir, "[NoDelete] zRacemenuPresetsSettings"))
+    for root in cands:
+        p = os.path.join(root, "CalienteTools", "BodySlide", "BuildSelection.xml")
+        if os.path.isfile(p):
+            return p
+    return ""
+
+
+def load_zap_choices(xml_path=""):
+    path = xml_path or find_build_selection_xml()
+    if not path or not os.path.isfile(path):
+        return {}
+    choices = {}
+    for el in parse_xml_safe(path).getroot().findall("ZapChoice"):
+        proj, zname = el.get("project"), el.get("zap")
+        if proj and zname:
+            choices[(proj, zname)] = (el.get("choice", "").strip().lower() == "true")
+    return choices
+
+
+def _resolve_sset_zaps(sset, shapedata_root, zap_choices, ref_lib, nif_cache, osd_cache):
+    df = Converter._slash(sset.findtext("DataFolder"))
+    sf = Converter._slash(sset.findtext("SourceFile"))
+    if not df or not sf:
+        return None, {}
+    nif_path = os.path.join(shapedata_root, df, sf)
+    if not os.path.isfile(nif_path):
+        return None, {}
+    nif_key = Converter.norm_path_key(nif_path)
+    if nif_key not in nif_cache:
+        nif_cache[nif_key] = {s.name: s for s in MorphEngine.pynifly.NifFile(nif_path).shapes}
+    shape_map = nif_cache[nif_key]
+
+    target_info = {}
+    for sh in sset.findall("Shape"):
+        t_name, s_name = sh.get("target"), sh.text
+        shape = shape_map.get(s_name)
+        if shape is None:
+            continue
+        verts, _, tris, _ = MorphEngine.extract_shape_data(shape, ref_tree=ref_lib.base_tree)
+        if len(verts) == 0:
+            continue
+        is_body = (
+            Config.is_body_part_name(t_name, s_name)
+            or MorphEngine.is_reference_body_shape(verts, ref_lib.base_tree)
+            or (len(verts) == len(ref_lib.base_verts) and float(np.max(np.linalg.norm(verts - ref_lib.base_verts, axis=1))) < 0.1)
+        )
+        target_info[t_name] = (verts, is_body, np.zeros(len(verts), dtype=bool))
+
+    sset_name = sset.get("name", "")
+    for sl in sset.findall("Slider"):
+        if sl.get("zap", "false").lower() != "true":
+            continue
+        z_name = sl.get("name", "")
+        if (sset_name, z_name) in zap_choices:
+            is_on = zap_choices[(sset_name, z_name)]
+        else:
+            try:
+                is_on = (float(sl.get("big", "0") or 0) >= 50.0) or (float(sl.get("small", "0") or 0) >= 50.0)
+            except ValueError:
+                is_on = False
+        if not is_on:
+            continue
+        for d in sl.findall("Data"):
+            t_name = d.get("target")
+            if t_name not in target_info or not d.text:
+                continue
+            txt = d.text.strip().replace("/", "\\")
+            if "\\" not in txt:
+                continue
+            osd_file, block = txt.rsplit("\\", 1)
+            full_osd = os.path.join(shapedata_root, df, osd_file)
+            if full_osd not in osd_cache:
+                osd_cache[full_osd] = MorphEngine.read_osd(full_osd)[1] if os.path.exists(full_osd) else {}
+            if block in osd_cache[full_osd]:
+                idx, dlt = osd_cache[full_osd][block]
+                verts, _, z_mask = target_info[t_name]
+                if len(idx) > 0:
+                    mags = np.linalg.norm(dlt, axis=1)
+                    sel = idx[mags > 1e-6] if np.any(mags > 1e-6) else idx
+                    valid_i = sel[sel < len(verts)]
+                    if len(valid_i) > 0:
+                        z_mask[valid_i] = True
+
+    surviving_body_pts, zapped_body_pts = [], []
+    cloth_zaps = {}
+    for t_name, (verts, is_body, z_mask) in target_info.items():
+        if is_body:
+            z_frac = float(np.count_nonzero(z_mask)) / max(len(verts), 1)
+            if z_frac < 0.95:
+                surviving_body_pts.append(verts[~z_mask])
+            if np.any(z_mask):
+                zapped_body_pts.append(verts[z_mask])
+        elif np.any(z_mask):
+            cloth_zaps[t_name] = z_mask
+
+    zapped_ref = None
+    if surviving_body_pts and zapped_body_pts:
+        surv_arr = np.vstack(surviving_body_pts)
+        zap_arr = np.vstack(zapped_body_pts)
+        d_surv, _ = cKDTree(surv_arr).query(ref_lib.base_verts, k=1)
+        d_zap, _ = cKDTree(zap_arr).query(ref_lib.base_verts, k=1)
+        cand_ref = (d_zap < 0.08) & (d_surv > 0.08)
+        if np.any(cand_ref) and np.count_nonzero(cand_ref) <= 0.30 * len(ref_lib.base_verts):
+            zapped_ref = cand_ref
+    return zapped_ref, cloth_zaps
+
+
+def _build_pose_surfaces(ref_lib, stress_poses, factors, body_tris=None, posed_body_verts_map=None):
+    tris_use = ref_lib.base_tri_arr if body_tris is None else body_tris
+    rest_surf = Metrics.prepare_body_surface(ref_lib.base_verts, tris_use, ref_lib.base_normals)
     pose_weights_map = {}
     pose_surfs_map = {}
     for pose in stress_poses:
@@ -226,14 +355,19 @@ def _build_pose_surfaces(ref_lib, stress_poses, factors):
         for fac in factors:
             pkey = f"{pose['name']}@{fac:g}"
             w_scaled = {k: float(v) * float(fac) for k, v in base_w.items()}
-            body_delta = MorphEngine.stack_weighted_deltas(ref_lib.body_eval_deltas, w_scaled, ref_lib.base_verts)
-            posed_body = ref_lib.base_verts + body_delta
+            if posed_body_verts_map is not None and pkey in posed_body_verts_map:
+                posed_body = posed_body_verts_map[pkey]
+            else:
+                body_delta = MorphEngine.stack_weighted_deltas(ref_lib.body_eval_deltas, w_scaled, ref_lib.base_verts)
+                posed_body = ref_lib.base_verts + body_delta
+                if posed_body_verts_map is not None:
+                    posed_body_verts_map[pkey] = posed_body
             pose_weights_map[pkey] = w_scaled
-            pose_surfs_map[pkey] = Metrics.prepare_body_surface(posed_body, ref_lib.base_tri_arr)
+            pose_surfs_map[pkey] = Metrics.prepare_body_surface(posed_body, tris_use)
     return rest_surf, pose_weights_map, pose_surfs_map
 
 
-def score_osp_list(osp_items, pack, mode="fast", ref_lib=None, stress_poses=None, ignored_out=None):
+def score_osp_list(osp_items, pack, mode="fast", ref_lib=None, stress_poses=None, ignored_out=None, zaps_mode="active", zap_choices=None):
     """
     osp_items: list of dicts {
       "mod_name", "rel_osp", "conv_osp", "conv_shapedata",
@@ -252,12 +386,20 @@ def score_osp_list(osp_items, pack, mode="fast", ref_lib=None, stress_poses=None
     factors = MODE_FACTORS[mode]
     scoring_cfg = pack.get("scoring", {})
     contact_r = float(scoring_cfg.get("contact_r", Metrics.DEFAULT_CONTACT_R))
-    eps = float(scoring_cfg.get("eps", Metrics.EPS))
+    eps = float(scoring_cfg.get("eps", Metrics.DEFAULT_VISIBILITY_EPS))
     eps_rest = float(scoring_cfg.get("eps_rest", Metrics.DEFAULT_EPS_REST))
     float_margin = float(scoring_cfg.get("float_margin", Metrics.DEFAULT_FLOAT_MARGIN))
+    exclude_overhang = bool(scoring_cfg.get("exclude_overhang", True))
+    overhang_dz = float(scoring_cfg.get("overhang_dz", Metrics.DEFAULT_OVERHANG_DZ))
     ignore_patterns = pack.get("ignore_shape_patterns", DEFAULT_IGNORE_SHAPE_PATTERNS)
 
-    rest_surf, pose_weights_map, pose_surfs_map = _build_pose_surfaces(ref_lib, stress_poses, factors)
+    if zap_choices is None:
+        zap_choices = load_zap_choices()
+    posed_body_cache = {}
+    base_rest_surf, pose_weights_map, base_pose_surfs_map = _build_pose_surfaces(
+        ref_lib, stress_poses, factors, posed_body_verts_map=posed_body_cache
+    )
+    zapped_body_surf_cache = {(): (base_rest_surf, base_pose_surfs_map)}
     all_needed_sliders = {k for w in pose_weights_map.values() for k in w}
 
     records = []
@@ -306,6 +448,22 @@ def score_osp_list(osp_items, pack, mode="fast", ref_lib=None, stress_poses=None
             orig_targets = {sh.text: sh.get("target") for sh in orig_sset.findall("Shape")} if orig_sset is not None else {}
             orig_df = Converter._slash(orig_sset.findtext("DataFolder")) if orig_sset is not None else df
 
+            zapped_ref, cloth_zaps = _resolve_sset_zaps(sset, conv_sd, zap_choices, ref_lib, nif_cache, osd_cache)
+            if zapped_ref is not None and zaps_mode != "all":
+                z_key = tuple(np.where(zapped_ref)[0].tolist())
+                if z_key not in zapped_body_surf_cache:
+                    active_btris = ref_lib.base_tri_arr[~np.any(zapped_ref[ref_lib.base_tri_arr], axis=1)]
+                    if len(active_btris) > 0:
+                        z_rest, _, z_poses = _build_pose_surfaces(
+                            ref_lib, stress_poses, factors, body_tris=active_btris, posed_body_verts_map=posed_body_cache
+                        )
+                        zapped_body_surf_cache[z_key] = (z_rest, z_poses)
+                    else:
+                        zapped_body_surf_cache[z_key] = (base_rest_surf, base_pose_surfs_map)
+                active_rest_surf, active_pose_surfs_map = zapped_body_surf_cache[z_key]
+            else:
+                active_rest_surf, active_pose_surfs_map = base_rest_surf, base_pose_surfs_map
+
             for sh in sset.findall("Shape"):
                 t_name, s_name = sh.get("target"), sh.text
                 if is_ignored_helper_shape(s_name, t_name, ignore_patterns):
@@ -320,6 +478,14 @@ def score_osp_list(osp_items, pack, mode="fast", ref_lib=None, stress_poses=None
                 if Config.is_body_part_name(t_name, s_name) or MorphEngine.is_reference_body_shape(verts, ref_lib.base_tree):
                     continue
                 if len(verts) == len(ref_lib.base_verts) and np.max(np.linalg.norm(verts - ref_lib.base_verts, axis=1)) < 0.1:
+                    continue
+
+                z_mask = cloth_zaps.get(t_name)
+                z_frac = (float(np.count_nonzero(z_mask)) / max(len(verts), 1)) if z_mask is not None else 0.0
+                zap_state = "zapped" if z_frac >= 0.98 else ("partial" if z_mask is not None else "active")
+                if zaps_mode == "active" and zap_state == "zapped":
+                    continue
+                if zaps_mode == "zapped" and zap_state != "zapped":
                     continue
 
                 base_key = Report.make_finding_id(mod_name, rel_osp, sset_name, s_name)
@@ -345,11 +511,26 @@ def score_osp_list(osp_items, pack, mode="fast", ref_lib=None, stress_poses=None
                         for pkey, pweights in pose_weights_map.items()
                     }
 
+                eval_verts, eval_tris = verts, tris
+                if zaps_mode == "active" and zap_state == "partial":
+                    surv_tris = tris[~np.any(z_mask[tris], axis=1)]
+                    if len(surv_tris) == 0:
+                        continue
+                    keep_v = ~z_mask
+                    remap = np.full(len(verts), -1, dtype=np.int32)
+                    remap[keep_v] = np.arange(int(np.count_nonzero(keep_v)), dtype=np.int32)
+                    eval_verts = verts[keep_v]
+                    eval_tris = remap[surv_tris]
+                    posed_by_pose = {k: v[keep_v] for k, v in posed_by_pose.items()}
+                    if orig_posed_by_pose is not None:
+                        orig_posed_by_pose = {k: v[keep_v] for k, v in orig_posed_by_pose.items()}
+
                 temp_names = set(pack.get("temporary_presets", Report.DEFAULT_TEMP_PRESETS))
                 per_pose, _ = Metrics.score_shape_across_poses(
-                    verts, tris, posed_by_pose, rest_surf, pose_surfs_map,
+                    eval_verts, eval_tris, posed_by_pose, active_rest_surf, active_pose_surfs_map,
                     orig_posed_by_pose=orig_posed_by_pose,
                     eps=eps, eps_rest=eps_rest, contact_r=contact_r, float_margin=float_margin,
+                    exclude_overhang=exclude_overhang, overhang_dz=overhang_dz,
                 )
                 if not per_pose:
                     continue
@@ -366,6 +547,7 @@ def score_osp_list(osp_items, pack, mode="fast", ref_lib=None, stress_poses=None
                     worst_perm, base_key, mod_name, rel_osp, sset_name, s_name,
                     mesh_hash=mesh_hash, delta_hash=delta_hash,
                 )
+                rec["zap_state"] = zap_state
                 if worst_temp is not None:
                     rec["temp_worst"] = {
                         "pose_key": worst_temp.pose_key,
@@ -405,7 +587,7 @@ def score_osp_list(osp_items, pack, mode="fast", ref_lib=None, stress_poses=None
         input_osps=input_osps,
         shape_hashes=shape_hashes,
         judge_version=Metrics.JUDGE_VERSION,
-        check_mode=mode,
+        check_mode=(mode if zaps_mode == "all" else f"{mode}:{zaps_mode}"),
         resolved_presets=stress_poses,
     )
     return records, fp
@@ -626,7 +808,7 @@ def cmd_run(args):
     for idx, b in enumerate(batches, 1):
         out_sub = os.path.join(work_root, f"{idx:02d}_{b['mod_name']}")
         cmd = [
-            sys.executable, os.path.join(SCRIPT_DIR, "Converter.py"),
+            sys.executable, os.path.join(REPO_ROOT, "Converter.py"),
             *b["osps"],
             "--out", out_sub,
             "--no-mo2",
@@ -654,9 +836,10 @@ def cmd_run(args):
             "slidersets": e["slidersets"],
         })
 
-    print(f"\n[+] Scoring converted shapes ({mode} mode)...")
+    zaps_mode = getattr(args, "zaps", "active") or "active"
+    print(f"\n[+] Scoring converted shapes ({mode} mode, zaps={zaps_mode})...")
     ignored_shapes = []
-    records, fp = score_osp_list(osp_items, pack, mode=mode, ignored_out=ignored_shapes)
+    records, fp = score_osp_list(osp_items, pack, mode=mode, ignored_out=ignored_shapes, zaps_mode=zaps_mode)
     temp_sum = summarize_temp_presets(records)
     report_txt = Report.format_summary_report(
         records, fp, title=f"DV Bench Run {run_id} ({mode})",
@@ -750,9 +933,10 @@ def cmd_scan(args):
     if not osp_items:
         raise ValueError("No converted .osp files found to scan.")
 
-    print(f"[+] Read-only scan '{run_id}' ({mode} mode) on {len(osp_items)} .osp(s)...")
+    zaps_mode = getattr(args, "zaps", "active") or "active"
+    print(f"[+] Read-only scan '{run_id}' ({mode} mode, zaps={zaps_mode}) on {len(osp_items)} .osp(s)...")
     ignored_shapes = []
-    records, fp = score_osp_list(osp_items, pack, mode=mode, ignored_out=ignored_shapes)
+    records, fp = score_osp_list(osp_items, pack, mode=mode, ignored_out=ignored_shapes, zaps_mode=zaps_mode)
     temp_sum = summarize_temp_presets(records)
     report_txt = Report.format_summary_report(
         records, fp, title=f"DV Scan ({mode})", temp_summary=temp_sum, ignored_shapes=ignored_shapes,
@@ -1031,24 +1215,264 @@ def _find_matching_shapes(shape_index, want_ss, want_sh):
     return []
 
 
+def _judge_clip_label(s1):
+    pct = (100.0 * s1.pen_confirmed / s1.n_contact) if s1.n_contact > 0 else 0.0
+    if s1.pen_confirmed == 0 and s1.pen_tris == 0:
+        return "clean"
+    if pct <= 1.5 or s1.pen_max <= 0.35:
+        return "minor"
+    return "clipping"
+
+
+def _judge_distort_label(s1):
+    smear_pct = (100.0 * s1.smear / s1.tris_count) if s1.tris_count > 0 else 0.0
+    if s1.spike_verts > 0 or s1.worst_edge_stretch >= 8.0 or smear_pct >= 30.0:
+        return "spiky"
+    if s1.crush >= 15 or smear_pct >= 12.0 or s1.worst_edge_stretch >= 4.0:
+        return "minor"
+    return "clean"
+
+
+def _evaluate_shape_entry(sset, sd_dir, sset_name, sh_name, t_name, view_tag, view_w, ref_lib, zapped_ref, z_mask, nif_cache, osd_cache, body_cache, zaps_mode="active"):
+    df, sf = Converter._slash(sset.findtext("DataFolder")), Converter._slash(sset.findtext("SourceFile"))
+    nif_path = os.path.join(sd_dir, df, sf)
+    if not os.path.isfile(nif_path):
+        return None
+    nif_key = Converter.norm_path_key(nif_path)
+    if nif_key not in nif_cache:
+        nif_cache[nif_key] = {s.name: s for s in MorphEngine.pynifly.NifFile(nif_path).shapes}
+    shape_obj = nif_cache[nif_key].get(sh_name)
+    if shape_obj is None:
+        return None
+    verts, _, tris, applied_xf = MorphEngine.extract_shape_data(shape_obj, ref_tree=ref_lib.base_tree)
+    if len(verts) == 0 or len(tris) == 0:
+        return None
+
+    z_frac = (float(np.count_nonzero(z_mask)) / max(len(verts), 1)) if z_mask is not None else 0.0
+    zap_state = "zapped" if z_frac >= 0.98 else ("partial" if z_mask is not None else "active")
+    if zaps_mode == "active" and zap_state == "zapped":
+        return None
+    if zaps_mode == "zapped" and zap_state != "zapped":
+        return None
+
+    conv_deltas = _read_osp_shape_deltas(sset, sd_dir, df, t_name, len(verts), applied_xf, set(view_w), osd_cache)
+    posed_by_fac = {}
+    for fac in (1.0, 0.75, 0.50, 0.25):
+        pkey = f"{view_tag}@{fac:g}"
+        w_f = {k: v * fac for k, v in view_w.items()}
+        posed_by_fac[pkey] = verts + MorphEngine.stack_weighted_deltas(conv_deltas, w_f, verts)
+
+    eval_verts, eval_tris = verts, tris
+    if zaps_mode == "active" and zap_state == "partial":
+        surv_tris = tris[~np.any(z_mask[tris], axis=1)]
+        if len(surv_tris) == 0:
+            return None
+        keep_v = ~z_mask
+        remap = np.full(len(verts), -1, dtype=np.int32)
+        remap[keep_v] = np.arange(int(np.count_nonzero(keep_v)), dtype=np.int32)
+        eval_verts = verts[keep_v]
+        eval_tris = remap[surv_tris]
+        posed_by_fac = {k: v[keep_v] for k, v in posed_by_fac.items()}
+
+    active_btris = ref_lib.base_tri_arr
+    z_key = ()
+    if zapped_ref is not None and zaps_mode != "all":
+        cand_bt = ref_lib.base_tri_arr[~np.any(zapped_ref[ref_lib.base_tri_arr], axis=1)]
+        if len(cand_bt) > 0:
+            active_btris = cand_bt
+            z_key = tuple(np.where(zapped_ref)[0].tolist())
+
+    rest_key = ("rest", z_key)
+    if rest_key not in body_cache:
+        body_cache[rest_key] = Metrics.prepare_body_surface(ref_lib.base_verts, active_btris, ref_lib.base_normals)
+    rest_surf = body_cache[rest_key]
+
+    surfs_by_fac = {}
+    for fac in (1.0, 0.75, 0.50, 0.25):
+        pkey = f"{view_tag}@{fac:g}"
+        w_f = {k: v * fac for k, v in view_w.items()}
+        if ("verts", pkey) not in body_cache:
+            body_cache[("verts", pkey)] = ref_lib.base_verts + MorphEngine.stack_weighted_deltas(ref_lib.body_eval_deltas, w_f, ref_lib.base_verts)
+        b_posed = body_cache[("verts", pkey)]
+        if ("surf", pkey, z_key) not in body_cache:
+            body_cache[("surf", pkey, z_key)] = Metrics.prepare_body_surface(b_posed, active_btris)
+        surfs_by_fac[pkey] = body_cache[("surf", pkey, z_key)]
+
+    per_fac, _ = Metrics.score_shape_across_poses(
+        eval_verts, eval_tris, posed_by_fac, rest_surf, surfs_by_fac,
+        eps=Metrics.DEFAULT_VISIBILITY_EPS, exclude_overhang=True, overhang_dz=Metrics.DEFAULT_OVERHANG_DZ,
+    )
+    s1 = per_fac[0]
+    oracle = Metrics.build_rest_oracle(eval_verts, eval_tris, rest_surf)
+    q1 = Metrics.query_signed_distance(posed_by_fac[f"{view_tag}@1"], surfs_by_fac[f"{view_tag}@1"], eps=Metrics.DEFAULT_VISIBILITY_EPS)
+    depths = np.maximum(0.0, -q1["signed_dist"][oracle["vert_ok"] & q1["confirmed"]])
+    d_hist = {
+        "le_0.1": int(np.count_nonzero(depths <= 0.10)),
+        "0.1_0.25": int(np.count_nonzero((depths > 0.10) & (depths <= 0.25))),
+        "0.25_0.5": int(np.count_nonzero((depths > 0.25) & (depths <= 0.50))),
+        "0.5_1.0": int(np.count_nonzero((depths > 0.50) & (depths <= 1.00))),
+        "gt_1.0": int(np.count_nonzero(depths > 1.00)),
+    }
+    pct = (100.0 * s1.pen_confirmed / s1.n_contact) if s1.n_contact > 0 else 0.0
+    smear_pct = (100.0 * s1.smear / s1.tris_count) if s1.tris_count > 0 else 0.0
+    return {
+        "sset": sset_name, "shape": sh_name, "zap_state": zap_state,
+        "clip_judge": _judge_clip_label(s1), "distort_judge": _judge_distort_label(s1),
+        "s1": s1, "per_fac": per_fac, "pct": pct, "smear_pct": smear_pct,
+        "rest_in": int(np.count_nonzero(~oracle["vert_ok"])), "d_hist": d_hist, "n_depths": len(depths),
+        "applied_xf": bool(applied_xf is not None),
+        "posed1": posed_by_fac[f"{view_tag}@1"], "eval_tris": eval_tris, "active_btris": active_btris,
+        "mesh_hash": Report.hash_mesh_bytes(verts.astype(np.float32).tobytes(), tris.astype(np.int32).tobytes()),
+        "delta_hash": _hash_deltas(conv_deltas),
+    }
+
+
+def _run_interactive_pick(args, pack, shape_index, ref_lib, pose_map, search_roots, zap_choices, nif_cache, osd_cache, body_cache):
+    zaps_mode = getattr(args, "zaps", "active") or "active"
+    ignore_patterns = pack.get("ignore_shape_patterns", DEFAULT_IGNORE_SHAPE_PATTERNS)
+    labels_cfg = {}
+    if os.path.isfile(clean_path_arg(args.labels)):
+        with open(clean_path_arg(args.labels), "r", encoding="utf-8") as f:
+            labels_cfg = json.load(f)
+    item_stub = {}
+    if getattr(args, "preset_xml", ""):
+        item_stub["preset_xml"] = args.preset_xml
+    elif getattr(args, "preset", ""):
+        item_stub["preset"] = args.preset
+    elif labels_cfg.get("default_preset"):
+        p_def = str(labels_cfg["default_preset"])
+        if p_def.lower().endswith(".xml"):
+            item_stub["preset_xml"] = p_def
+        else:
+            item_stub["preset"] = p_def
+    view_tag, view_w = _resolve_item_weights(item_stub, labels_cfg, pose_map, search_roots)
+    print(f"[+] Scanning shapes for interactive triage ({view_tag}, zaps={zaps_mode})...")
+
+    sset_zap_cache, evals = {}, []
+    for (sset, sd_dir, sset_name, sh_name, t_name) in sorted(shape_index.values(), key=lambda x: (x[2].lower(), x[3].lower())):
+        if is_ignored_helper_shape(sh_name, t_name, ignore_patterns) or Config.is_body_part_name(t_name, sh_name):
+            continue
+        df, sf = Converter._slash(sset.findtext("DataFolder")), Converter._slash(sset.findtext("SourceFile"))
+        nif_path = os.path.join(sd_dir, df, sf)
+        if not os.path.isfile(nif_path):
+            continue
+        nif_key = Converter.norm_path_key(nif_path)
+        if nif_key not in nif_cache:
+            nif_cache[nif_key] = {s.name: s for s in MorphEngine.pynifly.NifFile(nif_path).shapes}
+        sobj = nif_cache[nif_key].get(sh_name)
+        if sobj is None:
+            continue
+        v_chk, _, _, _ = MorphEngine.extract_shape_data(sobj, ref_tree=ref_lib.base_tree)
+        if len(v_chk) == 0 or MorphEngine.is_reference_body_shape(v_chk, ref_lib.base_tree):
+            continue
+        if len(v_chk) == len(ref_lib.base_verts) and float(np.max(np.linalg.norm(v_chk - ref_lib.base_verts, axis=1))) < 0.1:
+            continue
+        if sset_name not in sset_zap_cache:
+            sset_zap_cache[sset_name] = _resolve_sset_zaps(sset, sd_dir, zap_choices, ref_lib, nif_cache, osd_cache)
+        z_ref, cloth_z = sset_zap_cache[sset_name]
+        ev = _evaluate_shape_entry(
+            sset, sd_dir, sset_name, sh_name, t_name, view_tag, view_w, ref_lib, z_ref, cloth_z.get(t_name),
+            nif_cache, osd_cache, body_cache, zaps_mode=zaps_mode,
+        )
+        if ev is not None:
+            evals.append(ev)
+
+    if not evals:
+        raise RuntimeError("No matching shapes found to triage.")
+
+    dedup = {}
+    for ev in evals:
+        gk = (ev["mesh_hash"], ev["delta_hash"])
+        if gk not in dedup:
+            dedup[gk] = ev
+    pool = list(dedup.values())
+
+    want = max(1, int(getattr(args, "count", 12) or 12))
+    n_each = max(1, math.ceil(want / 3))
+    picked, seen_k = [], set()
+    by_clip = sorted(pool, key=lambda e: (-e["s1"].pen_confirmed, -e["s1"].pen_max, e["sset"], e["shape"]))
+    by_dist = sorted(pool, key=lambda e: (-e["s1"].spike_verts, -e["s1"].crush, -e["s1"].worst_edge_stretch, -e["smear_pct"]))
+    by_border = sorted(
+        pool,
+        key=lambda e: (
+            0 if (e["clip_judge"] in ("clean", "minor") and e["distort_judge"] in ("clean", "minor")) else 1,
+            abs(e["s1"].pen_max - 0.12), e["s1"].spike_verts,
+        ),
+    )
+    for bucket, quota in ((by_clip, n_each), (by_dist, n_each), (by_border, want)):
+        added = 0
+        for ev in bucket:
+            if len(picked) >= want or added >= quota:
+                break
+            k = (ev["sset"], ev["shape"])
+            if k not in seen_k:
+                seen_k.add(k)
+                picked.append(ev)
+                added += 1
+
+    picked.sort(key=lambda e: (e['sset'].lower(), e['shape'].lower()))
+
+    c_map = {"c": "clean", "clean": "clean", "m": "minor", "minor": "minor", "x": "clipping", "clip": "clipping", "clipping": "clipping"}
+    d_map = {"c": "clean", "clean": "clean", "m": "minor", "minor": "minor", "s": "spiky", "spiky": "spiky", "d": "spiky", "distorted": "spiky"}
+    items = []
+    print(f"\n[+] Interactive Outfit Studio Triage: {len(picked)} shapes selected (unique from {len(evals)} {zaps_mode} shapes).")
+    print("    In Outfit Studio: open the SliderSet, solo/toggle the Shape name below, apply the preset, and rate Clip + Distort.")
+    for idx, ev in enumerate(picked, 1):
+        s1 = ev["s1"]
+        cl_str = ",".join(f"{c['label']}@{c['max_depth']:.2f}" for c in (s1.clusters or [])[:3]) or "none"
+        print(f"\n[{idx}/{len(picked)}] {ev['sset']}  ::  {ev['shape']}  [{ev['zap_state']}]")
+        print(f"    Preset: {view_tag} | Regions: {cl_str}")
+        print(f"    Judge : Clip={ev['clip_judge']} ({s1.pen_confirmed}v/{ev['pct']:.1f}%, maxD={s1.pen_max:.2f}) | Distort={ev['distort_judge']} (spk={s1.spike_verts}, crsh={s1.crush}, smr={ev['smear_pct']:.1f}%, wEdge={s1.worst_edge_stretch:.1f})")
+        while True:
+            ans_c = input("    Your CLIP rating    [c=clean, m=minor, x=clipping, k=skip, q=save&quit]: ").strip().lower()
+            if ans_c in ("k", "skip"):
+                ans_c = None
+                break
+            if ans_c in ("q", "quit"):
+                ans_c = "QUIT"
+                break
+            if ans_c in c_map:
+                ans_c = c_map[ans_c]
+                break
+        if ans_c == "QUIT":
+            break
+        if ans_c is None:
+            continue
+        while True:
+            ans_d = input("    Your DISTORT rating [c=clean, m=minor, s=spiky]: ").strip().lower()
+            if ans_d in d_map:
+                ans_d = d_map[ans_d]
+                break
+        entry = {"sliderset": ev["sset"], "shape": ev["shape"], "clip_label": ans_c, "distort_label": ans_d}
+        if item_stub.get("preset_xml"):
+            entry["preset_xml"] = item_stub["preset_xml"]
+        else:
+            entry["preset"] = view_tag
+        items.append(entry)
+
+    if items:
+        out_cfg = {"default_preset": (item_stub.get("preset") or "WinterOnBustier"), "default_scale": 1.0, "items": items}
+        labels_path = clean_path_arg(args.labels)
+        os.makedirs(os.path.dirname(os.path.abspath(labels_path)), exist_ok=True)
+        with open(labels_path, "w", encoding="utf-8") as f:
+            json.dump(out_cfg, f, indent=2)
+            f.write("\n")
+        print(f"\n[✓] Saved {len(items)} triage label(s) -> {labels_path}")
+
+
 def cmd_validate(args):
     labels_path = clean_path_arg(args.labels)
-    if args.init_template or not os.path.isfile(labels_path):
+    zaps_mode = getattr(args, "zaps", "active") or "active"
+    pack = load_test_pack(args.pack) if os.path.isfile(args.pack) else {}
+    ignore_patterns = pack.get("ignore_shape_patterns", DEFAULT_IGNORE_SHAPE_PATTERNS)
+
+    if args.init_template or (not args.pick and not os.path.isfile(labels_path)):
         _init_visual_labels_template(labels_path, force=bool(args.force))
         if not os.path.isfile(labels_path) or args.init_template:
             return 0
-        print(f"[i] Fill in 'label' values in {labels_path} and re-run 'Bench.py validate'.")
+        print(f"[i] Fill in labels in {labels_path} (or run 'Bench.py validate --pick') and re-run.")
         return 0
 
-    with open(labels_path, "r", encoding="utf-8") as f:
-        labels_cfg = json.load(f)
-    labelled = [it for it in labels_cfg.get("items", []) if str(it.get("label") or "").strip()]
-    if not labelled:
-        print(f"[!] No items have a non-empty 'label' in {labels_path}. Fill 'clean', 'minor', or 'clipping' first.")
-        return 1
-
-    pack = load_test_pack(args.pack) if os.path.isfile(args.pack) else {}
-    ignore_patterns = pack.get("ignore_shape_patterns", DEFAULT_IGNORE_SHAPE_PATTERNS)
     shape_index = _index_converted_shapes(pack, target_override=args.target)
     if not shape_index:
         raise FileNotFoundError("No converted outfits found to validate (run 'Bench.py run --preview' or pass --target).")
@@ -1059,33 +1483,43 @@ def cmd_validate(args):
     stress_poses = Converter.resolve_stress_poses(Config.STRESS_PRESETS)
     pose_map = {p["name"]: p for p in stress_poses}
     search_roots = _preset_search_roots()
-    rest_surf = Metrics.prepare_body_surface(ref_lib.base_verts, ref_lib.base_tri_arr, ref_lib.base_normals)
-
-    latest_by_pair = {}
-    latest_path = os.path.join(RUNS_DIR, "latest.json")
-    if os.path.isfile(latest_path):
-        for r in Report.load_run_json(latest_path).get("records", []):
-            latest_by_pair[(str(r.get("sliderset", "")).lower(), str(r.get("shape", "")).lower())] = r
-
+    zap_choices = load_zap_choices()
     nif_cache, osd_cache, body_cache = {}, {}, {}
+
+    if args.pick:
+        _run_interactive_pick(args, pack, shape_index, ref_lib, pose_map, search_roots, zap_choices, nif_cache, osd_cache, body_cache)
+
+    with open(labels_path, "r", encoding="utf-8") as f:
+        labels_cfg = json.load(f)
+    labelled = [
+        it for it in labels_cfg.get("items", [])
+        if str(it.get("clip_label") or it.get("label") or "").strip() or str(it.get("distort_label") or "").strip()
+    ]
+    if not labelled:
+        print(f"[!] No labelled items in {labels_path}. Run 'Bench.py validate --pick' first.")
+        return 1
+
     run_id, run_dir = _create_unique_run_dir(prefix="validate_")
     results, lines = [], [
-        f"# Judge Validation ({run_id})",
-        f"{'Outfit / Shape':<32} {'View':<12} {'Owner':<8} {'Judge':<8} {'Match':<6} {'Conf%':>6} {'MaxD':>5} {'RestIn':>6}  Notes",
-        "-" * 108,
+        f"# Judge Validation ({run_id}, zaps={zaps_mode})",
+        f"{'Outfit / Shape':<30} {'View':<10} {'Clip (O/J)':<15} {'Dist (O/J)':<15} {'MaxD':>5} {'Spk':>4} {'wEdg':>5}  Notes",
+        "-" * 110,
     ]
-    agreements = 0
+    clip_ok = clip_tot = dist_ok = dist_tot = 0
     exported_bodies = set()
-    rank_map = {"clean": 0, "minor": 1, "clipping": 2}
+    clip_rank = {"clean": 0, "minor": 1, "clipping": 2}
+    dist_rank = {"clean": 0, "minor": 1, "spiky": 2}
+    sset_zap_cache = {}
 
     for it in labelled:
         want_ss = str(it.get("sliderset") or "").strip()
         want_sh = str(it.get("shape") or "").strip()
-        owner_lbl = str(it.get("label") or "").strip().lower()
+        owner_clip = str(it.get("clip_label") or it.get("label") or "").strip().lower()
+        owner_dist = str(it.get("distort_label") or "").strip().lower()
         candidates = _find_matching_shapes(shape_index, want_ss, want_sh)
         if not candidates:
             disp = want_sh or want_ss or "?"
-            lines.append(f"{disp[:32]:<32} {'?':<12} {owner_lbl:<8} {'MISS':<8} {'NO':<6} {'?':>6} {'?':>5} {'?':>6}  not found")
+            lines.append(f"{disp[:30]:<30} {'?':<10} {owner_clip or '-'}/MISS        {owner_dist or '-'}/MISS        {'?':>5} {'?':>4} {'?':>5}  not found")
             continue
 
         view_tag, view_w = _resolve_item_weights(it, labels_cfg, pose_map, search_roots)
@@ -1094,119 +1528,77 @@ def cmd_validate(args):
         for sset, sd_dir, sset_name, sh_name, t_name in candidates:
             if not want_sh and (is_ignored_helper_shape(sh_name, t_name, ignore_patterns) or Config.is_body_part_name(t_name, sh_name)):
                 continue
-            df, sf = Converter._slash(sset.findtext("DataFolder")), Converter._slash(sset.findtext("SourceFile"))
-            nif_path = os.path.join(sd_dir, df, sf)
-            if not os.path.isfile(nif_path):
-                continue
-            nif_key = Converter.norm_path_key(nif_path)
-            if nif_key not in nif_cache:
-                nif_cache[nif_key] = {s.name: s for s in MorphEngine.pynifly.NifFile(nif_path).shapes}
-            shape_obj = nif_cache[nif_key].get(sh_name)
-            if shape_obj is None:
-                continue
-            verts, _, tris, applied_xf = MorphEngine.extract_shape_data(shape_obj, ref_tree=ref_lib.base_tree)
-            if len(verts) == 0 or len(tris) == 0:
+            if sset_name not in sset_zap_cache:
+                sset_zap_cache[sset_name] = _resolve_sset_zaps(sset, sd_dir, zap_choices, ref_lib, nif_cache, osd_cache)
+            z_ref, cloth_z = sset_zap_cache[sset_name]
+            ev = _evaluate_shape_entry(
+                sset, sd_dir, sset_name, sh_name, t_name, view_tag, view_w, ref_lib, z_ref, cloth_z.get(t_name),
+                nif_cache, osd_cache, body_cache, zaps_mode=("all" if want_sh else zaps_mode),
+            )
+            if ev is None:
                 continue
             if not want_sh:
-                if MorphEngine.is_reference_body_shape(verts, ref_lib.base_tree):
+                if MorphEngine.is_reference_body_shape(ev["posed1"], ref_lib.base_tree):
                     continue
-                if len(verts) == len(ref_lib.base_verts) and np.max(np.linalg.norm(verts - ref_lib.base_verts, axis=1)) < 0.1:
-                    continue
-
-            conv_deltas = _read_osp_shape_deltas(sset, sd_dir, df, t_name, len(verts), applied_xf, set(view_w), osd_cache)
-            posed_by_fac, surfs_by_fac = {}, {}
-            for fac in (1.0, 0.75, 0.50, 0.25):
-                pkey = f"{view_tag}@{fac:g}"
-                w_f = {k: v * fac for k, v in view_w.items()}
-                posed_by_fac[pkey] = verts + MorphEngine.stack_weighted_deltas(conv_deltas, w_f, verts)
-                if pkey not in body_cache:
-                    b_posed = ref_lib.base_verts + MorphEngine.stack_weighted_deltas(ref_lib.body_eval_deltas, w_f, ref_lib.base_verts)
-                    body_cache[pkey] = (b_posed, Metrics.prepare_body_surface(b_posed, ref_lib.base_tri_arr))
-                surfs_by_fac[pkey] = body_cache[pkey][1]
-
-            per_fac, _ = Metrics.score_shape_across_poses(verts, tris, posed_by_fac, rest_surf, surfs_by_fac)
-            s1 = per_fac[0]
-            oracle = Metrics.build_rest_oracle(verts, tris, rest_surf)
-            q1 = Metrics.query_signed_distance(posed_by_fac[f"{view_tag}@1"], surfs_by_fac[f"{view_tag}@1"])
-            depths = np.maximum(0.0, -q1["signed_dist"][oracle["vert_ok"] & q1["confirmed"]])
-            d_hist = {
-                "le_0.1": int(np.count_nonzero(depths <= 0.10)),
-                "0.1_0.25": int(np.count_nonzero((depths > 0.10) & (depths <= 0.25))),
-                "0.25_0.5": int(np.count_nonzero((depths > 0.25) & (depths <= 0.50))),
-                "0.5_1.0": int(np.count_nonzero((depths > 0.50) & (depths <= 1.00))),
-                "gt_1.0": int(np.count_nonzero(depths > 1.00)),
-            }
-            rest_in = int(np.count_nonzero(~oracle["vert_ok"]))
-            pct = (100.0 * s1.pen_confirmed / s1.n_contact) if s1.n_contact > 0 else 0.0
-            sh_lbl = "clean" if (s1.pen_confirmed == 0 and s1.pen_tris == 0) else ("minor" if (pct <= 1.0 or s1.pen_max <= 0.25) else "clipping")
-
             if args.export_obj:
                 safe = "".join(c if c.isalnum() or c in "-_." else "_" for c in f"{sset_name}__{sh_name}__{view_tag}")
-                write_obj(os.path.join(args.export_obj, safe + ".obj"), posed_by_fac[f"{view_tag}@1"], tris)
-                if view_tag not in exported_bodies:
-                    safe_b = "".join(c if c.isalnum() or c in "-_." else "_" for c in f"_body__{view_tag}")
-                    write_obj(os.path.join(args.export_obj, safe_b + ".obj"), body_cache[f"{view_tag}@1"][0], ref_lib.base_tri_arr)
-                    exported_bodies.add(view_tag)
-
-            per_shape_eval.append({
-                "sset": sset_name, "shape": sh_name, "judge_lbl": sh_lbl, "s1": s1, "per_fac": per_fac,
-                "pct": pct, "rest_in": rest_in, "d_hist": d_hist, "n_depths": len(depths),
-                "applied_xf": bool(applied_xf is not None),
-            })
+                write_obj(os.path.join(args.export_obj, safe + ".obj"), ev["posed1"], ev["eval_tris"])
+                b_key = (view_tag, id(ev["active_btris"]))
+                if b_key not in exported_bodies:
+                    safe_b = "".join(c if c.isalnum() or c in "-_." else "_" for c in f"_body__{sset_name}__{view_tag}")
+                    write_obj(os.path.join(args.export_obj, safe_b + ".obj"), body_cache[("verts", f"{view_tag}@1")], ev["active_btris"])
+                    exported_bodies.add(b_key)
+            per_shape_eval.append(ev)
 
         if not per_shape_eval:
             disp = want_sh or want_ss or "?"
-            lines.append(f"{disp[:32]:<32} {view_tag[:12]:<12} {owner_lbl:<8} {'MISS':<8} {'NO':<6} {'?':>6} {'?':>5} {'?':>6}  no cloth shapes")
+            lines.append(f"{disp[:30]:<30} {view_tag[:10]:<10} {owner_clip or '-'}/MISS        {owner_dist or '-'}/MISS        {'?':>5} {'?':>4} {'?':>5}  no active cloth shapes")
             continue
 
-        worst = max(per_shape_eval, key=lambda e: (rank_map[e["judge_lbl"]], e["s1"].pen_confirmed, e["s1"].pen_max))
-        judge_lbl = worst["judge_lbl"]
-        ok = (owner_lbl == judge_lbl)
-        if ok:
-            agreements += 1
+        worst_c = max(per_shape_eval, key=lambda e: (clip_rank[e["clip_judge"]], e["s1"].pen_confirmed, e["s1"].pen_max))
+        worst_d = max(per_shape_eval, key=lambda e: (dist_rank[e["distort_judge"]], e["s1"].spike_verts, e["s1"].crush, e["s1"].worst_edge_stretch))
+        j_clip = worst_c["clip_judge"]
+        j_dist = worst_d["distort_judge"]
 
-        ws1 = worst["s1"]
-        w_pct = worst["pct"]
-        w_rest_in = worst["rest_in"]
+        c_str = f"{owner_clip or '-'}/{j_clip}"
+        d_str = f"{owner_dist or '-'}/{j_dist}"
+        if owner_clip:
+            clip_tot += 1
+            if owner_clip == j_clip:
+                clip_ok += 1
+            else:
+                c_str += "*"
+        if owner_dist:
+            dist_tot += 1
+            if owner_dist == j_dist:
+                dist_ok += 1
+            else:
+                d_str += "*"
+
+        ws1 = worst_c["s1"]
+        ds1 = worst_d["s1"]
         notes = []
-        if len(per_shape_eval) > 1:
-            notes.append(f"shapes={len(per_shape_eval)} worst={worst['shape']}({ws1.pen_confirmed}v@{ws1.pen_max:.2f})")
-        if not ok:
-            w_fac = worst["per_fac"]
-            notes.append(f"(a)75%={w_fac[1].pen_confirmed}/50%={w_fac[2].pen_confirmed}")
-            notes.append(f"(b)xf={worst['applied_xf']}")
-            dh = worst["d_hist"]
-            notes.append(f"(c)<=0.25:{dh['le_0.1'] + dh['0.1_0.25']}/{worst['n_depths']}")
-            if ws1.clusters:
-                cl_str = ",".join(f"{c['label']}@{c['max_depth']:.2f}" for c in ws1.clusters[:2])
-                notes.append(f"cl={cl_str}")
-        lat = latest_by_pair.get((worst["sset"].lower(), worst["shape"].lower()))
-        if lat:
-            notes.append(f"latest={lat['pose_key']}:{lat['pen_confirmed']}@{lat['pen_max']:.2f}")
+        if owner_clip and owner_clip != j_clip and ws1.clusters:
+            notes.append("cl=" + ",".join(f"{c['label']}@{c['max_depth']:.2f}" for c in ws1.clusters[:2]))
+        if owner_dist and owner_dist != j_dist:
+            notes.append(f"crsh={ds1.crush},smr={worst_d['smear_pct']:.0f}%")
 
-        disp_name = worst["shape"] if want_sh else f"{worst['sset']} ({len(per_shape_eval)}s)"
+        disp_name = worst_c["shape"] if want_sh else f"{worst_c['sset']} ({len(per_shape_eval)}s)"
         lines.append(
-            f"{disp_name[:32]:<32} {view_tag[:12]:<12} {owner_lbl:<8} {judge_lbl:<8} {('YES' if ok else 'NO'):<6} "
-            f"{w_pct:>5.1f}% {ws1.pen_max:>5.2f} {w_rest_in:>6}  {' '.join(notes)}"
+            f"{disp_name[:30]:<30} {view_tag[:10]:<10} {c_str:<15} {d_str:<15} "
+            f"{ws1.pen_max:>5.2f} {ds1.spike_verts:>4} {ds1.worst_edge_stretch:>5.1f}  {' '.join(notes)}"
         )
         results.append({
-            "sliderset": worst["sset"], "shape": (worst["shape"] if want_sh else "*"), "view": view_tag,
-            "owner_label": owner_lbl, "judge_label": judge_lbl, "agree": ok,
-            "shapes_checked": [
-                {
-                    "shape": e["shape"], "judge_label": e["judge_lbl"],
-                    "applied_xf": e["applied_xf"], "rest_inside": e["rest_in"], "depth_hist": e["d_hist"],
-                    "factors": [{"pose_key": s.pose_key, "conf": s.pen_confirmed, "n_contact": s.n_contact, "max_d": round(s.pen_max, 4), "clusters": s.clusters} for s in e["per_fac"]],
-                }
-                for e in per_shape_eval
-            ],
+            "sliderset": worst_c["sset"], "shape": (worst_c["shape"] if want_sh else "*"), "view": view_tag,
+            "owner_clip": owner_clip, "judge_clip": j_clip, "clip_agree": (owner_clip == j_clip) if owner_clip else None,
+            "owner_distort": owner_dist, "judge_distort": j_dist, "distort_agree": (owner_dist == j_dist) if owner_dist else None,
         })
 
-    lines.insert(1, f"Agreement: {agreements}/{len(results)}")
+    lines.insert(1, f"ClipAgree: {clip_ok}/{clip_tot} | DistortAgree: {dist_ok}/{dist_tot} (* = mismatch)")
     out_txt = "\n".join(lines[:Report.DEFAULT_MAX_LINES])
     val_json = os.path.join(run_dir, "validation.json")
     with open(val_json, "w", encoding="utf-8") as f:
-        json.dump({"run_id": run_id, "agreement": f"{agreements}/{len(results)}", "results": results}, f, indent=2)
+        json.dump({"run_id": run_id, "zaps_mode": zaps_mode, "clip_agree": f"{clip_ok}/{clip_tot}", "distort_agree": f"{dist_ok}/{dist_tot}", "results": results}, f, indent=2)
     print("\n" + out_txt)
     print(f"\n[✓] Saved validation details -> {val_json}")
     return 0
@@ -1315,7 +1707,7 @@ def run_isolated_convert(osp_path, out_dir, slidersets=None):
 
     cmd = [
         sys.executable,
-        os.path.join(SCRIPT_DIR, "Converter.py"),
+        os.path.join(REPO_ROOT, "Converter.py"),
         osp_abs,
         "--out", out_dir,
         "--no-mo2",
@@ -1445,10 +1837,12 @@ def build_parser():
     p_run.add_argument("--preview", action="store_true", help="Update the BodySlide preview mod (opt-in)")
     p_run.add_argument("--enable-mo2", action="store_true", help="Also enable preview mod in MO2 modlist.txt (requires --preview)")
     p_run.add_argument("--keep-converted", action="store_true", help="Keep converted/ mesh copies inside the run folder")
+    p_run.add_argument("--zaps", choices=("active", "all", "zapped"), default="active", help="Which outfit zap variants to score (default: active)")
 
     p_scan = sub.add_parser("scan", help="Read-only score of already-converted outfits")
     p_scan.add_argument("--target", default="", help="Converted mod folder to scan (defaults to converted copies of test_pack)")
     p_scan.add_argument("--mode", choices=("fast", "full"), default=None)
+    p_scan.add_argument("--zaps", choices=("active", "all", "zapped"), default="active", help="Which outfit zap variants to score (default: active)")
 
     p_cmp = sub.add_parser("compare", help="Compare two runs (defaults to baseline vs latest; exits 1 on regression)")
     p_cmp.add_argument("run_a", nargs="?", default="")
@@ -1471,6 +1865,11 @@ def build_parser():
     p_val.add_argument("--init-template", action="store_true", help="Create starter visual_labels.json template")
     p_val.add_argument("--force", action="store_true", help="Overwrite existing visual_labels.json with --init-template")
     p_val.add_argument("--export-obj", default="", help="Export posed cloth & body .obj files into this folder")
+    p_val.add_argument("--zaps", choices=("active", "all", "zapped"), default="active", help="Which outfit zap variants to pick/score (default: active)")
+    p_val.add_argument("--pick", action="store_true", help="Auto-pick representative active shapes and prompt for Clip + Distort labels")
+    p_val.add_argument("--count", type=int, default=12, help="Number of shapes to pick during --pick (default: 12)")
+    p_val.add_argument("--preset", default="", help="STRESS_PRESETS name for --pick (default: WinterOnBustier)")
+    p_val.add_argument("--preset-xml", default="", help="BodySlide preset .xml for --pick")
 
     p_gold = sub.add_parser("golden", help="Byte-identity golden hash harness")
     gsub = p_gold.add_subparsers(dest="golden_cmd", required=True)

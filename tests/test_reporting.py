@@ -6,8 +6,9 @@ import tempfile
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if ROOT not in sys.path:
-    sys.path.insert(0, ROOT)
+for p in (ROOT, os.path.join(ROOT, "bench"), os.path.join(ROOT, "tools")):
+    if p not in sys.path:
+        sys.path.insert(0, p)
 
 import Config
 import Report
@@ -38,7 +39,9 @@ def _rec(sset, shape, conf=0, susp=0, tris=0, maxd=0.0, crush=0, edges=0, poke=0
 class TestReporting(unittest.TestCase):
     def test_allowed_imports_only(self):
         for fname in ("Report.py",):
-            path = os.path.join(ROOT, fname)
+            path = os.path.join(ROOT, "bench", fname)
+            if not os.path.isfile(path):
+                path = os.path.join(ROOT, fname)
             with open(path, "r", encoding="utf-8") as f:
                 tree = ast.parse(f.read(), filename=path)
             imported = set()

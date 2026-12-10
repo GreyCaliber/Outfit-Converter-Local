@@ -1,72 +1,90 @@
 {
-  "default_preset": "(HXR) WBB ASTM WGXXL1.2.xml",
+  "default_preset": "WinterOnBustier",
   "default_scale": 1.0,
-  "notes": "Fill 'label' with: clean, minor, or clipping. 'preset' = STRESS_PRESETS name, or set 'preset_xml' / 'weights' (1.0 = 100%).",
   "items": [
     {
-      "sliderset": "[Odd] Queen Marika's Dress (UniBoob) CBBE 3BA",
-      "shape": "QueenMarika_Dress",
-      "label": "minor",
-      "preset": "(HXR) WBB ASTM WGXXL1.2.xml"
+      "sliderset": "[BWY] Alternatives - Wench dress 4 (CT77)",
+      "shape": "WenchChest",
+      "clip_label": "clean",
+      "distort_label": "clean",
+      "preset_xml": "(HXR) WBB ASTM WGXXL1.2.xml"
     },
     {
       "sliderset": "[Odd] Queen Marika's Dress (UniBoob) CBBE 3BA",
       "shape": "QueenMarika_Dress_ClothInside",
-      "label": "clean",
-      "preset": "(HXR) WBB ASTM WGXXL1.2.xml"
+      "clip_label": "clean",
+      "distort_label": "clean",
+      "preset_xml": "(HXR) WBB ASTM WGXXL1.2.xml"
     },
     {
       "sliderset": "[Odd] Queen Marika's Dress (UniBoob) CBBE 3BA",
       "shape": "QueenMarika_Dress_Neck",
-      "label": "clean",
-      "preset": "(HXR) WBB ASTM WGXXL1.2.xml"
+      "clip_label": "clean",
+      "distort_label": "clean",
+      "preset_xml": "(HXR) WBB ASTM WGXXL1.2.xml"
     },
     {
-      "sliderset": "Bikini Replacer - Steel Pauldron Armor (3BA)",
-      "shape": "Abs 7",
-      "label": "",
-      "preset": "(HXR) WBB ASTM WGXXL1.2.xml"
+      "sliderset": "Bikini Replacer (TEWOBA) - Imperial Light Armor (3BA)",
+      "shape": "Cloak-main",
+      "clip_label": "minor",
+      "distort_label": "clean",
+      "preset_xml": "(HXR) WBB ASTM WGXXL1.2.xml"
     },
-	{
-      "sliderset": "Bikini Replacer - Steel Pauldron Armor (3BA)",
-      "shape": "Breastplate (Bouncy)",
-      "label": "minor",
-      "preset": "(HXR) WBB ASTM WGXXL1.2.xml"
+    {
+      "sliderset": "Bikini Replacer (TEWOBA) - Imperial Light Armor (3BA)",
+      "shape": "Cloak-upper",
+      "clip_label": "clean",
+      "distort_label": "spiky",
+      "preset_xml": "(HXR) WBB ASTM WGXXL1.2.xml"
+    },
+    {
+      "sliderset": "Bikini Replacer (TEWOBA) - Imperial Light Armor (3BA)",
+      "shape": "T1-strap",
+      "clip_label": "clean",
+      "distort_label": "spiky",
+      "preset_xml": "(HXR) WBB ASTM WGXXL1.2.xml"
+    },
+    {
+      "sliderset": "Bikini Replacer (TEWOBA) - Imperial Medium Armor (3BA)",
+      "shape": "Cloak-upper",
+      "clip_label": "minor",
+      "distort_label": "clean",
+      "preset_xml": "(HXR) WBB ASTM WGXXL1.2.xml"
     },
     {
       "sliderset": "Bikini Replacer - Blades Armor (3BA)",
       "shape": "B1",
-      "label": "clipping",
+      "clip_label": "clean",
+      "distort_label": "spiky",
+      "preset_xml": "(HXR) WBB ASTM WGXXL1.2.xml"
     },
-	{
+    {
+      "sliderset": "Bikini Replacer - Blades Armor (3BA)",
+      "shape": "T4",
+      "clip_label": "minor",
+      "distort_label": "minor",
+      "preset_xml": "(HXR) WBB ASTM WGXXL1.2.xml"
+    },
+    {
       "sliderset": "Bikini Replacer - Blades Armor (3BA)",
       "shape": "Tas1",
-      "label": "clipping",
+      "clip_label": "clean",
+      "distort_label": "spiky",
+      "preset_xml": "(HXR) WBB ASTM WGXXL1.2.xml"
     },
     {
       "sliderset": "Bikini Replacer - Nord Plate Armor (3BA)",
-      "shape": "T11",
-      "label": "clipping",
-    },
-    {
-      "sliderset": "Bikini Replacer - Nord Plate Armor (3BA)",
-      "shape": "T11",
-      "label": "clipping",
-    },
-    {
-      "sliderset": "Bikini Replacer - Nord Carved Armor (3BA)",
-      "shape": "T3",
-      "label": "clipping",
-    },
-    {
-      "sliderset": "Bikini Replacer - Nord Carved Armor (3BA)",
       "shape": "Tas 1 main",
-      "label": "clipping",
-    },		
+      "clip_label": "clean",
+      "distort_label": "clean",
+      "preset_xml": "(HXR) WBB ASTM WGXXL1.2.xml"
+    },
     {
-      "sliderset": "Bikini Replacer - Nord Carved Armor (3BA)",
-      "shape": "B1 strap",
-      "label": "clipping",
-    },			
+      "sliderset": "Bikini Replacer - Steel Pauldron Armor (3BA)",
+      "shape": "Breastplate (Bouncy)",
+      "clip_label": "clipping",
+      "distort_label": "spiky",
+      "preset_xml": "(HXR) WBB ASTM WGXXL1.2.xml"
+    }
   ]
 }

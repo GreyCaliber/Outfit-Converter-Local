@@ -33,3 +33,4 @@ Desktop.ini
 # want third-party binaries stored in Git, remove the '#' on the line below:
 # io_scene_nifly/
 
+*.obj

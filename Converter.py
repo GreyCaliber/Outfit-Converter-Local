@@ -1887,7 +1887,7 @@ def _main(
         elif not has_bodyslide(item):
             results.append((os.path.basename(item) or item, "SKIPPED: no CalienteTools\\BodySlide folder"))
         elif keep_slidersets_by_mod is None and os.path.exists(os.path.join(item, MARKER_FILE)):
-            results.append((os.path.basename(item) or item, "SKIPPED: already converted (drop original mod, or use ReconvertKept.py)"))
+            results.append((os.path.basename(item) or item, "SKIPPED: already converted (drop original mod, or use tools\\Tools.py reconvert)"))
         else:
             valid_tasks.append({"mod": item, "rels": None, "out": None})
 
@@ -2011,6 +2011,12 @@ if __name__ == "__main__":
                 exit_code = 1
             else:
                 script_path = os.path.join(SCRIPT_DIR, last["script"])
+                if not os.path.isfile(script_path):
+                    for sub in ("tools", "bench"):
+                        cand = os.path.join(SCRIPT_DIR, sub, os.path.basename(last["script"]))
+                        if os.path.isfile(cand):
+                            script_path = cand
+                            break
                 saved_argv = last.get("argv", [])
                 print(f"[+] Rerunning: {last['script']} " + " ".join(f'"{a}"' if " " in a else a for a in saved_argv))
                 exit_code = subprocess.run([sys.executable, script_path, *saved_argv], check=False).returncode

@@ -18,7 +18,9 @@ import Config as _DefaultConfig
 # =========================================================================
 # 1. RUN FINGERPRINTS
 # =========================================================================
-ROOT_DIR = os.path.dirname(os.path.abspath(__file__))
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+REPO_ROOT = os.path.dirname(SCRIPT_DIR)
+ROOT_DIR = REPO_ROOT
 
 RESULT_CONFIG_KEYS = (
     "ENGINE_VERSION",
@@ -138,11 +140,17 @@ def build_fingerprint(
     inputs_payload = {"osps": norm_osps, "shapes": norm_shapes}
     inputs_hash = _sha256_short(_canonical_json(inputs_payload))
 
+    def _find_code_file(rel):
+        for cand in (os.path.join(repo_root, "bench", rel), os.path.join(repo_root, rel)):
+            if os.path.isfile(cand):
+                return cand
+        return os.path.join(repo_root, rel)
+
     judge_payload = {
         "judge_version": str(judge_version),
         "check_mode": str(check_mode),
-        "Metrics.py": hash_file(os.path.join(repo_root, "Metrics.py")),
-        "Report.py": hash_file(os.path.join(repo_root, "Report.py")),
+        "Metrics.py": hash_file(_find_code_file("Metrics.py")),
+        "Report.py": hash_file(_find_code_file("Report.py")),
     }
     judge_hash = _sha256_short(_canonical_json(judge_payload))
 

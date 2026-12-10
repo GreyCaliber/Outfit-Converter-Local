@@ -11,7 +11,11 @@ import traceback
 from functools import cached_property
 import numpy as np
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+REPO_ROOT = os.path.dirname(SCRIPT_DIR)
+for p in (REPO_ROOT, os.path.join(REPO_ROOT, "bench"), SCRIPT_DIR):
+    if p not in sys.path:
+        sys.path.insert(0, p)
 
 import Config
 import Converter

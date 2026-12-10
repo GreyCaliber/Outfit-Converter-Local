@@ -19,8 +19,10 @@ import traceback
 import xml.etree.ElementTree as ET
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-if SCRIPT_DIR not in sys.path:
-    sys.path.insert(0, SCRIPT_DIR)
+REPO_ROOT = os.path.dirname(SCRIPT_DIR)
+for p in (REPO_ROOT, SCRIPT_DIR):
+    if p not in sys.path:
+        sys.path.insert(0, p)
 
 import Config
 from Config import (
@@ -577,7 +579,7 @@ def main(argv=None):
             code = clean_groups_main(args) or 0
         elif args.cmd == "reconvert":
             if not args.profile:
-                save_last_run("Tools.py", argv)
+                save_last_run(os.path.join("tools", "Tools.py"), argv)
             code = 1 if reconvert_main(
                 folders=args.folders or None, resume=args.resume, no_stress=args.no_stress,
                 only_osp=args.only_osp or None, profile=args.profile,

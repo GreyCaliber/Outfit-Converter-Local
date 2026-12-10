@@ -12,10 +12,12 @@ from scipy.spatial import cKDTree
 from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import connected_components
 
-JUDGE_VERSION = "1.1"
+JUDGE_VERSION = "1.2"
 
-# Numerical & scoring defaults (calibrated later against library scans)
+# Numerical & scoring defaults (calibrated against WP20 visual validation)
 EPS = 1e-3
+DEFAULT_VISIBILITY_EPS = 0.06
+DEFAULT_OVERHANG_DZ = 8.0
 DEFAULT_EPS_REST = 0.05
 DEFAULT_CONTACT_R = 4.0
 DEFAULT_FLOAT_MARGIN = 1.5
@@ -235,6 +237,9 @@ def compute_spikes(
     min_len=SPIKE_MIN_LEN,
     min_ratio=SPIKE_MIN_RATIO,
     floor=SPIKE_REST_FLOOR,
+    corner_dev=2.5,
+    corner_ratio=6.0,
+    corner_min_len=2.5,
 ):
     """
     Spec B1 spike metric: a vertex i is a spike when:
@@ -271,11 +276,22 @@ def compute_spikes(
     disp = posed - rest
     l0 = np.linalg.norm(rest[eu] - rest[ev], axis=1)
     l1 = np.linalg.norm(posed[eu] - posed[ev], axis=1)
-    bad = (l1 > min_len) & (l1 > min_ratio * np.maximum(l0, floor))
+    den = np.maximum(l0, floor)
+    bad = (l1 > min_len) & (l1 > min_ratio * den)
     if np.any(bad):
         bad_edge_counts = np.bincount(eu[bad], minlength=n) + np.bincount(ev[bad], minlength=n)
     else:
         bad_edge_counts = np.zeros(n, dtype=np.int32)
+
+    ratios = l1 / den
+    bad_corner = (l1 >= corner_min_len) & (ratios >= corner_ratio)
+    max_v_ratio = np.zeros(n, dtype=np.float64)
+    max_v_l1 = np.zeros(n, dtype=np.float64)
+    if np.any(bad_corner):
+        np.maximum.at(max_v_ratio, eu[bad_corner], ratios[bad_corner])
+        np.maximum.at(max_v_ratio, ev[bad_corner], ratios[bad_corner])
+        np.maximum.at(max_v_l1, eu[bad_corner], l1[bad_corner])
+        np.maximum.at(max_v_l1, ev[bad_corner], l1[bad_corner])
 
     deg = np.bincount(eu, minlength=n) + np.bincount(ev, minlength=n)
     nb_sum = np.zeros((n, 3), dtype=np.float64)
@@ -286,7 +302,10 @@ def compute_spikes(
     nb_mean[has_nbr] = nb_sum[has_nbr] / deg[has_nbr, None]
     vert_dev = np.where(has_nbr, np.linalg.norm(disp - nb_mean, axis=1), 0.0)
 
-    spike_mask = (vert_dev >= t_dev) & (bad_edge_counts >= min_bad_edges)
+    spike_mask = (
+        ((vert_dev >= t_dev) & (bad_edge_counts >= min_bad_edges))
+        | ((vert_dev >= corner_dev) & (max_v_ratio >= corner_ratio) & (max_v_l1 >= corner_min_len))
+    )
     spike_verts = int(np.count_nonzero(spike_mask))
     spike_max_dev = float(vert_dev[spike_mask].max()) if spike_verts > 0 else 0.0
     return {
@@ -592,6 +611,7 @@ def build_rest_oracle(rest_verts, rest_tris, rest_body_surf, eps_rest=DEFAULT_EP
         "v_areas": vertex_areas(rest_verts, rest_tris),
         "rest_signed": q["signed_dist"],
         "rest_dist": q["min_dist"],
+        "rest_body_z": rest_body_surf.tri_centers[q["nearest_tri"], 2] if len(rest_verts) > 0 else np.zeros(0, dtype=np.float64),
         "rest_body_poke": rest_poke,
     }
 
@@ -611,13 +631,13 @@ def landmark_label(pt, body_surf):
         return "head_neck"
     if z_rel > 0.62 and abs(x) > max(12.0, 0.28 * body_surf.x_abs_max):
         return "arm" + (side or ("_L" if x < 0 else "_R"))
-    if 0.64 <= z_rel <= 0.86:
+    if 0.68 <= z_rel <= 0.86:
         if front and abs(x) < 2.8:
             return "cleavage"
         if front:
             return "breast" + side
         return "chest_back"
-    if 0.50 <= z_rel < 0.64:
+    if 0.50 <= z_rel < 0.68:
         return "belly" if front else "waist_back"
     if 0.36 <= z_rel < 0.50:
         if front and abs(x) < 2.5:
@@ -709,6 +729,7 @@ class PoseScore:
     float_n: int
     grow: float
     mid_cross: int
+    pen_overhang: int = 0
     clusters: list = field(default_factory=list)
     contact_mask: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=bool))
 
@@ -727,6 +748,8 @@ def score_shape_pose(
     float_margin=DEFAULT_FLOAT_MARGIN,
     poke_max_dist=DEFAULT_POKE_MAX_DIST,
     seam_pairs=None,
+    exclude_overhang=False,
+    overhang_dz=DEFAULT_OVERHANG_DZ,
 ):
     rest = np.asarray(rest_verts, dtype=np.float64)
     posed = np.asarray(posed_verts, dtype=np.float64)
@@ -741,11 +764,22 @@ def score_shape_pose(
     eu, ev = oracle["eu"], oracle["ev"]
     v_areas = oracle["v_areas"]
 
+    has_topo_match = len(rest_body_surf.tri_centers) == len(posed_body_surf.tri_centers)
+    rest_bz = oracle.get("rest_body_z")
+
     # 1. Vertices
     v_q = query_signed_distance(posed, posed_body_surf, eps=eps)
     v_conf = vert_ok & v_q["confirmed"]
     v_susp = vert_ok & v_q["suspect"]
     contact_mask = vert_ok & (v_q["min_dist"] <= contact_r)
+
+    pen_overhang = 0
+    if has_topo_match and rest_bz is not None and len(v_conf) > 0:
+        hit_bz = rest_body_surf.tri_centers[v_q["nearest_tri"], 2]
+        overhang_v = v_conf & (np.abs(hit_bz - rest_bz) > overhang_dz)
+        pen_overhang = int(np.count_nonzero(overhang_v))
+        if exclude_overhang and pen_overhang > 0:
+            v_conf = v_conf & (~overhang_v)
 
     # 2. Edge midpoints
     if len(eu) > 0 and np.any(edge_ok):
@@ -753,6 +787,10 @@ def score_shape_pose(
         e_pts = 0.5 * (posed[eu[e_idx]] + posed[ev[e_idx]])
         e_q = query_signed_distance(e_pts, posed_body_surf, eps=eps)
         e_conf_sub = e_q["confirmed"]
+        if exclude_overhang and has_topo_match and rest_bz is not None and np.any(e_conf_sub):
+            e_start_z = 0.5 * (rest_bz[eu[e_idx]] + rest_bz[ev[e_idx]])
+            e_hit_z = rest_body_surf.tri_centers[e_q["nearest_tri"], 2]
+            e_conf_sub = e_conf_sub & (np.abs(e_hit_z - e_start_z) <= overhang_dz)
         e_conf_full = np.zeros(len(eu), dtype=bool)
         e_conf_full[e_idx] = e_conf_sub
         e_depths = np.maximum(0.0, -e_q["signed_dist"][e_conf_sub])
@@ -766,6 +804,10 @@ def score_shape_pose(
         c_pts = (posed[tris[t_idx, 0]] + posed[tris[t_idx, 1]] + posed[tris[t_idx, 2]]) / 3.0
         c_q = query_signed_distance(c_pts, posed_body_surf, eps=eps)
         c_conf_sub = c_q["confirmed"]
+        if exclude_overhang and has_topo_match and rest_bz is not None and np.any(c_conf_sub):
+            c_start_z = (rest_bz[tris[t_idx, 0]] + rest_bz[tris[t_idx, 1]] + rest_bz[tris[t_idx, 2]]) / 3.0
+            c_hit_z = rest_body_surf.tri_centers[c_q["nearest_tri"], 2]
+            c_conf_sub = c_conf_sub & (np.abs(c_hit_z - c_start_z) <= overhang_dz)
         c_conf_full = np.zeros(len(tris), dtype=bool)
         c_conf_full[t_idx] = c_conf_sub
         c_depths = np.maximum(0.0, -c_q["signed_dist"][c_conf_sub])
@@ -861,6 +903,7 @@ def score_shape_pose(
         float_n=float_n,
         grow=grow,
         mid_cross=mid_cross,
+        pen_overhang=pen_overhang,
         clusters=clusters,
         contact_mask=contact_mask,
     )
@@ -878,6 +921,8 @@ def score_shape_across_poses(
     contact_r=DEFAULT_CONTACT_R,
     float_margin=DEFAULT_FLOAT_MARGIN,
     poke_max_dist=DEFAULT_POKE_MAX_DIST,
+    exclude_overhang=False,
+    overhang_dz=DEFAULT_OVERHANG_DZ,
 ):
     """
     Scores one shape across all (pose_key -> posed_verts) entries, sets the
@@ -898,6 +943,7 @@ def score_shape_across_poses(
             rest_body_surf=rest_body_surf, orig_posed_verts=orig_p, pose_key=pkey,
             eps=eps, contact_r=contact_r, float_margin=float_margin,
             poke_max_dist=poke_max_dist, seam_pairs=seam_pairs,
+            exclude_overhang=exclude_overhang, overhang_dz=overhang_dz,
         )
         union_contact |= sc.contact_mask
         scores.append(sc)

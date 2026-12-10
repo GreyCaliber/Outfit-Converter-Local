@@ -46,7 +46,7 @@ echo  MODE 1 - Convert mod(s) with stress calibration ON.
 goto :info_end
 
 :info2
-set "SCRIPT=Tools.py reconvert"
+set "SCRIPT=tools\Tools.py reconvert"
 set "ASK_ONLY=1"
 set "PROMPT_TXT=Drag/paste converted or original mod folder"
 echo  MODE 2 - Re-convert kept SliderSets fresh from the original mod.
@@ -61,7 +61,7 @@ echo  MODE 3 - Profile first matching .osp serially (writes profile_report.txt).
 goto :info_end
 
 :info4
-set "SCRIPT=Tools.py reconvert"
+set "SCRIPT=tools\Tools.py reconvert"
 set "ASK_ONLY=1"
 set "MODE_ARGS=--resume"
 set "PROMPT_TXT=Drag/paste converted or original mod folder"
@@ -69,7 +69,7 @@ echo  MODE 4 - Resume interrupted reconvert from _WorkOSPs.
 goto :info_end
 
 :info5
-set "SCRIPT=Debug.py shapes"
+set "SCRIPT=tools\Debug.py shapes"
 set "ASK_ONLY=1"
 echo  MODE 5 - Rank distorted shapes under HyperBody (report only).
 goto :info_end
@@ -82,7 +82,7 @@ echo  MODE 6 - Make no-stress copy "[NoDelete] DV NAME NoStress" (skips MO2).
 goto :info_end
 
 :info7
-set "SCRIPT=Debug.py shapes"
+set "SCRIPT=tools\Debug.py shapes"
 set "ASK_ONLY=1"
 set "MODE_ARGS=--compare-nostress"
 echo  MODE 7 - Compare normal converted mod vs NoStress test copy (report only).
@@ -95,38 +95,38 @@ echo  MODE 8 - Rerun last Convert / Re-convert / Test-copy command.
 goto :info_end
 
 :info9
-set "SCRIPT=Tools.py clean-groups"
+set "SCRIPT=tools\Tools.py clean-groups"
 set "PROMPT_TXT=Drag/paste mod folder"
 set "PROMPT_HINT=(ENTER = prompt)"
 echo  MODE 9 - Prune deleted SliderSets from SliderGroups XMLs.
 goto :info_end
 
 :info10
-set "SCRIPT=Tools.py deploy-followers"
+set "SCRIPT=tools\Tools.py deploy-followers"
 set "PROMPT_TXT=Drag/paste follower mod folder"
 set "PROMPT_HINT=(ENTER = prompt)"
 echo  MODE A - Copy built 3BA body/morphs into standalone follower mods.
 goto :info_end
 
 :info11
-set "SCRIPT=Tools.py slidersets"
+set "SCRIPT=tools\Tools.py slidersets"
 set "PROMPT_TXT=Drag/paste .osp file"
 set "PROMPT_HINT=(ENTER = prompt)"
 echo  MODE B - Print paste-ready SliderSet names for test_pack.json.
 goto :info_end
 
 :info12
-set "SCRIPT=Bench.py run"
+set "SCRIPT=bench\Bench.py run"
 echo  MODE C - Reconvert .dv_bench test pack into isolated run and score.
 goto :info_end
 
 :info13
-set "SCRIPT=Bench.py compare"
+set "SCRIPT=bench\Bench.py compare"
 echo  MODE D - Compare latest bench run against accepted baseline.
 goto :info_end
 
 :info14
-set "SCRIPT=Bench.py golden check"
+set "SCRIPT=bench\Bench.py golden check"
 echo  MODE E - Verify golden .osp/.osd output is byte-identical.
 goto :info_end
 
