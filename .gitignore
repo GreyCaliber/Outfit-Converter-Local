@@ -34,3 +34,4 @@ Desktop.ini
 # io_scene_nifly/
 
 *.obj
+.dv_bench/ablate_latest.txt
