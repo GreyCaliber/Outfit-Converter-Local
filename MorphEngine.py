@@ -537,7 +537,11 @@ def sync_seam_deltas(deltas, topo):
 def limit_delta_stretch(verts, topo, delta, max_ratio, iters=24, floor=0.25, binding=None, min_delta=2.5):
     if topo is None or max_ratio <= 0 or len(topo["edges_u"]) == 0:
         return delta, 0
-    eu, ev = topo["edges_u"], topo["edges_v"]
+    eu_all, ev_all = topo["edges_u"], topo["edges_v"]
+    undir = eu_all < ev_all
+    eu, ev = eu_all[undir], ev_all[undir]
+    if len(eu) == 0:
+        return delta, 0
     n = len(verts)
     eff_ratio = max(3.5, 2.0 * float(max_ratio))
     l_lim = np.maximum(min_delta, eff_ratio * np.maximum(np.linalg.norm(verts[eu] - verts[ev], axis=1), floor))
@@ -631,6 +635,8 @@ def limit_pose_stretch(
     if not fix_mask.any():
         return []
 
+    fix_dir = normalize_rows(-need)
+    fix_mag = np.linalg.norm(need, axis=1)
     scores = []
     for s in active:
         w = float(pose_weights[s])
@@ -638,9 +644,8 @@ def limit_pose_stretch(
         nb = np.zeros_like(wd)
         np.add.at(nb, eu, wd[ev])
         np.add.at(nb, ev, wd[eu])
-        dev = np.linalg.norm(wd - nb * inv_deg, axis=1)
-        dev = np.where(dev > 0.25, dev, 0.0)
-        scores.append(abs(w) * dev)
+        proj = np.einsum("ij,ij->i", wd - nb * inv_deg, fix_dir)
+        scores.append(np.where(proj > 0.25, proj, 0.0).astype(np.float32))
 
     score_mat = np.column_stack(scores)
     score_sum = score_mat.sum(axis=1)
@@ -648,11 +653,12 @@ def limit_pose_stretch(
     if not has_sc.any():
         return []
 
+    denom = np.maximum(score_sum[has_sc], fix_mag[has_sc])
     modified = []
     for k, s in enumerate(active):
         w = float(pose_weights[s])
         add = np.zeros_like(posed)
-        share = (score_mat[has_sc, k] / score_sum[has_sc]) / w
+        share = (score_mat[has_sc, k] / denom) / w
         add[has_sc] = need[has_sc] * share[:, None]
         if np.max(np.abs(add)) > 1e-5:
             d_new = shape_deltas[s] + add
@@ -683,11 +689,16 @@ def sync_seam_push(push, topo):
     return out
 
 
-def adjusted_ring(adjusted_mask, topo, hops=3):
+def adjusted_ring(adjusted_mask, topo, hops=3, verts=None, max_edge_len=None):
     ring = adjusted_mask.copy()
     if topo is None or len(topo["edges_u"]) == 0:
         return ring
     eu, ev = topo["edges_u"], topo["edges_v"]
+    if verts is not None and max_edge_len is not None:
+        keep = np.linalg.norm(verts[eu] - verts[ev], axis=1) <= max_edge_len
+        eu, ev = eu[keep], ev[keep]
+        if len(eu) == 0:
+            return ring
     for _ in range(hops):
         nxt = ring.copy()
         nxt[eu[ring[ev]]] = True
@@ -1417,7 +1428,16 @@ class MorphConformEngine:
                         u = np.clip((rx_c - (-2.2)) / 4.4, 0.0, 1.0)[:, None]
                         br = (1.0 - u) * dL[None, :] + u * dR[None, :]
                         w_b = np.where(np.abs(rx_c) <= 2.2, 1.0, np.clip(0.5 * (1.0 + np.cos(np.pi * np.clip((np.abs(rx_c) - 2.2) / 1.8, 0.0, 1.0))), 0.0, 1.0))[:, None]
-                        out[cup_bridge] = w_b * br + (1.0 - w_b) * out[cup_bridge]
+                        blended = w_b * br + (1.0 - w_b) * out[cup_bridge]
+                        if preserve_push:
+                            cur_f = out[cup_bridge] @ self.ref.fwd_dir
+                            bl_f = blended @ self.ref.fwd_dir
+                            behind = cur_f < bl_f
+                            if np.any(behind):
+                                cb_idx = np.where(cup_bridge)[0]
+                                out[cb_idx[behind]] = blended[behind]
+                        else:
+                            out[cup_bridge] = blended
                 if clamp_midline:
                     left_side = im & (armor_verts[:, 0] < -0.05) & (armor_verts[:, 2] >= 92.0)
                     right_side = im & (armor_verts[:, 0] > 0.05) & (armor_verts[:, 2] >= 92.0)
@@ -1449,7 +1469,16 @@ class MorphConformEngine:
                 br = (1.0 - u) * dL[None, :] + u * dR[None, :]
                 fade_w = 1.8 if is_rib else 1.0
                 w_b = np.where(np.abs(rx_c) <= 2.0, 1.0, np.clip(0.5 * (1.0 + np.cos(np.pi * np.clip((np.abs(rx_c) - 2.0) / fade_w, 0.0, 1.0))), 0.0, 1.0))[:, None]
-                out[cord_m] = w_b * br + (1.0 - w_b) * out[cord_m]
+                blended = w_b * br + (1.0 - w_b) * out[cord_m]
+                if preserve_push:
+                    cur_f = out[cord_m] @ self.ref.fwd_dir
+                    bl_f = blended @ self.ref.fwd_dir
+                    behind = cur_f < bl_f
+                    if np.any(behind):
+                        cm_idx = np.where(cord_m)[0]
+                        out[cm_idx[behind]] = blended[behind]
+                else:
+                    out[cord_m] = blended
 
         return out
 
@@ -1660,10 +1689,12 @@ class MorphConformEngine:
         rest_clear = np.clip(base_signed, 0.04, 0.26).astype(np.float32)
         sag_pad = np.clip(0.085 * v_edge, 0.0, max(0.0, self.margin - 0.12)).astype(np.float32)
         target_clearance = np.minimum(self.margin, rest_clear + sag_pad).astype(np.float32)
-        single_clearance = np.minimum(
+        raw_single = np.minimum(
             max(self.single_margin, 0.16),
             np.clip(base_signed, 0.03, self.single_margin) + 0.4 * sag_pad,
-        ).astype(np.float32)
+        )
+        base_cap = np.where(base_signed >= 0.0, np.maximum(base_signed, self.single_margin), base_signed)
+        single_clearance = np.minimum(raw_single, base_cap).astype(np.float32)
 
         return {
             "indices": bound_indices,
@@ -1868,6 +1899,7 @@ class MorphConformEngine:
     def _limit_pose_spikes(
         self, armor_verts, topo, binding, shape_deltas_dict,
         eligible, pose_weights, body_surf, min_clear=0.55, iters=3,
+        armor_normals=None, armor_tris=None,
     ):
         if topo is None or len(topo["edges_u"]) == 0 or not eligible:
             return set()
@@ -1883,7 +1915,19 @@ class MorphConformEngine:
         has_nbr = deg > 0
         inv_deg = (1.0 / np.maximum(deg, 1).astype(np.float32))[:, None]
         knot_mask = self._get_cleav_knot_mask(armor_verts, topo)
+        excluded = np.zeros(n, dtype=bool)
         modified = set()
+        clip_state = None
+        can_clip_guard = (armor_normals is not None) and (armor_tris is not None)
+
+        def _measure_clip():
+            st = stack_weighted_deltas(shape_deltas_dict, pose_weights, armor_verts)
+            pu, cnt = self._compute_pushout_vector(
+                armor_verts, armor_normals, armor_tris, topo, binding,
+                body_surf, armor_verts + st, max_push=12.0, max_step=4.0,
+                num_iters=1, full_edge_sampling=True,
+            )
+            return pu, int(cnt)
 
         for _ in range(iters):
             posed = stack_weighted_deltas(shape_deltas_dict, pose_weights, armor_verts)
@@ -1898,7 +1942,7 @@ class MorphConformEngine:
             np.add.at(nb_sum, ev, posed[eu])
             nb_avg = nb_sum * inv_deg
             vert_dev = np.where(has_nbr, np.linalg.norm(posed - nb_avg, axis=1), 0.0)
-            spike_mask = (bad_cnt >= 2) & (vert_dev >= 3.0) & has_nbr
+            spike_mask = (bad_cnt >= 2) & (vert_dev >= 3.0) & has_nbr & (~excluded)
             if knot_mask is not None:
                 spike_mask &= (~knot_mask)
             if not np.any(spike_mask):
@@ -1908,9 +1952,10 @@ class MorphConformEngine:
             sd_p = self._query_body_signed_dist_pts(cur[sp_idx], body_surf)
             sd_nb = self._query_body_signed_dist_pts(armor_verts[sp_idx] + nb_avg[sp_idx], body_surf)
             out_pull = (sd_p > min_clear) & (sd_p > sd_nb + 0.50)
-            in_pull = (sd_p < -0.50) & (sd_nb > sd_p + 0.50)
+            in_pull = (sd_p < min_clear) & (sd_nb > sd_p + 0.50)
+            tan_pull = (vert_dev[sp_idx] >= 3.5) & (sd_nb >= min_clear)
             frac = np.where(
-                in_pull, 1.0,
+                in_pull | tan_pull, 1.0,
                 np.where(
                     ~out_pull, 0.0,
                     np.where(sd_nb >= min_clear, 1.0, np.clip((sd_p - min_clear) / np.maximum(sd_p - sd_nb, 1e-4), 0.0, 1.0)),
@@ -1919,33 +1964,102 @@ class MorphConformEngine:
             if not np.any(frac > 1e-4):
                 break
 
+            spike_vec = posed - nb_avg
+            spike_dir = normalize_rows(spike_vec)
             need = np.zeros_like(posed)
             need[sp_idx] = 0.8 * frac[:, None] * (nb_avg[sp_idx] - posed[sp_idx])
 
             scores = []
             for s in eligible:
                 w = float(pose_weights[s])
+                if abs(w) < 1e-5:
+                    scores.append(np.zeros(n, dtype=np.float32))
+                    continue
                 wd = w * shape_deltas_dict[s]
                 nb_k = np.zeros_like(wd)
                 np.add.at(nb_k, eu, wd[ev])
                 np.add.at(nb_k, ev, wd[eu])
-                dv = np.linalg.norm(wd - nb_k * inv_deg, axis=1)
-                scores.append(abs(w) * np.where(dv > 0.25, dv, 0.0))
+                proj_k = np.einsum("ij,ij->i", wd - nb_k * inv_deg, spike_dir)
+                scores.append(np.where(proj_k > 0.25, proj_k, 0.0).astype(np.float32))
 
             smat = np.column_stack(scores)
             ssum = smat.sum(axis=1)
-            hs = sp_idx[(np.linalg.norm(need[sp_idx], axis=1) > 1e-4) & (ssum[sp_idx] > 1e-4)]
-            if len(hs) == 0:
+            keep_sp = (np.linalg.norm(need[sp_idx], axis=1) > 1e-4) & (ssum[sp_idx] > 1e-4)
+            if not np.any(keep_sp):
                 break
 
-            for k, s in enumerate(eligible):
-                w = float(pose_weights[s])
-                add = np.zeros_like(posed)
-                add[hs] = (need[hs] * (smat[hs, k] / ssum[hs] / w)[:, None]).astype(np.float32)
-                if np.max(np.abs(add)) > 1e-5:
-                    d_new = shape_deltas_dict[s] + add
-                    shape_deltas_dict[s] = sync_seam_deltas(rigidify_deltas(d_new, topo, binding=binding), topo)
-                    modified.add(s)
+            hs = sp_idx[keep_sp]
+            sd_p_hs = sd_p[keep_sp]
+            denom_hs = np.maximum(ssum[hs], vert_dev[hs])
+            actual_move = need[hs] * (ssum[hs] / denom_hs)[:, None]
+
+            for step_try in range(3):
+                sd_after = self._query_body_signed_dist_pts(cur[hs] + actual_move, body_surf)
+                bad_move = np.where(sd_p_hs >= min_clear, sd_after < min_clear, sd_after <= sd_p_hs + 0.02)
+                if not np.any(bad_move):
+                    break
+                need[hs[bad_move]] *= (0.5 if step_try < 2 else 0.0)
+                actual_move = need[hs] * (ssum[hs] / denom_hs)[:, None]
+
+            hs_ok = hs[np.linalg.norm(need[hs], axis=1) > 1e-4]
+            if len(hs_ok) == 0:
+                break
+
+            def _apply_hs(target_hs):
+                mods = set()
+                denom_t = np.maximum(ssum[target_hs], vert_dev[target_hs])
+                for k, s in enumerate(eligible):
+                    w = float(pose_weights[s])
+                    if abs(w) < 1e-5:
+                        continue
+                    add = np.zeros_like(posed)
+                    add[target_hs] = (need[target_hs] * (smat[target_hs, k] / denom_t / w)[:, None]).astype(np.float32)
+                    if np.max(np.abs(add)) > 1e-5:
+                        d_new = shape_deltas_dict[s] + add
+                        shape_deltas_dict[s] = sync_seam_deltas(rigidify_deltas(d_new, topo, binding=binding), topo)
+                        mods.add(s)
+                return mods
+
+            if not can_clip_guard:
+                modified |= _apply_hs(hs_ok)
+                continue
+
+            if clip_state is None:
+                clip_state = _measure_clip()
+            pu_prev, c_prev = clip_state
+            mag_prev = np.linalg.norm(pu_prev, axis=1)
+            w_prev = float(mag_prev.max()) if len(mag_prev) else 0.0
+
+            saved = {s: shape_deltas_dict[s].copy() for s in eligible}
+            step_mods = _apply_hs(hs_ok)
+            pu_new, c_new = _measure_clip()
+            mag_new = np.linalg.norm(pu_new, axis=1)
+            w_new = float(mag_new.max()) if len(mag_new) else 0.0
+
+            c_lim = max(c_prev + 12, int(1.15 * c_prev))
+            w_lim = max(w_prev + 0.75, 0.90)
+            if c_new > c_lim or w_new > w_lim:
+                regressed_v = (mag_new > np.maximum(mag_prev + 0.50, 0.75)) | ((mag_prev <= 1e-4) & (mag_new > 0.45))
+                if not np.any(regressed_v):
+                    regressed_v = mag_new > mag_prev + 1e-4
+                bad_ring = adjusted_ring(regressed_v, topo, hops=1) if np.any(regressed_v) else np.ones(n, dtype=bool)
+                excluded |= bad_ring
+                hs_safe = hs_ok[~bad_ring[hs_ok]]
+                for s, prev_d in saved.items():
+                    shape_deltas_dict[s] = prev_d
+                if len(hs_safe) == 0:
+                    break
+                step_mods = _apply_hs(hs_safe)
+                pu_new, c_new = _measure_clip()
+                mag_new = np.linalg.norm(pu_new, axis=1)
+                w_new = float(mag_new.max()) if len(mag_new) else 0.0
+                if c_new > c_lim or w_new > w_lim:
+                    for s, prev_d in saved.items():
+                        shape_deltas_dict[s] = prev_d
+                    break
+
+            clip_state = (pu_new, c_new)
+            modified |= step_mods
 
         return modified
 
@@ -1987,8 +2101,8 @@ class MorphConformEngine:
         bound_disp = np.linalg.norm(bound_pts - bound_base_pt, axis=1)
         local_disp = np.maximum(bound_disp, np.einsum("nk,nk->n", binding["weights"], body_local_disp[binding["indices"]]))
         swelling_large = local_disp >= 2.2
-        active_region = (local_disp > 0.02) | (np.linalg.norm(morphed_armor - armor_verts, axis=1) > 0.02)
-
+        disp_thresh = 0.02 if full_edge_sampling else 0.10
+        active_region = (local_disp > disp_thresh) | (np.linalg.norm(morphed_armor - armor_verts, axis=1) > disp_thresh)
         if full_edge_sampling:
             v_can_push = can_push.copy()
             near_swollen = np.zeros(len(armor_verts), dtype=bool)
@@ -2025,15 +2139,27 @@ class MorphConformEngine:
 
         min_dot = 0.30 if full_edge_sampling else 0.35
         swell_tris = np.zeros((0, 3), dtype=np.int32)
+        coarse_swell_mask = np.zeros(0, dtype=bool)
         if full_edge_sampling and len(valid_tris) > 0:
             active_tris = valid_tris[np.all(v_can_push[valid_tris], axis=1)]
             if len(active_tris) > 0:
                 e01 = np.linalg.norm(armor_verts[active_tris[:, 1]] - armor_verts[active_tris[:, 0]], axis=1)
                 e12 = np.linalg.norm(armor_verts[active_tris[:, 2]] - armor_verts[active_tris[:, 1]], axis=1)
                 e20 = np.linalg.norm(armor_verts[active_tris[:, 0]] - armor_verts[active_tris[:, 2]], axis=1)
-                non_chord = np.maximum(e01, np.maximum(e12, e20)) <= 3.0
-                swell_tris = active_tris[non_chord & np.any(swelling_large[active_tris], axis=1)]
-
+                max_e = np.maximum(e01, np.maximum(e12, e20))
+                bn0 = bound_norms[active_tris[:, 0]]
+                bn1 = bound_norms[active_tris[:, 1]]
+                bn2 = bound_norms[active_tris[:, 2]]
+                t_bn = normalize_rows(bn0 + bn1 + bn2)
+                min_bn_dot = np.minimum(
+                    np.einsum("ij,ij->i", bn0, t_bn),
+                    np.minimum(np.einsum("ij,ij->i", bn1, t_bn), np.einsum("ij,ij->i", bn2, t_bn)),
+                )
+                non_chord = (max_e <= 3.0) | ((max_e <= 7.0) & (min_bn_dot >= 0.45))
+                sel = non_chord & np.any(swelling_large[active_tris], axis=1)
+                swell_tris = active_tris[sel]
+                coarse_swell_mask = max_e[sel] > 3.0
+                
         in_cleav_box = (
             (np.abs(bound_base_pt[:, 0]) < 3.5)
             & (bound_base_pt[:, 2] >= self.ref.chest_z_min - 2.0)
@@ -2145,7 +2271,7 @@ class MorphConformEngine:
                         curr_armor[hit_out] += add_out
                         adjusted_mask[hit_out] = True
 
-            # Pass C: Sub-triangle face sag sampling
+            # Pass C: Sub-triangle face sag sampling (adaptive refinement for 3.0 < max_edge <= 7.0)
             if full_edge_sampling and len(swell_tris) > 0:
                 v0, v1, v2 = curr_armor[swell_tris[:, 0]], curr_armor[swell_tris[:, 1]], curr_armor[swell_tris[:, 2]]
                 b0, b1, b2 = bound_base_pt[swell_tris[:, 0]], bound_base_pt[swell_tris[:, 1]], bound_base_pt[swell_tris[:, 2]]
@@ -2156,31 +2282,125 @@ class MorphConformEngine:
                 sample_pts = np.vstack([c_v, 0.5 * (v0 + v1), 0.5 * (v1 + v2), 0.5 * (v2 + v0), 0.5 * (v0 + c_v), 0.5 * (v1 + c_v), 0.5 * (v2 + c_v)])
                 sample_base = np.vstack([c_b, 0.5 * (b0 + b1), 0.5 * (b1 + b2), 0.5 * (b2 + b0), 0.5 * (b0 + c_b), 0.5 * (b1 + c_b), 0.5 * (b2 + c_b)])
                 tri_req_clear = np.minimum(np.min(req_clear[swell_tris], axis=1), 0.44).astype(np.float32)
+                tri_euclid = np.max(v_max_euclid[swell_tris], axis=1)
+                tri_icos = np.max(iter_icos[swell_tris], axis=1)
+                tri_zones = armor_zones[swell_tris[:, 0]]
+                tri_bdot = np.min(v_min_bdot[swell_tris], axis=1)
+                pass_min_dot = max(iter_min_dot, 0.35)
 
                 s_pen, s_depth, s_hit_norms = self._query_surface_penetration(
                     sample_pts, np.tile(face_norms, (7, 1)), sample_base, np.tile(tri_bn, (7, 1)),
-                    np.tile(tri_req_clear, 7), np.tile(np.max(v_max_euclid[swell_tris], axis=1), 7),
-                    np.tile(np.max(iter_icos[swell_tris], axis=1), 7), body_surf,
-                    query_zones=np.tile(armor_zones[swell_tris[:, 0]], 7),
-                    min_dot=max(iter_min_dot, 0.35),
-                    min_bound_dot=np.tile(np.min(v_min_bdot[swell_tris], axis=1), 7), k_col=4,
+                    np.tile(tri_req_clear, 7), np.tile(tri_euclid, 7),
+                    np.tile(tri_icos, 7), body_surf,
+                    query_zones=np.tile(tri_zones, 7),
+                    min_dot=pass_min_dot,
+                    min_bound_dot=np.tile(tri_bdot, 7), k_col=4,
                 )
-                if np.any(s_pen):
+
+                c_pen = np.zeros(0, dtype=bool)
+                c_tris = np.zeros((0, 3), dtype=np.int32)
+                if np.any(coarse_swell_mask):
+                    c_tris = swell_tris[coarse_swell_mask]
+                    C = len(c_tris)
+                    cv0, cv1, cv2 = v0[coarse_swell_mask], v1[coarse_swell_mask], v2[coarse_swell_mask]
+                    cb0, cb1, cb2 = b0[coarse_swell_mask], b1[coarse_swell_mask], b2[coarse_swell_mask]
+                    c_pts = np.vstack([
+                        0.75 * cv0 + 0.25 * cv1, 0.25 * cv0 + 0.75 * cv1,
+                        0.75 * cv1 + 0.25 * cv2, 0.25 * cv1 + 0.75 * cv2,
+                        0.75 * cv2 + 0.25 * cv0, 0.25 * cv2 + 0.75 * cv0,
+                        0.50 * cv0 + 0.25 * cv1 + 0.25 * cv2,
+                        0.25 * cv0 + 0.50 * cv1 + 0.25 * cv2,
+                        0.25 * cv0 + 0.25 * cv1 + 0.50 * cv2,
+                    ])
+                    c_base = np.vstack([
+                        0.75 * cb0 + 0.25 * cb1, 0.25 * cb0 + 0.75 * cb1,
+                        0.75 * cb1 + 0.25 * cb2, 0.25 * cb1 + 0.75 * cb2,
+                        0.75 * cb2 + 0.25 * cb0, 0.25 * cb2 + 0.75 * cb0,
+                        0.50 * cb0 + 0.25 * cb1 + 0.25 * cb2,
+                        0.25 * cb0 + 0.50 * cb1 + 0.25 * cb2,
+                        0.25 * cb0 + 0.25 * cb1 + 0.50 * cb2,
+                    ])
+                    c_pen, c_depth, c_hit_norms = self._query_surface_penetration(
+                        c_pts, np.tile(face_norms[coarse_swell_mask], (9, 1)),
+                        c_base, np.tile(tri_bn[coarse_swell_mask], (9, 1)),
+                        np.tile(tri_req_clear[coarse_swell_mask], 9),
+                        np.tile(tri_euclid[coarse_swell_mask], 9),
+                        np.tile(tri_icos[coarse_swell_mask], 9), body_surf,
+                        query_zones=np.tile(tri_zones[coarse_swell_mask], 9),
+                        min_dot=pass_min_dot,
+                        min_bound_dot=np.tile(tri_bdot[coarse_swell_mask], 9), k_col=4,
+                    )
+
+                if np.any(s_pen) or np.any(c_pen):
                     n_v = len(armor_verts)
                     push_sum = np.zeros((n_v, 3), dtype=np.float64)
                     push_cnt = np.zeros(n_v, dtype=np.float64)
-                    s_vecs = (np.clip(s_depth, 0.0, min(2.5, step_cap))[:, None] * s_hit_norms).astype(np.float64)
-                    for blk, cols in ((0, (0, 1, 2)), (1, (0, 1)), (2, (1, 2)), (3, (2, 0)), (4, (0, 1, 2)), (5, (0, 1, 2)), (6, (0, 1, 2))):
-                        sl = slice(blk * T, (blk + 1) * T)
-                        m_blk = s_pen[sl]
-                        if np.any(m_blk):
-                            tris_hit = swell_tris[m_blk]
-                            vecs_hit = s_vecs[sl][m_blk]
-                            for c in cols:
-                                idx_c = tris_hit[:, c]
-                                push_cnt += np.bincount(idx_c, minlength=n_v)
-                                for ax in range(3):
-                                    push_sum[:, ax] += np.bincount(idx_c, weights=vecs_hit[:, ax], minlength=n_v)
+                    if np.any(s_pen):
+                        s_vecs = (np.clip(s_depth, 0.0, min(2.5, step_cap))[:, None] * s_hit_norms).astype(np.float64)
+                        for blk, cols in ((0, (0, 1, 2)), (1, (0, 1)), (2, (1, 2)), (3, (2, 0)), (4, (0, 1, 2)), (5, (0, 1, 2)), (6, (0, 1, 2))):
+                            sl = slice(blk * T, (blk + 1) * T)
+                            m_blk = s_pen[sl]
+                            if np.any(m_blk):
+                                tris_hit = swell_tris[m_blk]
+                                vecs_hit = s_vecs[sl][m_blk]
+                                hn_hit = s_hit_norms[sl][m_blk]
+                                is_coarse_blk = coarse_swell_mask[m_blk]
+                                for c in cols:
+                                    idx_c = tris_hit[:, c]
+                                    ok_c = (~is_coarse_blk) | (np.einsum("ij,ij->i", hn_hit, bound_norms[idx_c]) > 0.20)
+                                    if np.any(ok_c):
+                                        idx_ok = idx_c[ok_c]
+                                        vh_ok = vecs_hit[ok_c]
+                                        push_cnt += np.bincount(idx_ok, minlength=n_v)
+                                        for ax in range(3):
+                                            push_sum[:, ax] += np.bincount(idx_ok, weights=vh_ok[:, ax], minlength=n_v)
+                    if np.any(c_pen):
+                        c_vecs = (np.clip(c_depth, 0.0, min(2.5, step_cap))[:, None] * c_hit_norms).astype(np.float64)
+                        c_map = (
+                            ((0, 0.75), (1, 0.25)), ((0, 0.25), (1, 0.75)),
+                            ((1, 0.75), (2, 0.25)), ((1, 0.25), (2, 0.75)),
+                            ((2, 0.75), (0, 0.25)), ((2, 0.25), (0, 0.75)),
+                            ((0, 0.50), (1, 0.25), (2, 0.25)),
+                            ((0, 0.25), (1, 0.50), (2, 0.25)),
+                            ((0, 0.25), (1, 0.25), (2, 0.50)),
+                        )
+                        for blk, cw in enumerate(c_map):
+                            sl = slice(blk * C, (blk + 1) * C)
+                            m_blk = c_pen[sl]
+                            if np.any(m_blk):
+                                tris_hit = c_tris[m_blk]
+                                vecs_hit = c_vecs[sl][m_blk]
+                                hn_hit = c_hit_norms[sl][m_blk]
+                                for c, wt in cw:
+                                    idx_c = tris_hit[:, c]
+                                    ok_c = np.einsum("ij,ij->i", hn_hit, bound_norms[idx_c]) > 0.20
+                                    if np.any(ok_c):
+                                        idx_ok = idx_c[ok_c]
+                                        vh_ok = vecs_hit[ok_c]
+                                        push_cnt += wt * np.bincount(idx_ok, minlength=n_v)
+                                        for ax in range(3):
+                                            push_sum[:, ax] += wt * np.bincount(idx_ok, weights=vh_ok[:, ax], minlength=n_v)
+                    if np.any(c_pen):
+                        c_vecs = (np.clip(c_depth, 0.0, min(2.5, step_cap))[:, None] * c_hit_norms).astype(np.float64)
+                        c_map = (
+                            ((0, 0.75), (1, 0.25)), ((0, 0.25), (1, 0.75)),
+                            ((1, 0.75), (2, 0.25)), ((1, 0.25), (2, 0.75)),
+                            ((2, 0.75), (0, 0.25)), ((2, 0.25), (0, 0.75)),
+                            ((0, 0.50), (1, 0.25), (2, 0.25)),
+                            ((0, 0.25), (1, 0.50), (2, 0.25)),
+                            ((0, 0.25), (1, 0.25), (2, 0.50)),
+                        )
+                        for blk, cw in enumerate(c_map):
+                            sl = slice(blk * C, (blk + 1) * C)
+                            m_blk = c_pen[sl]
+                            if np.any(m_blk):
+                                tris_hit = c_tris[m_blk]
+                                vecs_hit = c_vecs[sl][m_blk]
+                                for c, wt in cw:
+                                    idx_c = tris_hit[:, c]
+                                    push_cnt += wt * np.bincount(idx_c, minlength=n_v)
+                                    for ax in range(3):
+                                        push_sum[:, ax] += wt * np.bincount(idx_c, weights=vecs_hit[:, ax], minlength=n_v)
                     touched = np.where(push_cnt > 0)[0]
                     if len(touched) > 0:
                         cnt_c += len(touched)
@@ -2276,7 +2496,7 @@ class MorphConformEngine:
                 smooth_adj = adjusted_mask & (~knot_mask) if knot_mask is not None else adjusted_mask
                 if np.any(smooth_adj):
                     pinned = total_push[smooth_adj].copy()
-                    ring = adjusted_ring(smooth_adj, topo, hops=STRESS_SMOOTH_HOPS)
+                    ring = adjusted_ring(smooth_adj, topo, hops=STRESS_SMOOTH_HOPS, verts=armor_verts, max_edge_len=3.0)
                     if knot_mask is not None:
                         ring &= (~knot_mask)
                     smoothed = smooth_deltas_cohesive(total_push, topo, mask=ring, iterations=STRESS_SMOOTH_ITERS, factor=STRESS_SMOOTH_FACTOR)
@@ -2320,7 +2540,7 @@ class MorphConformEngine:
                     total_push[out_idx] = 0.5 * total_push[out_idx] + 0.5 * nb_mean[is_outlier]
 
         if topo is not None and np.any(adjusted_mask):
-            feather_ring = adjusted_ring(adjusted_mask, topo, hops=STRESS_FEATHER_HOPS) & (~adjusted_mask)
+            feather_ring = adjusted_ring(adjusted_mask, topo, hops=STRESS_FEATHER_HOPS, verts=armor_verts, max_edge_len=3.0) & (~adjusted_mask)
             if knot_mask is not None:
                 feather_ring &= (~knot_mask)
             if np.any(feather_ring):
@@ -2454,7 +2674,6 @@ class MorphConformEngine:
         body_surf = self._get_stress_pose_body(pose_key, pose_weights)
         sv_cache = binding.setdefault("_svec_cache", {})
         s_vecs = []
-        s_mags = []
         for s in eligible:
             if s not in sv_cache:
                 d_v = interp_bound(binding, self.ref.slider_deltas[s]).astype(np.float32)
@@ -2462,15 +2681,7 @@ class MorphConformEngine:
                 if ENABLE_CLOSED_CHARM_FIX:
                     d_v = rigidify_deltas(d_v, topo, binding=binding)
                 sv_cache[s] = d_v
-            dv = sv_cache[s]
-            s_vecs.append(dv)
-            s_mags.append(np.minimum(np.linalg.norm(dv, axis=1), 6.0).astype(np.float32))
-
-        m_mat = np.column_stack(s_mags)
-        m_mat = np.where(m_mat > 0.005, m_mat, 0.0).astype(np.float32)
-        if topo and binding.get("active_charms"):
-            for idx in binding["active_charms"]:
-                m_mat[idx] = m_mat[idx].mean(axis=0)
+            s_vecs.append(sv_cache[s])
 
         w_arr = np.array([float(pose_weights[s]) for s in eligible], dtype=np.float32)
         breast_fb = [s for s in ("Breasts", "BreastsNewSH", "DoubleMelon", "BreastCenter", "BVoreL", "BVoreR") if s in eligible]
@@ -2513,9 +2724,6 @@ class MorphConformEngine:
                 for _ in range(2):
                     a_mat[has_nbr] = 0.6 * a_mat[has_nbr] + 0.4 * (A @ a_mat)[has_nbr]
 
-            # Require true directional alignment along the pushout vector.
-            # Never fallback-dump unaligned pushouts into low-weight sliders (w < 0.50, e.g. SSBBW*)
-            # because (1 / w) amplifies unaligned push into huge 3x-4x needle spikes.
             denom = a_mat @ (w_arr * w_arr)
             active_mask = denom > 1e-4
 
@@ -2598,6 +2806,7 @@ class MorphConformEngine:
         spike_mods = self._limit_pose_spikes(
             armor_verts, topo, binding, shape_deltas_dict,
             eligible, pose_weights, body_surf, min_clear=0.55, iters=5,
+            armor_normals=armor_normals, armor_tris=armor_tris,
         )
         if spike_mods:
             modified_sliders |= spike_mods

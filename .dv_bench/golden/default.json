@@ -1,8 +1,8 @@
 {
   "files": {
     "ShapeData/Bikini Rep-Imp Light(3BA)/Bikini Rep-Imp Light(3BA).osd": {
-      "sha256": "b773666ed776590a7e6030fe8b3b58f5ee3e61d8e3672b32a3186faf4f458f93",
-      "size": 13892600
+      "sha256": "c91e615b3dcfd65bb376d67d46eff0b062f90a0bce155f02a4c2c7a60abd5079",
+      "size": 13711944
     },
     "SliderSets/Bikini Rep-Imp Light(3BA).osp": {
       "sha256": "e330591c329761c0b069f8d814dedd3fd6c57b5ae5076a9578bf4a76d1a1409d",
@@ -11,19 +11,19 @@
   },
   "fingerprint": {
     "check_mode": "l2",
-    "config_hash": "29a452bd06ad",
-    "engine_hash": "994650689d67",
+    "config_hash": "682d963a3a36",
+    "engine_hash": "7934fc88cdf0",
     "engine_version": "1.0",
-    "hash": "8f9221df2264",
+    "hash": "9ac3b92e5dec",
     "inputs_hash": "ea12c29b095f",
-    "judge_hash": "8e3d2b482208",
+    "judge_hash": "2aa42dfe8ee8",
     "judge_version": "golden",
     "osp_count": 1,
     "shape_count": 0,
-    "summary": "fp=8f9221df2264 eng=1.0(994650) cfg=29a452 in=ea12c2 judge=golden[l2](8e3d2b)"
+    "summary": "fp=9ac3b92e5dec eng=1.0(7934fc) cfg=682d96 in=ea12c2 judge=golden[l2](2aa42d)"
   },
   "name": "default",
   "osp": "D:/Modlists/JOJ/mods/TEWOBA Replacer (3BA)/CalienteTools/BodySlide/SliderSets/Bikini Rep-Imp Light(3BA).osp",
-  "recorded_utc": "2026-12-06T13:08:57Z",
+  "recorded_utc": "2026-12-12T16:37:24Z",
   "slidersets": []
 }

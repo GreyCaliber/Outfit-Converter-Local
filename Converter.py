@@ -167,6 +167,9 @@ def compute_config_hash():
         "patch_existing": PATCH_EXISTING_SLIDERS,
         "enable_stress": ENABLE_STRESS_POSE_CALIBRATION,
         "stretch_limit_ratio": STRETCH_LIMIT_RATIO,
+        "enable_coarse_stretch_fix": ENABLE_COARSE_STRETCH_FIX,
+        "enable_closed_charm_fix": Config.ENABLE_CLOSED_CHARM_FIX,
+        "split_unbacked_osd_chains": SPLIT_UNBACKED_OSD_CHAINS,
         "knot_max_forward": Config.KNOT_MAX_FORWARD,
         "stress_smooth": [Config.STRESS_SMOOTH_HOPS, Config.STRESS_SMOOTH_ITERS, Config.STRESS_SMOOTH_FACTOR, Config.STRESS_FEATHER_HOPS, Config.STRESS_FEATHER_ITERS],
         "charm_max_verts": Config.RIGID_CHARM_MAX_VERTS,
@@ -1002,9 +1005,11 @@ def process_sliderset(
         if sg.is_body or sg.topo is None:
             continue
         km = engine._get_cleav_knot_mask(sg.verts, sg.topo)
-        n_straps = len(sg.topo.get("_cleav_straps") or [])
-        if n_straps:
-            bow_report.append(f"{t_name}={n_straps} strap(s)/{int(km.sum()) if km is not None else 0} knot v")
+        _, bridge_comps = engine._get_cleav_bridge_components(sg.verts, sg.topo)
+        n_straps = len(bridge_comps)
+        n_knots = int(km.sum()) if km is not None else 0
+        if n_straps or n_knots:
+            bow_report.append(f"{t_name}={n_straps} strap(s)/{n_knots} knot v")
     if bow_report:
         print(f"  [i] {sset_name} cleavage straps/bow knots detected: " + ", ".join(bow_report), flush=True)
 
