@@ -207,6 +207,7 @@ def compare_fingerprints(fp_a, fp_b):
 # =========================================================================
 DEFAULT_MAX_LINES = 60
 DEFAULT_TEMP_PRESETS = {"DevourmentBelly", "BVore", "HyperBVore"}
+DIAGNOSTIC_SWEEP_BASES = {"WG1.2Only", "PlusXLOnly"}
 # (max_depth, max_confirmed_pct_of_contact)
 DEFAULT_TEMP_CAPS = {
     "BVore": (5.0, 13.0),
@@ -570,72 +571,105 @@ def classify_change_detailed(rec_a, rec_b, temp_names=None, temp_caps=None):
             n_contact_a=nc_a,
             n_contact_b=nc_b,
         )
-        return {
-            "status": res["status"],
-            "is_regression": res["is_regression"],
-            "display_pose": pk,
-            "pose_a": pa,
-            "pose_b": pb,
-            "pose_results": [res],
-        }
+        pose_results = [res]
+        any_reg = res["is_regression"]
+        any_imp = res["improved"]
+        status = res["status"]
+        disp_pk, disp_a, disp_b = pk, pa, pb
+    else:
 
-    pose_results = []
-    worst_reg = None
-    best_imp = None
-    for pk in common_poses:
-        pa, pb = poses_a[pk], poses_b[pk]
-        r = classify_pose_change(
-            pa, pb,
-            is_temp=(_pose_base_name(pk) in t_names),
-            temp_caps=temp_caps,
-            n_contact_a=nc_a,
-            n_contact_b=nc_b,
-        )
-        pose_results.append(r)
-        if r["regressed"]:
-            score = (
-                int(pb.get("spike_verts", 0)) - int(pa.get("spike_verts", 0)),
-                int(pb.get("fold_tris", 0)) - int(pa.get("fold_tris", 0)),
-                int(pb.get("pen_confirmed", 0)) - int(pa.get("pen_confirmed", 0)),
-                int(pb.get("body_poke", 0)) - int(pa.get("body_poke", 0)),
-                float(pb.get("pen_max", 0.0)) - float(pa.get("pen_max", 0.0)),
+
+        pose_results = []
+        worst_reg = None
+        best_imp = None
+        for pk in common_poses:
+            pa, pb = poses_a[pk], poses_b[pk]
+            is_diag = _pose_base_name(pk) in DIAGNOSTIC_SWEEP_BASES
+            r = classify_pose_change(
+                pa, pb,
+                is_temp=(_pose_base_name(pk) in t_names),
+                temp_caps=temp_caps,
+                n_contact_a=nc_a,
+                n_contact_b=nc_b,
             )
-            if worst_reg is None or score > worst_reg[0]:
-                worst_reg = (score, pk, pa, pb)
-        elif r["improved"]:
-            score = (
-                int(pa.get("spike_verts", 0)) - int(pb.get("spike_verts", 0)),
-                int(pa.get("fold_tris", 0)) - int(pb.get("fold_tris", 0)),
-                int(pa.get("pen_confirmed", 0)) - int(pb.get("pen_confirmed", 0)),
-                int(pa.get("body_poke", 0)) - int(pb.get("body_poke", 0)),
-                float(pa.get("pen_max", 0.0)) - float(pb.get("pen_max", 0.0)),
-            )
-            if best_imp is None or score > best_imp[0]:
-                best_imp = (score, pk, pa, pb)
+            if is_diag:
+                r["regressed"] = False
+                r["is_regression"] = False
+                r["improved"] = False
+                if r["status"] in ("worse", "mixed", "better"):
+                    r["status"] = "drift"
+            pose_results.append(r)
+            if r["regressed"]:
+                score = (
+                    int(pb.get("spike_verts", 0)) - int(pa.get("spike_verts", 0)),
+                    int(pb.get("fold_tris", 0)) - int(pa.get("fold_tris", 0)),
+                    int(pb.get("pen_confirmed", 0)) - int(pa.get("pen_confirmed", 0)),
+                    int(pb.get("body_poke", 0)) - int(pa.get("body_poke", 0)),
+                    float(pb.get("pen_max", 0.0)) - float(pa.get("pen_max", 0.0)),
+                )
+                if worst_reg is None or score > worst_reg[0]:
+                    worst_reg = (score, pk, pa, pb)
+            elif r["improved"]:
+                score = (
+                    int(pa.get("spike_verts", 0)) - int(pb.get("spike_verts", 0)),
+                    int(pa.get("fold_tris", 0)) - int(pb.get("fold_tris", 0)),
+                    int(pa.get("pen_confirmed", 0)) - int(pb.get("pen_confirmed", 0)),
+                    int(pa.get("body_poke", 0)) - int(pb.get("body_poke", 0)),
+                    float(pa.get("pen_max", 0.0)) - float(pb.get("pen_max", 0.0)),
+                )
+                if best_imp is None or score > best_imp[0]:
+                    best_imp = (score, pk, pa, pb)
 
-    any_reg = any(r["regressed"] for r in pose_results)
-    any_imp = any(r["improved"] for r in pose_results)
-    any_drift = any(r["drift"] for r in pose_results)
+        any_reg = any(r["regressed"] for r in pose_results)
+        any_imp = any(r["improved"] for r in pose_results)
+        any_drift = any(r["drift"] for r in pose_results)
 
-    if any_reg and any_imp:
-        status = "mixed"
-    elif any_reg:
-        status = "worse"
-    elif any_imp:
+        if any_reg and any_imp:
+            status = "mixed"
+        elif any_reg:
+            status = "worse"
+        elif any_imp:
+            status = "better"
+        elif any_drift:
+            status = "drift"
+        else:
+            status = "same"
+
+        if worst_reg is not None:
+            _, disp_pk, disp_a, disp_b = worst_reg
+        elif best_imp is not None:
+            _, disp_pk, disp_a, disp_b = best_imp
+        else:
+            disp_pk = rec_b.get("pose_key") or common_poses[0]
+            disp_a = poses_a.get(disp_pk, rec_a)
+            disp_b = poses_b.get(disp_pk, rec_b)
+
+    sweep_a = rec_a.get("sweep") or {}
+    sweep_b = rec_b.get("sweep") or {}
+    sweep_reg = False
+    sweep_imp = False
+    sweep_diffs = []
+    for bname in sorted(set(sweep_a) & set(sweep_b)):
+        ba, bb = sweep_a[bname], sweep_b[bname]
+        if bb.get("diagnostic") or (bname in DIAGNOSTIC_SWEEP_BASES):
+            continue
+        fa, fb = ba.get("first_fail_t") or {}, bb.get("first_fail_t") or {}
+        for cls in ("Conf", "body_poke", "Spk", "Crsh", "stretch"):
+            ta, tb = fa.get(cls), fb.get(cls)
+            ea = 2.0 if ta is None else float(ta)
+            eb = 2.0 if tb is None else float(tb)
+            if eb < ea - 1e-6:
+                sweep_reg = True
+                sweep_diffs.append((bname, cls, ta, tb, "worse"))
+            elif eb > ea + 1e-6:
+                sweep_imp = True
+                sweep_diffs.append((bname, cls, ta, tb, "better"))
+
+    if sweep_reg:
+        any_reg = True
+        status = "mixed" if (any_imp or sweep_imp) else "worse"
+    elif sweep_imp and not any_reg:
         status = "better"
-    elif any_drift:
-        status = "drift"
-    else:
-        status = "same"
-
-    if worst_reg is not None:
-        _, disp_pk, disp_a, disp_b = worst_reg
-    elif best_imp is not None:
-        _, disp_pk, disp_a, disp_b = best_imp
-    else:
-        disp_pk = rec_b.get("pose_key") or common_poses[0]
-        disp_a = poses_a.get(disp_pk, rec_a)
-        disp_b = poses_b.get(disp_pk, rec_b)
 
     return {
         "status": status,
@@ -644,6 +678,7 @@ def classify_change_detailed(rec_a, rec_b, temp_names=None, temp_caps=None):
         "pose_a": disp_a,
         "pose_b": disp_b,
         "pose_results": pose_results,
+        "sweep_diffs": sweep_diffs,
     }
 
 
@@ -893,6 +928,119 @@ def format_compare_report(
         ],
     }
     return _fit_lines(header, rows, [], max_lines=max_lines), summary
+
+
+def _fmt_t_val(t):
+    return "-" if t is None else f"{float(t):g}"
+
+
+def format_sweep_report(
+    records,
+    fingerprint,
+    title="DV Weight Sweep",
+    max_lines=DEFAULT_MAX_LINES,
+    top_n=28,
+    runtime_s=None,
+    ignored_shapes=None,
+):
+    """Formats a deterministic <=60-line continuous weight sweep report."""
+    fp_line = fingerprint.get("summary", str(fingerprint)) if isinstance(fingerprint, dict) else str(fingerprint)
+    grouped = group_identical_records(records)
+
+    base_names = []
+    for r, _ in grouped:
+        for bn in (r.get("sweep") or {}):
+            if bn not in base_names:
+                base_names.append(bn)
+    gated_bases = [b for b in base_names if not any((r.get("sweep") or {}).get(b, {}).get("diagnostic", b in DIAGNOSTIC_SWEEP_BASES) for r, _ in grouped)]
+    diag_bases = [b for b in base_names if b not in gated_bases]
+
+    def _earliest_fail(rec, bases):
+        ts = []
+        sw = rec.get("sweep") or {}
+        for b in bases:
+            ft = (sw.get(b) or {}).get("first_fail_t", {}).get("any")
+            if ft is not None:
+                ts.append(float(ft))
+        return min(ts) if ts else None
+
+    clean_gated = sum(1 for r, _ in grouped if _earliest_fail(r, gated_bases) is None) if gated_bases else 0
+    rt_str = f" | Runtime: {runtime_s:.1f}s" if runtime_s is not None else ""
+
+    header = [
+        f"# {title}{rt_str}",
+        f"Fingerprint: {fp_line}",
+    ]
+    if ignored_shapes:
+        shown = ", ".join(ignored_shapes[:6]) + (f" (+{len(ignored_shapes) - 6})" if len(ignored_shapes) > 6 else "")
+        header.append(f"Ignored helper shapes ({len(ignored_shapes)}): {shown}")
+    if gated_bases:
+        g_parts = []
+        for b in gated_bases:
+            b_clean = sum(1 for r, _ in grouped if ((r.get("sweep") or {}).get(b) or {}).get("first_fail_t", {}).get("any") is None)
+            g_parts.append(f"{b}:{b_clean}/{len(grouped)} clean")
+        header.append(f"Gated Sweep -> {clean_gated}/{len(grouped)} clean across all t | " + ", ".join(g_parts))
+    if diag_bases:
+        d_parts = []
+        for b in diag_bases:
+            b_clean = sum(1 for r, _ in grouped if ((r.get("sweep") or {}).get(b) or {}).get("first_fail_t", {}).get("any") is None)
+            d_parts.append(f"{b}:{b_clean}/{len(grouped)} clean")
+        header.append("Diagnostic (non-gating) -> " + ", ".join(d_parts))
+
+    header.extend([
+        "",
+        f"{'Outfit / Shape':<34} {'Base':<14} {'Fail@t':>6} {'Conf@t':>6} {'Poke@t':>6} {'Spk@t':>6} {'Crsh@t':>6} {'Str@t':>6} {'MaxD':>5} {'wEdg':>5} {'Flt':>4}",
+        "-" * 107,
+    ])
+
+    offenders = []
+    target_bases = gated_bases or base_names
+    for r, aliases in grouped:
+        sw = r.get("sweep") or {}
+        best_b = None
+        best_score = None
+        for b in target_bases:
+            info = sw.get(b)
+            if not info:
+                continue
+            ft = info.get("first_fail_t") or {}
+            w = info.get("worst") or {}
+            f_any = ft.get("any")
+            sc = (
+                2.0 if f_any is None else float(f_any),
+                -int(w.get("pen_confirmed", 0)),
+                -int(w.get("body_poke", 0)),
+                -int(w.get("spike_verts", 0)) - int(w.get("fold_tris", 0)),
+                -float(w.get("pen_max", 0.0)),
+            )
+            if best_score is None or sc < best_score:
+                best_score = sc
+                best_b = (b, info)
+        if best_b is not None:
+            b, info = best_b
+            if (info.get("first_fail_t") or {}).get("any") is not None:
+                offenders.append((best_score, r, aliases, b, info))
+
+    offenders.sort(key=lambda x: (x[0][0], x[0][1], x[0][2], x[0][3], str(x[1].get("key", ""))))
+
+    rows = []
+    for _, r, aliases, b, info in offenders[:top_n]:
+        lbl = _short_label(dict(r, pose_key=""), extra_count=len(aliases) - 1)
+        if len(lbl) > 33:
+            lbl = lbl[:30] + "..."
+        ft = info.get("first_fail_t") or {}
+        w = info.get("worst") or {}
+        rows.append(
+            f"{lbl:<34} {b[:14]:<14} {_fmt_t_val(ft.get('any')):>6} {_fmt_t_val(ft.get('Conf')):>6} "
+            f"{_fmt_t_val(ft.get('body_poke')):>6} {_fmt_t_val(ft.get('Spk')):>6} {_fmt_t_val(ft.get('Crsh')):>6} "
+            f"{_fmt_t_val(ft.get('stretch')):>6} {float(w.get('pen_max', 0.0)):>5.2f} "
+            f"{float(w.get('worst_edge_stretch', 0.0)):>5.1f} {int(w.get('float_n', 0)):>4}"
+        )
+
+    if not rows:
+        rows.append("(all shapes clean across entire sweep)")
+
+    return _fit_lines(header, rows, [], max_lines=max_lines)
 
 
 def save_run_json(filepath, records, fingerprint, extra=None):

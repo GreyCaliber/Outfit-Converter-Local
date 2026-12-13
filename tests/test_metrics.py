@@ -166,9 +166,52 @@ class TestMetrics(unittest.TestCase):
         oracle = Metrics.build_rest_oracle(c_rest_safe, c_tris, b_surf)
         sc = Metrics.score_shape_pose(c_rest_safe, c_rest, c_tris, b_surf, oracle)
         self.assertEqual(sc.pen_confirmed, 0)
+        self.assertEqual(sc.pen_tris_legacy, 1)
         self.assertEqual(sc.pen_tris, 1)
         self.assertGreater(sc.pen_max, 0.1)
         self.assertGreater(sc.body_poke, 0)
+
+    def test_adaptive_coarse_triangle_catches_poke_between_centroid_and_edges(self):
+        """A flat ~6u coarse triangle clears a small sphere at corners, midpoints, and centroid,
+        but adaptive interior sampling catches the poke inside a sub-quadrant."""
+        b_verts, b_tris = make_uv_sphere(0.9, 12, 24)
+        c_rest = np.array([
+            [-3.0, 0.5, 0.0],
+            [3.0, 0.5, 0.0],
+            [0.0, 0.5, 5.2],
+        ], dtype=np.float64)
+        bary_target = np.array([0.25, 0.25, 0.50]) @ c_rest
+        b_verts_shifted = b_verts + (bary_target + np.array([0.0, -0.55, 0.0]))
+        b_surf = Metrics.prepare_body_surface(b_verts_shifted, b_tris)
+
+        c_tris = np.array([[0, 2, 1]], dtype=np.int32)
+        c_rest_far = c_rest + np.array([0.0, 2.0, 0.0])
+        oracle = Metrics.build_rest_oracle(c_rest_far, c_tris, b_surf)
+        sc = Metrics.score_shape_pose(c_rest_far, c_rest, c_tris, b_surf, oracle)
+
+        self.assertEqual(sc.pen_confirmed, 0)
+        self.assertEqual(sc.pen_tris_legacy, 0)
+        self.assertEqual(sc.pen_tris, 1)
+        self.assertGreaterEqual(sc.pen_face_samples, 1)
+        self.assertGreater(sc.pen_max, 0.10)
+        self.assertEqual(len(sc.clusters), 1)
+        self.assertGreater(sc.clusters[0]["max_depth"], 0.10)
+
+    def test_body_poke_respects_overhang_dz(self):
+        b_rest, b_tris = make_uv_sphere(2.0, 12, 24)
+        b_rest = b_rest + np.array([0.0, 0.0, 15.0])
+        b_surf_rest = Metrics.prepare_body_surface(b_rest, b_tris)
+        b_posed = b_rest + np.array([0.0, 0.6, -15.0])
+        b_surf_posed = Metrics.prepare_body_surface(b_posed, b_tris)
+
+        c_rest = np.array([[-3.0, 2.1, 0.0], [3.0, 2.1, 0.0], [0.0, 2.1, 2.0]], dtype=np.float64)
+        c_tris = np.array([[0, 1, 2]], dtype=np.int32)
+        oracle = Metrics.build_rest_oracle(c_rest, c_tris, b_surf_rest)
+
+        sc_raw = Metrics.score_shape_pose(c_rest, c_rest, c_tris, b_surf_posed, oracle, rest_body_surf=b_surf_rest, exclude_overhang=False)
+        sc_filt = Metrics.score_shape_pose(c_rest, c_rest, c_tris, b_surf_posed, oracle, rest_body_surf=b_surf_rest, exclude_overhang=True, overhang_dz=8.0)
+        self.assertGreater(sc_raw.body_poke, 0)
+        self.assertEqual(sc_filt.body_poke, 0)
 
     def test_inner_lining_excluded_by_rest_oracle(self):
         b_verts, b_tris = make_uv_sphere(10.0, 18, 36)
@@ -288,6 +331,39 @@ class TestSpikes(unittest.TestCase):
         self.assertEqual(sp["spike_verts"], 1)
         self.assertTrue(sp["spike_mask"][12])
         self.assertAlmostEqual(sp["spike_max_dev"], 10.0, places=5)
+
+    def test_fold_metric_catches_short_normal_flip_and_ignores_prefolded_lining(self):
+        xs = np.arange(5, dtype=np.float64)
+        ys = np.arange(5, dtype=np.float64)
+        rest = np.array([[x, y, 0.0] for y in ys for x in xs])
+        tris = []
+        for j in range(4):
+            for i in range(4):
+                a = j * 5 + i
+                tris.append([a, a + 1, a + 6])
+                tris.append([a, a + 6, a + 5])
+        tris = np.array(tris, dtype=np.int32)
+
+        folded = rest.copy()
+        folded[12] = np.array([2.0, 3.6, 0.2])
+        sp = Metrics.compute_spikes(rest, folded, tris=tris)
+        fl = Metrics.compute_folds(rest, folded, tris, vert_dev=sp["vert_dev"])
+        self.assertEqual(sp["spike_verts"], 0)
+        self.assertGreaterEqual(fl["fold_tris"], 2)
+        self.assertGreater(fl["normal_spread"], 100.0)
+
+        lining_rest = np.array([
+            [0.0, 0.0, 0.0],
+            [2.0, 0.0, 0.0],
+            [0.0, 2.0, 0.0],
+            [2.0, 2.0, 0.0],
+            [0.0, 0.1, 0.05],
+            [2.0, 0.1, 0.05],
+        ], dtype=np.float64)
+        lining_tris = np.array([[0, 1, 3], [0, 3, 2], [0, 5, 1], [0, 4, 5]], dtype=np.int32)
+        lining_posed = lining_rest + np.array([0.0, 1.5, 0.0])
+        fl_lining = Metrics.compute_folds(lining_rest, lining_posed, lining_tris)
+        self.assertEqual(fl_lining["fold_tris"], 0)
 
 
 class TestChunkedQueries(unittest.TestCase):

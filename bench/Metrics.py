@@ -337,7 +337,7 @@ def _shared_tri_edge_pairs(tris):
     return ts[:-1][same], ts[1:][same]
 
 
-def compute_folds(rest_verts, posed_verts, tris, vert_dev=None, flip_dot=-0.1736, smooth_rest_dot=0.35, min_dev=0.40):
+def compute_folds(rest_verts, posed_verts, tris, vert_dev=None, flip_dot=-0.1736, smooth_rest_dot=0.35, min_dev=0.75):
     """
     Independent fold/crease/flip metric (R3):
       - Detects triangles whose face normal flips > 100 deg vs rest AND kinks > 90 deg
@@ -635,6 +635,9 @@ def _body_poke_mask(
     eps=EPS,
     k_c=8,
     chunk_size=DEFAULT_QUERY_CHUNK_SIZE,
+    rest_body_verts=None,
+    rest_cloth_verts=None,
+    overhang_dz=None,
 ):
     """Body vertices sitting on the outer side of a nearby cloth triangle's interior."""
     out = np.zeros(len(body_surf.verts), dtype=bool)
@@ -679,6 +682,14 @@ def _body_poke_mask(
         bn_dot = np.einsum("bj,bkj->bk", norms_c, cn)
         interior = (bu > 0.02) & (bv > 0.02) & (bw > 0.02)
         poke = interior & (bn_dot > 0.25) & (sd > eps) & (dists < max_dist)
+        if rest_body_verts is not None and rest_cloth_verts is not None and overhang_dz is not None:
+            b_rest_z = rest_body_verts[b_idx[start:end], 2][:, None]
+            tri_rest_z = (
+                rest_cloth_verts[ct[:, :, 0], 2] * bu
+                + rest_cloth_verts[ct[:, :, 1], 2] * bv
+                + rest_cloth_verts[ct[:, :, 2], 2] * bw
+            )
+            poke &= (np.abs(b_rest_z - tri_rest_z) <= overhang_dz)
         out[b_idx[start:end]] = np.any(poke, axis=1)
     return out
 
@@ -1010,7 +1021,12 @@ def score_shape_pose(
 
     # Reverse check: body vertices poking out of active cloth triangles
     active_tris = tris[tri_ok] if len(tris) > 0 else tris
-    poke_mask = _body_poke_mask(posed_body_surf, posed, active_tris, max_dist=poke_max_dist, eps=eps)
+    poke_mask = _body_poke_mask(
+        posed_body_surf, posed, active_tris, max_dist=poke_max_dist, eps=eps,
+        rest_body_verts=(rest_body_surf.verts if (exclude_overhang and has_topo_match) else None),
+        rest_cloth_verts=(rest if (exclude_overhang and has_topo_match) else None),
+        overhang_dz=(overhang_dz if (exclude_overhang and has_topo_match) else None),
+    )
     new_poke = poke_mask & (~oracle["rest_body_poke"])
     body_poke = int(np.count_nonzero(new_poke))
 

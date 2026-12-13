@@ -5,8 +5,11 @@
 - **Base Dir:** `D:\Modlists\Tools\Outfit Converter`
 - **Unit tests:** `py -3 -m unittest discover -s tests -v`
 - **Golden byte-identity check:** `py -3 bench\Bench.py golden check`
+- **Unit tests:** `py -3 -m unittest discover -s tests -v`
+- **Golden check (byte-identity):** `py -3 bench\Bench.py golden check`
 - **Bench run (fast):** `py -3 bench\Bench.py run --mode fast --zaps active` *(add `--preview` to refresh `[NoDelete] DV Bench Preview`)*
-- **Bench compare:** `py -3 bench\Bench.py compare [run_a] [run_b]` *(pre-session clean reference: `20261211_161015_313_p22288`)*
+- **Bench weight sweep:** `py -3 bench\Bench.py sweep [--bases BustierXL,PlusOnBaphomet,WG1.2Only,PlusXLOnly] [--steps 0.1] [--target DIR] [--convert]`
+- **Bench compare:** `py -3 bench\Bench.py compare [run_a] [run_b]` *(accepted 1.3 baseline: `latest` or `baselines/fast.json`; legacy comparator: `baselines/fast_v12_legacy.json`)*
 - **Bench read-only scan:** `py -3 bench\Bench.py scan --target "D:\Modlists\JOJ\mods\[NoDelete] DV Bench Preview"`
 - **Canary convert:** `py -3 Converter.py <mod_or_osp> --only-sliderset <name> --no-mo2 --no-last-run --out <dir>`
 - **Distortion probe:** `py -3 tools\Debug.py shapes <mod_dir> --pose BustierXL --top 10`
@@ -129,27 +132,23 @@
 
 ## 6. Current Solver State & Diagnostic Findings
 
-### Implemented (Through Current Session)
-- **Phases 1–3 (Completed):** Orthogonal 5-preset hierarchy, `chest_fb` fallback cleanup, `base_signed` single-slider clearance cap + `0.10` micro-noise gate (eliminated `Tas1` rim fin & `B1` front-strap crumple), harmonic cleavage bridge, and closed-charm protection.
-- **Cleanup & Core Fixes (Completed):** Fixed broken `_cleav_straps` log hook -> `_get_cleav_bridge_components` (`Converter.py`); added `ENABLE_COARSE_STRETCH_FIX`, `ENABLE_CLOSED_CHARM_FIX`, and `SPLIT_UNBACKED_OSD_CHAINS` to `compute_config_hash()`; removed dead `s_mags`/`m_mat`; enforced `preserve_push=True` in cleavage Cases 3 & 4; fixed directional spike attribution (`proj > 0.25`, `denom = max(ssum, vert_dev)`) in `_limit_pose_spikes` & `limit_pose_stretch`; deduplicated undirected edges in `limit_delta_stretch`.
-- **Phase 4 Partial Progress (Completed in Code):**
-  - **Pass C coarse-triangle sampling & ring guard:** Raised Pass C edge cap `3.0 -> 7.0u` gated by `min_bn_dot >= 0.45`, added 9 barycentric sub-samples on `3.0 < max_e <= 7.0` with per-vertex `ok_c > 0.20` (dense `<= 3.0u` unfiltered), and added `max_edge_len=3.0` to `adjusted_ring`. *(Known Pass C bug queued for `WS4`: duplicate `if np.any(c_pen):` loop in `MorphEngine._compute_pushout_vector` re-accumulates `c_pen` without `ok_c > 0.20`.)*
-  - **`_limit_pose_spikes` deadband & selective clip guard:** Relaxed `in_pull` up to `min_clear` + added `tan_pull` (`vert_dev >= 3.5 & sd_nb >= min_clear`) + 3-step `sd_after` check + selective Pass A+B+C clip guard (`c_lim = max(c_prev + 12, int(1.15 * c_prev))`, `w_lim = max(w_prev + 0.75, 0.90)`) with 1-ring `bad_ring` retry/exclusion.
-  - **`ENABLE_COARSE_STRETCH_FIX = False` (`Config.py`, Gate G7):** Restored to `False` (matches `golden/default.json` and accepted `Baseline acd65159ea67`).
+### Completed Workstreams
+- **WS0 (Audit & Reconciliation):** Cleanly reconciled. Golden check passes (`match=True`). `ENABLE_COARSE_STRETCH_FIX = False` kept in `Config.py`.
+- **WS1 (Judge 1.3 Calibration):** `JUDGE_VERSION = "1.3"`. Adaptive barycentric triangle face sampling (`<= 1.5u` on `> 2.5u` tris) catches coarse face pokes without inflating corner counts; `compute_folds` (`min_dev = 0.75`) catches sharp kinks and tears; `_body_poke_mask` enforces `overhang_dz = 8.0` matching forward overhang separation. Validation agreement on 18 human-rated shapes: **`ClipAgree: 11/18 | DistortAgree: 11/18`** (`validate_20261212_204157_830_p22964`).
+- **WS2 (Continuous Weight Sweep):** `Bench.py sweep` runs continuous `base + t * WW` sweeps (`t = 0.0..1.0` in `0.1` steps) on `BustierXL` and `PlusOnBaphomet` (with `WG1.2Only` and `PlusXLOnly` diagnostic views). Tested and verified deterministic.
+  - Sweep run `sweep_20261212_214958_812_p24760` (582.2s, `fp=bfe5bcaff704`): Confirmed that at `t = 0.0` (base preset alone), several shapes already have penetration or pokes (`B1`, `Queen Marika`, `WenchChest`, `Robe`), which cascade as `t -> 1.0`. `Breastplate` shows peak edge stretch of 21.0, and `T1-strap` reaches 26.2.
 
-### Latest Baseline & Validation Status (`WS0` Completed 2026-12-12)
-- **Accepted Baseline (`baselines/fast.json`):** `fp=acd65159ea67 eng=1.0(7934fc) cfg=4b2789 in=c1150c judge=1.2[fast:active](b7e746)` (`Conf=2155`, `Spikes=524`, `Crush=442`, 48 grouped shapes).
-- **Previous Coarse-Stretch Test Run (`20261212_163506_526_p28156`, `ENABLE_COARSE_STRETCH_FIX=True`):** `Conf=2153`, `Spikes=476`, `Crush=503` — `0 WORSE` vs `20261211_161015_313_p22288`, but `17 Reg` (`16 MIXED`, `1 WORSE` on `Nordic Carved / B2 front [DevourmentBelly]`) vs `Baseline acd65159ea67`.
-- **Judge Validation (`validate_20261212_171120_783_p32784`, 12 items, `JUDGE_VERSION=1.2`):** `ClipAgree: 8/12 | DistortAgree: 5/12`.
-  - Clipping false positives vs owner `clean`: `WenchChest` (`minor`, `2.07`), `QueenMarika_Dress_ClothInside` (`clipping`, `2.35`), `T1-strap` (`clipping`, `1.50`), `B1` (`clipping`, `2.34`).
-  - Distortion mismatches: `WenchChest` (`clean/spiky`), `ClothInside` (`clean/spiky`), `Cloak-main` (`clean/minor`), `Imp Light Cloak-upper` (`spiky/clean`), `B1` (`spiky/minor`), `T4` (`minor/spiky`), `Tas1` (`spiky/minor`).
+### Implemented Solver Invariants (Phases 1–4 in Code)
+- Orthogonal 5-preset hierarchy, `chest_fb` fallback cleanup, `base_signed` clearance cap + `0.10` micro-noise gate.
+- Harmonic cleavage bridge (`apply_cleavage_corridor_bridge`), bilateral pinch guard, rigid charm protection.
+- Pass C coarse-triangle sampling (`3.0 < max_e <= 7.0`) with `min_bn_dot >= 0.45` and `adjusted_ring(..., max_edge_len=3.0)`.
+- `_limit_pose_spikes` deadband + selective Pass A+B+C clip guard (`c_lim`, `w_lim`, `bad_ring` retry).
+- *(Known bug queued for `WS4`: `_compute_pushout_vector` Pass C has a duplicate `if np.any(c_pen):` loop re-accumulating coarse swell hits without the `ok_c > 0.20` normal filter.)*
 
-### Verified Remaining Gaps & Failed Experiments
-1. **Judge-vs-BodySlide disconnect:** `Bench.py compare` ranks on `Conf` and omits **`body_poke`** (skin poking through coarse triangle interiors) and **collar tears** (`Gorget`, `Conf=0`). Also `PlusOnBaphomet` / `WinterOnBustier` calibrate at `0.75x` / `0.70x` WG stacks (`1.0x` previews extend 33–43% further).
-2. **BodySlide-confirmed remaining visual issues (`PlusXL` / `1.2`):**
-   - `Imperial Light / T1-strap` improved, **but `Imperial Light / Skirt` still shows butt-cheek poke-through** (`body_poke = 447..1152`).
-   - `Steel Pauldron / Breastplate (Bouncy)` shows **two circular upper-breast skin patches + jagged lower-inner cup flaps + small central tie spike** (`body_poke = 607..955`).
-   - `Imperial Light / Gorget` (`tri 178, 94, 3244`) & `Blades / G1`: `can_push=False` cuts off sharply at `z > z_max - 5.0` (`107.5`) right above the swelling breast flange (`105.8`), tearing the collar.
-   - `Breastplate tri 731`: outer cup expands `13.4u` into `ZONE_R_ARM` (`tz=2`) and gets blocked by `bo_cap = td + 3.0 = 6.4`.
-3. **Reverted experiment (do not repeat unguarded):** A general `Pass C2` reverse `body_poke` pass on `cur_max_e > 3.5` without `base_off_cap` caught dense `1.5u` meshes stretched `2.5x` and blasted straps/skirts via unrelated drooping breasts (`Blades / T4 1.17->4.01`, `S1R 1.30->4.90`, `Harness 0.41->2.26`). Any future reverse `body_poke` pass must be restricted to **rest-coarse (`rest_max_e > 3.0`)** triangles and enforce **`base_off_cap`**.
-4. **Root temp scripts:** `inspect_diff.py`, `trace_bp.py`, `diag_poke.py`, `diag_gate.py`, `diag_vis.py` (add `ct = np.atleast_2d(ct)` on line 101 if re-run).
+### Verified Remaining Gaps (Targets for WS4)
+1. **Calibration Scale vs Hard Gate Mismatch:** `WinterOnBustier` calibrates at `0.70x` and `PlusOnBaphomet` at `0.75x`, while the hard gate requires clean geometry at `1.00x` (`Breasts ~4.14` and `2.65`).
+2. **BodySlide-Confirmed Shape Issues:**
+   - `Imperial Light / Skirt`: Butt-cheek poke-through (`body_poke` across sweep).
+   - `Steel Pauldron / Breastplate (Bouncy)`: Upper-breast skin poke + inner cup flaps + central tie spike.
+   - `Imperial Light / Gorget` & `Blades / G1`: Hard `can_push=False` cutoff at `z > z_max - 5.0` (`107.5`) right above swelling breast flange tears collar geometry.
+   - `Breastplate tri 731`: Outer cup expands `13.4u` into `ZONE_R_ARM` (`tz=2`) and gets blocked by `bo_cap = td + 3.0 = 6.4`.

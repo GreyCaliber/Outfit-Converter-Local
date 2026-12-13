@@ -111,6 +111,21 @@ class TestBench(unittest.TestCase):
                 saved = json.load(f)
             self.assertEqual(len(saved["osps"]), 1)
 
+    def test_sweep_schedule_builds_base_plus_t_ww(self):
+        base_defs = [
+            {"name": "BustierXL", "base_weights": {"Breasts": 1.5, "NipBGone": 0.0}, "ww_weights": {"Breasts": 2.5, "Belly": 1.0}, "diagnostic": False},
+            {"name": "WG1.2Only", "base_weights": {}, "ww_weights": {"Breasts": 2.5}, "diagnostic": True},
+        ]
+        t_vals, sched = Bench.build_sweep_schedule(base_defs, step=0.5)
+        self.assertEqual(t_vals, [0.0, 0.5, 1.0])
+        by_k = {e["pose_key"]: e for e in sched}
+        self.assertAlmostEqual(by_k["BustierXL@0"]["weights"]["Breasts"], 1.5)
+        self.assertAlmostEqual(by_k["BustierXL@0.5"]["weights"]["Breasts"], 2.75)
+        self.assertAlmostEqual(by_k["BustierXL@1"]["weights"]["Breasts"], 4.0)
+        self.assertNotIn("Belly", by_k["BustierXL@0"]["weights"])
+        self.assertEqual(by_k["WG1.2Only@0"]["weights"], {})
+        self.assertTrue(by_k["WG1.2Only@1"]["diagnostic"])
+
 
 class TestIgnorePatterns(unittest.TestCase):
     def test_ignore_helper_shapes(self):

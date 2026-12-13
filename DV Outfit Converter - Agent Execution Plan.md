@@ -32,39 +32,30 @@ When providing code changes, always give exact `Replace:` / `With:` blocks ancho
 
 ## 2. Workstreams
 
-### WS0. Audit and Reconcile (Read-Only)
-**Goal:** Establish exact ground truth on the current tree before touching judge or solver code.
-- **Steps:**
-  1. Run `py -3 -m unittest discover -s tests -v`, `py -3 bench\Bench.py golden check`, and `py -3 bench\Bench.py run --mode fast --zaps active`. Compare against accepted baseline and `20261211_161015_313_p22288` (`Report.compare_fingerprints`).
-  2. Write `.dv_bench\notes\ws0_audit.md` verifying:
-     - Current state vs. `Readme.md` (note `MorphEngine.py` & `Config.py` already include `Pass C <= 7.0`, `_limit_pose_spikes` deadband/clip-guard, and `ENABLE_COARSE_STRETCH_FIX = True`).
-     - Why `Bench` `full` mode scales base + WW together rather than sweeping WW alone.
-     - Whether `Bench.py` (zap logic, factors, defaults) is excluded from `Report` judge hash.
-     - Exact WW stacking math in `Converter.resolve_stress_poses` and resulting `Breasts` / `BreastsSmall` weights at `t = 1.0` on both bases (note the mismatch between `0.70`/`0.75` calibration `stack_scale` and the `t = 1.0` hard gate).
-  3. Locate the last-known-good build (check git history first; if git doesn't hold older snapshots, use `.dv_bench\baselines` / `.dv_bench\runs` such as `20261211_161015_313_p22288`). If an earlier git commit exists, check it out into a separate worktree outside the repo (`R6`), bench it, and record per-shape comparison and first regressing commit.
-- **Acceptance:** `.dv_bench\notes\ws0_audit.md` exists; zero source/config edits; owner has reviewed.
+### WS0. Audit and Reconcile (COMPLETED)
+- Verified baseline state, preset weights, and solver invariants. `ENABLE_COARSE_STRETCH_FIX = False` kept in `Config.py`. Golden check passed.
 
-### WS1. Judge Calibration (`Metrics.py`, `Bench.py` scoring glue, `Report.py` fingerprint)
-**Goal:** Judge metrics and `Compare v2` gates agree with human BodySlide inspection (`R3`: `Metrics.py` stays isolated).
-- **Steps:**
-  1. Build calibration set from `.dv_bench\visual_labels.json` (`Bench.py validate --init-template`), aiming for `>= 15` labeled items (clean, mild, bad, spikes, `Nordic Carved` ~31% WW back spikes on WWOnly, `Steel Pauldron` & `Imperial Light` on `PlusXL`). Ask owner only for missing labels; never invent labels.
-  2. Record baseline judge precision/recall against labels in `.dv_bench\notes\ws1_agreement_before.md`.
-  3. Add adaptive barycentric sampling (`<= 1.5u` spacing on triangles `> 2.5u`) in `score_shape_pose` for both penetration and face-only clusters (keep old counts alongside new fields).
-  4. Add an independent spike/fold metric (e.g. posed vs. rest triangle normal flips `> 100°` and neighbor-normal spread, validated against folded linings like `Queen Marika's Dress`) beside `spike_verts`.
-  5. **Expose `body_poke`, `pen_overhang`, and collar-stretch/tear (`worst_edge_stretch` / normal-spread) as visible gates in `Report` / `Compare v2`**, so `Breastplate` holes and `Gorget` splits never look clean when visually broken.
-  6. Include `Bench.py` in `Report.build_fingerprint`'s judge hash; bump `JUDGE_VERSION` to `"1.3"`; add synthetic unit tests (coarse flat triangle crossing a sphere between samples).
-  7. Re-score existing converted output (no reconversion) and log after-agreement; leave run ready for owner `Bench.py accept --human-confirm` (keep old baseline as legacy comparator).
-- **Acceptance:** Label agreement improves on coarse shapes without regressing any metric; all unit tests, `Metrics.py` isolation check, and `golden check` pass. No edits to `MorphEngine.py` or `Converter.py`
+### WS1. Judge Calibration (COMPLETED)
+- `JUDGE_VERSION = "1.3"`. Adaptive barycentric triangle sampling (`<= 1.5u`), `compute_folds` (`min_dev = 0.75`), `_body_poke_mask` `overhang_dz = 8.0`, and Compare v2 gates for `Poke`, `OvHg`, `Fold`, and `worst_edge_stretch`.
+- 18 human-rated shapes in `visual_labels.json`: **`ClipAgree: 11/18 | DistortAgree: 11/18`**.
+- 33/33 unit tests pass. Fast run `20261212_205018_645_p1296` (`fp=b568098ab2df`) recorded.
 
-### WS2. Weight Sweep in Bench (`Bench.py`, `Report.py`, no solver changes)
-**Goal:** Measure continuous WW scaling `t = 0.0..1.0` at fixed base.
-- **Steps:**
-  1. Add `Bench.py sweep [--bases BustierXL,PlusOnBaphomet,WG1.2Only,PlusXLOnly] [--steps 0.1] [--zaps active] [--only-sliderset ...] [--only-shape ...] [--export-obj DIR]`.
-  2. Compute `pose(t) = base + t * WW` (`WG1.2Only` and `PlusXLOnly` evaluate WW standalone as diagnostic views), reusing `Converter.resolve_stress_poses` and `_build_pose_surfaces` with posed-body caching across `t`.
-  3. Record worst value over `t`, `float_n` per `t`, worst `t`, and first-failure `t` per failure class (`Conf`, `body_poke`, `Spk`, `Crsh`, stretch). Add sweep-aware gates to `Compare v2` (earlier first-failure `t` = regression).
-  4. `--export-obj` is off by default; when explicitly passed with `--only-shape`, export posed cloth & body OBJs (default `t = 0.7, 1.0`).
-  5. Output `<= 60`-line summary table + JSON; verify determinism across two runs and document measured runtime; reproduce/explain `Nordic Carved` ~31% WW spike observation.
-- **Acceptance:** Existing `fast` and `full` modes unchanged; sweep deterministic; `golden check` passes.
+### WS2. Continuous Weight Sweep (COMPLETED)
+- `Bench.py sweep` implemented and verified across `t = 0.0..1.0` (`0.1` steps) on `BustierXL`, `PlusOnBaphomet`, `WG1.2Only`, and `PlusXLOnly`.
+- Determinism verified on consecutive runs. Gated run `sweep_20261212_214958_812_p24760` (582.2s, `fp=bfe5bcaff704`) established baseline sweep scorecard.
+
+### WS3. Feasibility Ceiling (IMMEDIATE NEXT TASK)
+**Goal:** Separate fixable failures from true mesh-limited geometry without altering solver behavior.
+- **Command / Script:** `py -3 tools\ceiling.py [--sweep-run <id>] [--target <mod>] [--threshold <stretch_ratio>]`
+- **Specification:**
+  1. For each shape and sweep pose (or each worst-case pose from WS2), solve an unconstrained per-vertex outward push along `bound_rest_norm` (capped at `12.0u`) driven until **both vertices and adaptive triangle face samples** clear `PENETRATION_MARGIN` (`0.46u`).
+  2. Score the unconstrained result with `Metrics.py`.
+  3. Classify each shape-pose:
+     - `fixable`: Clears `margin` with acceptable edge stretch (`worst_edge_stretch <= 4.0`) and no mesh self-inversion.
+     - `mesh-limited`: Clearing `margin` forces edge stretch `> 4.0` or causes severe distortion/tearing due to coarse mesh resolution or low vertex density.
+     - `needs-geometry`: Cannot clear skin without extreme distortion (>12u push or normal inversion).
+  4. Write `.dv_bench\ceiling_latest.txt` and report findings for human confirmation (Hard List `G3`).
+- **Acceptance:** Lives strictly outside `MorphEngine.py`; owner reviews and confirms labels on spot-checked shapes.
 
 ### WS3. Feasibility Ceiling (`tools\ceiling.py`)
 **Goal:** Separate fixable failures from true mesh-limited geometry without altering solver behavior.

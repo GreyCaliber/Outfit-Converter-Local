@@ -111,6 +111,48 @@ class TestReporting(unittest.TestCase):
         self.assertIn("WORSE", txt)
         self.assertIn("BETTER", txt)
 
+    def test_compare_gates_body_poke_overhang_fold_and_collar_stretch(self):
+        fp = Report.build_fingerprint(input_osps=["test.osp"], check_mode="fast")
+        base_a = dict(_rec("Set1", "Breastplate"), pen_overhang=0, fold_tris=0, worst_edge_stretch=2.0)
+        poke_b = dict(_rec("Set1", "Breastplate", poke=45), pen_overhang=0, fold_tris=0, worst_edge_stretch=2.0)
+        _, s_poke = Report.format_compare_report([base_a], [poke_b], fp, fp)
+        self.assertEqual(s_poke["regressions"], 1)
+
+        tear_b = dict(_rec("Set1", "Breastplate"), pen_overhang=0, fold_tris=0, worst_edge_stretch=7.5)
+        _, s_tear = Report.format_compare_report([base_a], [tear_b], fp, fp)
+        self.assertEqual(s_tear["regressions"], 1)
+
+        fold_b = dict(_rec("Set1", "Breastplate"), pen_overhang=0, fold_tris=3, worst_edge_stretch=2.0)
+        _, s_fold = Report.format_compare_report([base_a], [fold_b], fp, fp)
+        self.assertEqual(s_fold["regressions"], 1)
+
+    def test_compare_sweep_gates_earlier_fail_and_ignores_diagnostic_bases(self):
+        fp = Report.build_fingerprint(input_osps=["test.osp"], check_mode="sweep:0.1:active")
+        a = _rec("Set1", "Plate")
+        a["sweep"] = {
+            "BustierXL": {"diagnostic": False, "worst": {"pen_confirmed": 5, "pen_max": 0.5, "float_n": 2}, "first_fail_t": {"Conf": 0.8, "body_poke": None, "Spk": None, "Crsh": None, "stretch": None, "any": 0.8}},
+            "WG1.2Only": {"diagnostic": True, "worst": {"pen_confirmed": 0, "pen_max": 0.0, "float_n": 0}, "first_fail_t": {"Conf": None, "body_poke": None, "Spk": None, "Crsh": None, "stretch": None, "any": None}},
+        }
+        b_reg = _rec("Set1", "Plate")
+        b_reg["sweep"] = {
+            "BustierXL": {"diagnostic": False, "worst": {"pen_confirmed": 5, "pen_max": 0.5, "float_n": 2}, "first_fail_t": {"Conf": 0.5, "body_poke": None, "Spk": None, "Crsh": None, "stretch": None, "any": 0.5}},
+            "WG1.2Only": {"diagnostic": True, "worst": {"pen_confirmed": 0, "pen_max": 0.0, "float_n": 0}, "first_fail_t": {"Conf": None, "body_poke": None, "Spk": None, "Crsh": None, "stretch": None, "any": None}},
+        }
+        _, sum_reg = Report.format_compare_report([a], [b_reg], fp, fp)
+        self.assertEqual(sum_reg["regressions"], 1)
+
+        b_diag_only = _rec("Set1", "Plate")
+        b_diag_only["sweep"] = {
+            "BustierXL": a["sweep"]["BustierXL"],
+            "WG1.2Only": {"diagnostic": True, "worst": {"pen_confirmed": 12, "pen_max": 0.9, "float_n": 0}, "first_fail_t": {"Conf": 0.3, "body_poke": None, "Spk": None, "Crsh": None, "stretch": None, "any": 0.3}},
+        }
+        _, sum_diag = Report.format_compare_report([a], [b_diag_only], fp, fp)
+        self.assertEqual(sum_diag["regressions"], 0)
+
+        rep = Report.format_sweep_report([b_reg], fp, runtime_s=1.2)
+        self.assertLessEqual(len(rep.splitlines()), 60)
+        self.assertIn("Diagnostic (non-gating)", rep)
+
     def test_experiment_log_roundtrip(self):
         fp = Report.build_fingerprint(input_osps=["test.osp"])
         with tempfile.TemporaryDirectory() as tmp:
