@@ -12,7 +12,7 @@ from scipy.spatial import cKDTree
 from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import connected_components
 
-JUDGE_VERSION = "1.2"
+JUDGE_VERSION = "1.3"
 
 # Numerical & scoring defaults (calibrated against WP20 visual validation)
 EPS = 1e-3
@@ -316,6 +316,96 @@ def compute_spikes(
     }
 
 
+def _shared_tri_edge_pairs(tris):
+    """Returns (edge_tri_a, edge_tri_b) for interior edges shared by consecutive triangles."""
+    m = len(tris)
+    if m < 2:
+        empty = np.zeros(0, dtype=np.int32)
+        return empty, empty
+    e = np.vstack((tris[:, [0, 1]], tris[:, [1, 2]], tris[:, [2, 0]]))
+    t_ids = np.tile(np.arange(m, dtype=np.int32), 3)
+    keep = e[:, 0] != e[:, 1]
+    e, t_ids = e[keep], t_ids[keep]
+    if len(e) < 2:
+        empty = np.zeros(0, dtype=np.int32)
+        return empty, empty
+    e.sort(axis=1)
+    order = np.lexsort((t_ids, e[:, 1], e[:, 0]))
+    es = e[order]
+    ts = t_ids[order]
+    same = (es[:-1, 0] == es[1:, 0]) & (es[:-1, 1] == es[1:, 1]) & (ts[:-1] != ts[1:])
+    return ts[:-1][same], ts[1:][same]
+
+
+def compute_folds(rest_verts, posed_verts, tris, vert_dev=None, flip_dot=-0.1736, smooth_rest_dot=0.35, min_dev=0.40):
+    """
+    Independent fold/crease/flip metric (R3):
+      - Detects triangles whose face normal flips > 100 deg vs rest AND kinks > 90 deg
+        against a neighbor (or experiences a > 100 deg new dihedral fold from a smooth rest edge),
+        localized by vert_dev >= min_dev so rigid/whole-lining shifts do not false-trigger.
+      - Reports normal_spread = max dihedral angle increase (deg) across smooth-at-rest edges.
+    """
+    rest = np.asarray(rest_verts, dtype=np.float64)
+    posed = np.asarray(posed_verts, dtype=np.float64)
+    tris = np.asarray(tris, dtype=np.int32)
+    m = len(tris)
+    if len(rest) == 0 or m == 0:
+        return {"fold_tris": 0, "normal_spread": 0.0, "fold_mask": np.zeros(m, dtype=bool)}
+
+    if vert_dev is None:
+        eu, ev = unique_edges(tris)
+        vert_dev = compute_spikes(rest, posed, eu=eu, ev=ev)["vert_dev"]
+
+    area0 = tri_areas(rest, tris)
+    area1 = tri_areas(posed, tris)
+    valid_t = (area0 > TRI_MIN_AREA) & (area1 > 1e-4)
+    if not np.any(valid_t):
+        return {"fold_tris": 0, "normal_spread": 0.0, "fold_mask": np.zeros(m, dtype=bool)}
+
+    fn0 = compute_face_normals(rest, tris)
+    fn1 = compute_face_normals(posed, tris)
+    tri_dev = np.max(vert_dev[tris], axis=1)
+    local_t = valid_t & (tri_dev >= min_dev)
+
+    ta, tb = _shared_tri_edge_pairs(tris)
+    fold_mask = np.zeros(m, dtype=bool)
+    normal_spread = 0.0
+    has_kink_nbr = np.zeros(m, dtype=bool)
+
+    if len(ta) > 0:
+        valid_e = valid_t[ta] & valid_t[tb]
+        if np.any(valid_e):
+            ta_v, tb_v = ta[valid_e], tb[valid_e]
+            d0 = np.clip(np.einsum("ij,ij->i", fn0[ta_v], fn0[tb_v]), -1.0, 1.0)
+            d1 = np.clip(np.einsum("ij,ij->i", fn1[ta_v], fn1[tb_v]), -1.0, 1.0)
+            ang0 = np.degrees(np.arccos(d0))
+            ang1 = np.degrees(np.arccos(d1))
+            edge_dev = np.maximum(tri_dev[ta_v], tri_dev[tb_v])
+            smooth_local = (d0 > smooth_rest_dot) & (edge_dev >= min_dev)
+
+            if np.any(smooth_local):
+                inc = np.maximum(0.0, ang1[smooth_local] - ang0[smooth_local])
+                normal_spread = float(inc.max()) if len(inc) else 0.0
+
+            new_crease = smooth_local & (d1 < flip_dot)
+            if np.any(new_crease):
+                fold_mask[ta_v[new_crease]] = True
+                fold_mask[tb_v[new_crease]] = True
+
+            kink = d1 < 0.0
+            if np.any(kink):
+                has_kink_nbr[ta_v[kink]] = True
+                has_kink_nbr[tb_v[kink]] = True
+
+    flip_vs_rest = np.einsum("ij,ij->i", fn0, fn1) < flip_dot
+    fold_mask |= (local_t & flip_vs_rest & has_kink_nbr)
+    return {
+        "fold_tris": int(np.count_nonzero(fold_mask)),
+        "normal_spread": float(normal_spread),
+        "fold_mask": fold_mask,
+    }
+
+
 def compute_distortion(rest_verts, posed_verts, tris, eu=None, ev=None):
     rest = np.asarray(rest_verts, dtype=np.float64)
     posed = np.asarray(posed_verts, dtype=np.float64)
@@ -328,6 +418,8 @@ def compute_distortion(rest_verts, posed_verts, tris, eu=None, ev=None):
             "worst_edge_stretch": 0.0,
             "spike_verts": 0,
             "spike_max_dev": 0.0,
+            "fold_tris": 0,
+            "normal_spread": 0.0,
             "median_scale": 1.0,
             "max_move": 0.0,
         }
@@ -342,6 +434,7 @@ def compute_distortion(rest_verts, posed_verts, tris, eu=None, ev=None):
     crush = int(np.count_nonzero(ok & (s_min < CRUSH_MIN_SCALE)))
     bad_edges, worst_stretch = count_bad_edges(rest, posed, eu, ev)
     spikes = compute_spikes(rest, posed, eu=eu, ev=ev)
+    folds = compute_folds(rest, posed, tris, vert_dev=spikes["vert_dev"])
     return {
         "smear": smear,
         "crush": crush,
@@ -349,6 +442,8 @@ def compute_distortion(rest_verts, posed_verts, tris, eu=None, ev=None):
         "worst_edge_stretch": worst_stretch,
         "spike_verts": spikes["spike_verts"],
         "spike_max_dev": spikes["spike_max_dev"],
+        "fold_tris": folds["fold_tris"],
+        "normal_spread": folds["normal_spread"],
         "median_scale": float(np.median(s_max[ok])) if np.any(ok) else 1.0,
         "max_move": float(np.linalg.norm(posed - rest, axis=1).max()),
     }
@@ -730,6 +825,10 @@ class PoseScore:
     grow: float
     mid_cross: int
     pen_overhang: int = 0
+    pen_tris_legacy: int = 0
+    pen_face_samples: int = 0
+    fold_tris: int = 0
+    normal_spread: float = 0.0
     clusters: list = field(default_factory=list)
     contact_mask: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=bool))
 
@@ -798,7 +897,7 @@ def score_shape_pose(
         e_conf_full = np.zeros(len(eu), dtype=bool)
         e_depths = np.zeros(0, dtype=np.float64)
 
-    # 3. Triangle centroids & triangle-level violations
+    # 3. Triangle centroids, adaptive coarse sampling & triangle-level violations
     if len(tris) > 0 and np.any(tri_ok):
         t_idx = np.where(tri_ok)[0]
         c_pts = (posed[tris[t_idx, 0]] + posed[tris[t_idx, 1]] + posed[tris[t_idx, 2]]) / 3.0
@@ -813,22 +912,82 @@ def score_shape_pose(
         c_depths = np.maximum(0.0, -c_q["signed_dist"][c_conf_sub])
 
         tri_vert_conf = np.any(v_conf[tris], axis=1)
-        tri_conf = tri_ok & (tri_vert_conf | c_conf_full)
+        tri_conf_legacy = tri_ok & (tri_vert_conf | c_conf_full)
         if np.any(e_conf_full):
             bad_e_set = set(zip(eu[e_conf_full].tolist(), ev[e_conf_full].tolist()))
             for ti in t_idx:
-                if tri_conf[ti]:
+                if tri_conf_legacy[ti]:
                     continue
                 a, b, c = int(tris[ti, 0]), int(tris[ti, 1]), int(tris[ti, 2])
                 if (min(a, b), max(a, b)) in bad_e_set or (min(b, c), max(b, c)) in bad_e_set or (min(c, a), max(c, a)) in bad_e_set:
-                    tri_conf[ti] = True
+                    tri_conf_legacy[ti] = True
+        pen_tris_legacy = int(np.count_nonzero(tri_conf_legacy))
+
+        tri_conf = tri_conf_legacy.copy()
+        tri_face_depth = np.zeros(len(tris), dtype=np.float64)
+        tri_face_depth[t_idx] = np.where(c_conf_sub, np.maximum(0.0, -c_q["signed_dist"]), 0.0)
+
+        # Adaptive barycentric sampling (<= 1.5u spacing) on coarse triangles (> 2.5u)
+        tv0, tv1, tv2 = posed[tris[t_idx, 0]], posed[tris[t_idx, 1]], posed[tris[t_idx, 2]]
+        p_max_e = np.maximum(
+            np.linalg.norm(tv1 - tv0, axis=1),
+            np.maximum(np.linalg.norm(tv2 - tv1, axis=1), np.linalg.norm(tv0 - tv2, axis=1)),
+        )
+        f_depth_chunks = []
+        pen_face_samples = 0
+        coarse_pos = np.where(p_max_e > 2.5)[0]
+        if len(coarse_pos) > 0:
+            n_subs = np.clip(np.ceil(p_max_e[coarse_pos] / 1.5).astype(np.int32), 4, 8)
+            for n_sub in np.unique(n_subs):
+                sub_t = t_idx[coarse_pos[n_subs == n_sub]]
+                b_list = []
+                for bi in range(n_sub + 1):
+                    for bj in range(n_sub + 1 - bi):
+                        bk = n_sub - bi - bj
+                        if (bi == n_sub) or (bj == n_sub) or (bk == n_sub):
+                            continue
+                        if (n_sub % 2 == 0) and (
+                            (bi == n_sub // 2 and bj == n_sub // 2)
+                            or (bj == n_sub // 2 and bk == n_sub // 2)
+                            or (bk == n_sub // 2 and bi == n_sub // 2)
+                        ):
+                            continue
+                        if (n_sub % 3 == 0) and (bi == n_sub // 3 and bj == n_sub // 3):
+                            continue
+                        b_list.append((bi / n_sub, bj / n_sub, bk / n_sub))
+                if not b_list:
+                    continue
+                bary = np.array(b_list, dtype=np.float64)
+                s_cnt = len(bary)
+                t_verts = posed[tris[sub_t]]
+                f_pts = np.einsum("sc,mcj->msj", bary, t_verts).reshape(-1, 3)
+                f_q = query_signed_distance(f_pts, posed_body_surf, eps=eps)
+                f_conf_sub = f_q["confirmed"]
+                if exclude_overhang and has_topo_match and rest_bz is not None and np.any(f_conf_sub):
+                    f_start_z = np.einsum("sc,mc->ms", bary, rest_bz[tris[sub_t]]).reshape(-1)
+                    f_hit_z = rest_body_surf.tri_centers[f_q["nearest_tri"], 2]
+                    f_conf_sub = f_conf_sub & (np.abs(f_hit_z - f_start_z) <= overhang_dz)
+                if np.any(f_conf_sub):
+                    pen_face_samples += int(np.count_nonzero(f_conf_sub))
+                    f_d = np.where(f_conf_sub, np.maximum(0.0, -f_q["signed_dist"]), 0.0)
+                    f_depth_chunks.append(f_d[f_conf_sub])
+                    f_mat = f_d.reshape(len(sub_t), s_cnt)
+                    c_mat = f_conf_sub.reshape(len(sub_t), s_cnt)
+                    tri_hit = np.any(c_mat, axis=1)
+                    tri_conf[sub_t[tri_hit]] = True
+                    tri_face_depth[sub_t] = np.maximum(tri_face_depth[sub_t], f_mat.max(axis=1))
+        f_depths = np.concatenate(f_depth_chunks) if f_depth_chunks else np.zeros(0, dtype=np.float64)
     else:
         tri_conf = np.zeros(len(tris), dtype=bool)
+        tri_face_depth = np.zeros(len(tris), dtype=np.float64)
         c_depths = np.zeros(0, dtype=np.float64)
+        f_depths = np.zeros(0, dtype=np.float64)
+        pen_tris_legacy = 0
+        pen_face_samples = 0
 
-    # Depth stats across all confirmed sample points (verts, edge midpoints, centroids)
+    # Depth stats across all confirmed sample points (verts, edge midpoints, centroids, adaptive face grid)
     v_depths = np.maximum(0.0, -v_q["signed_dist"][v_conf])
-    all_depths = np.concatenate((v_depths, e_depths, c_depths))
+    all_depths = np.concatenate((v_depths, e_depths, c_depths, f_depths))
     pen_max = float(all_depths.max()) if len(all_depths) else 0.0
     pen_p99 = float(np.percentile(all_depths, 99)) if len(all_depths) else 0.0
 
@@ -838,9 +997,12 @@ def score_shape_pose(
     if np.any(tri_conf):
         face_only_tris = np.where(tri_conf & (~np.any(v_conf[tris], axis=1)))[0]
         if len(face_only_tris) > 0:
-            fo_verts = np.unique(tris[face_only_tris].ravel())
-            cluster_mask[fo_verts] = True
-            cluster_depth[fo_verts] = np.maximum(cluster_depth[fo_verts], eps)
+            fo_t_verts = tris[face_only_tris]
+            fo_t_depths = np.maximum(tri_face_depth[face_only_tris], eps)
+            for col in range(3):
+                vc = fo_t_verts[:, col]
+                cluster_mask[vc] = True
+                np.maximum.at(cluster_depth, vc, fo_t_depths)
 
     if seam_pairs is None:
         seam_pairs = _coincident_seam_pairs(rest)
@@ -852,7 +1014,7 @@ def score_shape_pose(
     new_poke = poke_mask & (~oracle["rest_body_poke"])
     body_poke = int(np.count_nonzero(new_poke))
 
-    # Distortion & spikes
+    # Distortion, spikes & folds
     dist_m = compute_distortion(rest, posed, tris, eu=eu, ev=ev)
 
     # Float (over-push): near body at rest & pushed much further out than rest clearance
@@ -904,6 +1066,10 @@ def score_shape_pose(
         grow=grow,
         mid_cross=mid_cross,
         pen_overhang=pen_overhang,
+        pen_tris_legacy=pen_tris_legacy,
+        pen_face_samples=pen_face_samples,
+        fold_tris=dist_m["fold_tris"],
+        normal_spread=dist_m["normal_spread"],
         clusters=clusters,
         contact_mask=contact_mask,
     )
@@ -957,6 +1123,6 @@ def score_shape_across_poses(
 
     worst = max(
         scores,
-        key=lambda s: (s.pen_confirmed, s.pen_tris, s.pen_max, s.spike_verts, s.crush, s.stretch_edges, s.body_poke),
+        key=lambda s: (s.pen_confirmed, s.pen_tris, s.body_poke, s.pen_max, s.spike_verts, s.fold_tris, s.crush, s.stretch_edges),
     ) if scores else None
     return scores, worst

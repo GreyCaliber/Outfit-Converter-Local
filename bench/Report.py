@@ -151,6 +151,7 @@ def build_fingerprint(
         "check_mode": str(check_mode),
         "Metrics.py": hash_file(_find_code_file("Metrics.py")),
         "Report.py": hash_file(_find_code_file("Report.py")),
+        "Bench.py": hash_file(_find_code_file("Bench.py")),
     }
     judge_hash = _sha256_short(_canonical_json(judge_payload))
 
@@ -303,16 +304,20 @@ def _sort_key_worst(rec):
     smear_pct = _smear_pct(rec)
     spk = int(rec.get("spike_verts", 0))
     spk_dev = float(rec.get("spike_max_dev", 0.0))
+    poke = int(rec.get("body_poke", 0))
+    folds = int(rec.get("fold_tris", 0))
     severity = (
         int(rec.get("pen_confirmed", 0))
+        + 0.25 * poke
         + 15.0 * float(rec.get("pen_max", 0.0))
         + 10.0 * pen_pct
         + 40.0 * spk
+        + 12.0 * folds
         + 15.0 * spk_dev
         + 8.0 * int(rec.get("crush", 0))
         + 6.0 * smear_pct
     )
-    return (-severity, -int(rec.get("pen_confirmed", 0)), str(rec.get("key", "")))
+    return (-severity, -int(rec.get("pen_confirmed", 0)), -poke, str(rec.get("key", "")))
 
 
 def format_summary_report(
@@ -333,12 +338,20 @@ def format_summary_report(
     clean_shapes = sum(
         1 for r, _ in ordered
         if r.get("pen_confirmed", 0) == 0 and r.get("pen_tris", 0) == 0
-        and r.get("spike_verts", 0) == 0 and r.get("crush", 0) == 0
+        and r.get("body_poke", 0) == 0
+        and r.get("spike_verts", 0) == 0 and r.get("fold_tris", 0) == 0
+        and r.get("crush", 0) == 0
     )
-    clip_shapes = sum(1 for r, _ in ordered if r.get("pen_confirmed", 0) > 0 or r.get("pen_tris", 0) > 0)
+    clip_shapes = sum(
+        1 for r, _ in ordered
+        if r.get("pen_confirmed", 0) > 0 or r.get("pen_tris", 0) > 0 or r.get("body_poke", 0) > 0
+    )
     tot_conf = sum(int(r.get("pen_confirmed", 0)) for r, _ in ordered)
     tot_susp = sum(int(r.get("pen_suspect", 0)) for r, _ in ordered)
+    tot_poke = sum(int(r.get("body_poke", 0)) for r, _ in ordered)
+    tot_overhang = sum(int(r.get("pen_overhang", 0)) for r, _ in ordered)
     tot_spikes = sum(int(r.get("spike_verts", 0)) for r, _ in ordered)
+    tot_folds = sum(int(r.get("fold_tris", 0)) for r, _ in ordered)
     tot_crush = sum(int(r.get("crush", 0)) for r, _ in ordered)
     worst_depth = max((float(r.get("pen_max", 0.0)) for r, _ in ordered), default=0.0)
     worst_edge = max((float(r.get("worst_edge_stretch", 0.0)) for r, _ in ordered), default=0.0)
@@ -352,8 +365,8 @@ def format_summary_report(
         header.append(f"Ignored helper shapes ({len(ignored_shapes)}): {shown}")
     header.append(
         f"Permanent presets -> Shapes: {total_shapes} ({clean_shapes} clean, {clip_shapes} clipping) | "
-        f"Conf: {tot_conf} (maxD {worst_depth:.2f}) | Susp: {tot_susp} | Spikes: {tot_spikes} | "
-        f"Crush: {tot_crush} | MaxEdge: {worst_edge:.1f}"
+        f"Conf: {tot_conf} (maxD {worst_depth:.2f}) | Poke: {tot_poke} | OvHg: {tot_overhang} | "
+        f"Susp: {tot_susp} | Spk: {tot_spikes} | Fold: {tot_folds} | Crsh: {tot_crush} | MaxEdge: {worst_edge:.1f}"
     )
     if temp_summary:
         header.append(
@@ -364,15 +377,17 @@ def format_summary_report(
     header.extend([
         "",
         "Worst shapes (permanent presets):",
-        f"{'Outfit / Shape [Pose]':<44} {'Conf':>5} {'Conf%':>6} {'MaxD':>5} {'Spk':>4} {'Crsh':>4} {'Smr%':>5} {'wEdge':>6}  Clusters",
-        "-" * 112,
+        f"{'Outfit / Shape [Pose]':<40} {'Conf':>5} {'Conf%':>6} {'Poke':>5} {'MaxD':>5} {'Spk':>4} {'Fld':>4} {'Crsh':>4} {'wEdge':>6}  Clusters",
+        "-" * 114,
     ])
 
     offenders = [
         (r, aliases) for r, aliases in ordered
         if (
             r.get("pen_confirmed", 0) > 0 or r.get("pen_tris", 0) > 0
-            or r.get("spike_verts", 0) > 0 or r.get("crush", 0) > 0
+            or r.get("body_poke", 0) > 0 or r.get("pen_overhang", 0) > 0
+            or r.get("spike_verts", 0) > 0 or r.get("fold_tris", 0) > 0
+            or r.get("crush", 0) > 0 or float(r.get("worst_edge_stretch", 0.0)) >= 8.0
             or _smear_pct(r) >= 15.0
         )
     ]
@@ -380,16 +395,16 @@ def format_summary_report(
     rows = []
     for r, aliases in offenders[:top_n]:
         label = _short_label(r, extra_count=len(aliases) - 1)
-        if len(label) > 43:
-            label = label[:40] + "..."
+        if len(label) > 39:
+            label = label[:36] + "..."
         clusters = r.get("clusters") or []
         cl_str = ", ".join(f"{c.get('label', '?')}({c.get('size', 0)}v@{c.get('max_depth', 0.0):.2f})" for c in clusters[:2])
         if len(clusters) > 2:
             cl_str += f" +{len(clusters) - 2}"
         rows.append(
-            f"{label:<44} {int(r.get('pen_confirmed', 0)):>5} {_conf_pct(r):>5.1f}% {float(r.get('pen_max', 0.0)):>5.2f} "
-            f"{int(r.get('spike_verts', 0)):>4} {int(r.get('crush', 0)):>4} {_smear_pct(r):>5.1f} "
-            f"{float(r.get('worst_edge_stretch', 0.0)):>6.1f}  {cl_str}"
+            f"{label:<40} {int(r.get('pen_confirmed', 0)):>5} {_conf_pct(r):>5.1f}% {int(r.get('body_poke', 0)):>5} "
+            f"{float(r.get('pen_max', 0.0)):>5.2f} {int(r.get('spike_verts', 0)):>4} {int(r.get('fold_tris', 0)):>4} "
+            f"{int(r.get('crush', 0)):>4} {float(r.get('worst_edge_stretch', 0.0)):>6.1f}  {cl_str}"
         )
 
     if not rows:
@@ -473,6 +488,44 @@ def classify_pose_change(pose_a, pose_b, is_temp=False, temp_caps=None, n_contac
         if (cb != ca) or (tb != ta) or (abs(db - da) > 1e-4) or (crb != cra) or (sb != sa):
             drift = True
 
+        if ("body_poke" in pose_a) and ("body_poke" in pose_b):
+            pka, pkb = int(pose_a.get("body_poke", 0)), int(pose_b.get("body_poke", 0))
+            sig_pk = max(5.0, 0.05 * pka)
+            if (pkb - pka) >= sig_pk:
+                regressed = True
+            elif (pka - pkb) >= sig_pk:
+                improved = True
+            if pkb != pka:
+                drift = True
+
+        if ("pen_overhang" in pose_a) and ("pen_overhang" in pose_b):
+            oha, ohb = int(pose_a.get("pen_overhang", 0)), int(pose_b.get("pen_overhang", 0))
+            sig_oh = max(5.0, 0.10 * oha)
+            if (ohb - oha) >= sig_oh:
+                regressed = True
+            elif (oha - ohb) >= sig_oh:
+                improved = True
+            if ohb != oha:
+                drift = True
+
+        if ("fold_tris" in pose_a) and ("fold_tris" in pose_b):
+            fla, flb = int(pose_a.get("fold_tris", 0)), int(pose_b.get("fold_tris", 0))
+            sig_fl = max(2.0, 0.10 * fla)
+            if (flb - fla) >= sig_fl:
+                regressed = True
+            elif (fla - flb) >= sig_fl:
+                improved = True
+            if flb != fla:
+                drift = True
+
+        if ("worst_edge_stretch" in pose_a) and ("worst_edge_stretch" in pose_b):
+            if eb >= 6.0 and (eb - ea) >= 1.0:
+                regressed = True
+            elif ea >= 6.0 and (ea - eb) >= 1.0:
+                improved = True
+            if abs(eb - ea) >= 1.0:
+                drift = True
+
     if regressed and improved:
         status = "mixed"
     elif regressed:
@@ -542,7 +595,9 @@ def classify_change_detailed(rec_a, rec_b, temp_names=None, temp_caps=None):
         if r["regressed"]:
             score = (
                 int(pb.get("spike_verts", 0)) - int(pa.get("spike_verts", 0)),
+                int(pb.get("fold_tris", 0)) - int(pa.get("fold_tris", 0)),
                 int(pb.get("pen_confirmed", 0)) - int(pa.get("pen_confirmed", 0)),
+                int(pb.get("body_poke", 0)) - int(pa.get("body_poke", 0)),
                 float(pb.get("pen_max", 0.0)) - float(pa.get("pen_max", 0.0)),
             )
             if worst_reg is None or score > worst_reg[0]:
@@ -550,7 +605,9 @@ def classify_change_detailed(rec_a, rec_b, temp_names=None, temp_caps=None):
         elif r["improved"]:
             score = (
                 int(pa.get("spike_verts", 0)) - int(pb.get("spike_verts", 0)),
+                int(pa.get("fold_tris", 0)) - int(pb.get("fold_tris", 0)),
                 int(pa.get("pen_confirmed", 0)) - int(pb.get("pen_confirmed", 0)),
+                int(pa.get("body_poke", 0)) - int(pb.get("body_poke", 0)),
                 float(pa.get("pen_max", 0.0)) - float(pb.get("pen_max", 0.0)),
             )
             if best_imp is None or score > best_imp[0]:
@@ -600,20 +657,22 @@ def _format_compare_row(rec_ref, pose_a, pose_b, status, display_pose, extra_cou
     rec_show = dict(rec_ref)
     rec_show["pose_key"] = display_pose
     lbl = _short_label(rec_show, extra_count=extra_count)
-    if len(lbl) > 37:
-        lbl = lbl[:34] + "..."
+    if len(lbl) > 33:
+        lbl = lbl[:30] + "..."
     ca, cb = int(pose_a.get("pen_confirmed", 0)), int(pose_b.get("pen_confirmed", 0))
+    pka, pkb = int(pose_a.get("body_poke", 0)), int(pose_b.get("body_poke", 0))
     da, db = float(pose_a.get("pen_max", 0.0)), float(pose_b.get("pen_max", 0.0))
     sa, sb = int(pose_a.get("spike_verts", 0)), int(pose_b.get("spike_verts", 0))
     cra, crb = int(pose_a.get("crush", 0)), int(pose_b.get("crush", 0))
     nc = int(pose_b.get("n_contact", n_contact_b) or 0)
     pct_b = (100.0 * cb / nc) if nc > 0 else 0.0
     c_str = f"{ca}->{cb}"
+    pk_str = f"{pka}->{pkb}"
     d_str = f"{da:.2f}->{db:.2f}"
     s_str = f"{sa}->{sb}"
     cr_str = f"{cra}->{crb}"
     return (
-        f"{lbl:<38} {status.upper():<6} {c_str:>10} {pct_b:>5.1f}% "
+        f"{lbl:<34} {status.upper():<6} {c_str:>10} {pk_str:>9} {pct_b:>5.1f}% "
         f"{d_str:>12} {s_str:>7} {cr_str:>8}"
     )
 
@@ -656,7 +715,7 @@ def format_compare_report(
 
     counts = {"better": 0, "same": 0, "drift": 0, "worse": 0, "mixed": 0}
     reg_items, imp_items, all_items = [], [], []
-    tot_ca = tot_cb = tot_sa = tot_sb = tot_cra = tot_crb = 0
+    tot_ca = tot_cb = tot_pka = tot_pkb = tot_sa = tot_sb = tot_fla = tot_flb = tot_cra = tot_crb = 0
     conf_deltas = []
 
     for gk in group_order:
@@ -668,8 +727,12 @@ def format_compare_report(
 
         tot_ca += int(a.get("pen_confirmed", 0))
         tot_cb += int(b.get("pen_confirmed", 0))
+        tot_pka += int(a.get("body_poke", 0))
+        tot_pkb += int(b.get("body_poke", 0))
         tot_sa += int(a.get("spike_verts", 0))
         tot_sb += int(b.get("spike_verts", 0))
+        tot_fla += int(a.get("fold_tris", 0))
+        tot_flb += int(b.get("fold_tris", 0))
         tot_cra += int(a.get("crush", 0))
         tot_crb += int(b.get("crush", 0))
         conf_deltas.append(int(b.get("pen_confirmed", 0)) - int(a.get("pen_confirmed", 0)))
@@ -693,13 +756,17 @@ def format_compare_report(
 
     reg_items.sort(key=lambda it: (
         -(int(it["pose_b"].get("spike_verts", 0)) - int(it["pose_a"].get("spike_verts", 0))),
+        -(int(it["pose_b"].get("fold_tris", 0)) - int(it["pose_a"].get("fold_tris", 0))),
         -(int(it["pose_b"].get("pen_confirmed", 0)) - int(it["pose_a"].get("pen_confirmed", 0))),
+        -(int(it["pose_b"].get("body_poke", 0)) - int(it["pose_a"].get("body_poke", 0))),
         -(float(it["pose_b"].get("pen_max", 0.0)) - float(it["pose_a"].get("pen_max", 0.0))),
         it["key"],
     ))
     imp_items.sort(key=lambda it: (
         -(int(it["pose_a"].get("spike_verts", 0)) - int(it["pose_b"].get("spike_verts", 0))),
+        -(int(it["pose_a"].get("fold_tris", 0)) - int(it["pose_b"].get("fold_tris", 0))),
         -(int(it["pose_a"].get("pen_confirmed", 0)) - int(it["pose_b"].get("pen_confirmed", 0))),
+        -(int(it["pose_a"].get("body_poke", 0)) - int(it["pose_b"].get("body_poke", 0))),
         -(float(it["pose_a"].get("pen_max", 0.0)) - float(it["pose_b"].get("pen_max", 0.0))),
         it["key"],
     ))
@@ -721,23 +788,24 @@ def format_compare_report(
             f"Worse: {counts['worse']} | Missing: {len(missing_keys)} | New: {len(new_keys)} | Reg: {total_regressions}"
         ),
         (
-            f"Totals: Conf {tot_ca}->{tot_cb} | Spikes {tot_sa}->{tot_sb} | "
-            f"Crush {tot_cra}->{tot_crb} | Median Conf delta: {med_delta:+.1f}"
+            f"Totals: Conf {tot_ca}->{tot_cb} | Poke {tot_pka}->{tot_pkb} | Spikes {tot_sa}->{tot_sb} | "
+            f"Fold {tot_fla}->{tot_flb} | Crush {tot_cra}->{tot_crb} | Median Conf delta: {med_delta:+.1f}"
         ),
         "",
-        f"{'Shape [Pose]':<38} {'Status':<6} {'Conf':>10} {'Conf%':>6} {'MaxD':>12} {'Spk':>7} {'Crsh':>8}",
-        "-" * 95,
+        f"{'Shape [Pose]':<34} {'Status':<6} {'Conf':>10} {'Poke':>9} {'Conf%':>6} {'MaxD':>12} {'Spk':>7} {'Crsh':>8}",
+        "-" * 101,
     ])
 
     reg_rows = []
     for mk in missing_keys:
         ma = map_a[mk]
         c_str = f"{ma.get('pen_confirmed', 0)}->?"
+        pk_str = f"{ma.get('body_poke', 0)}->?"
         d_str = f"{float(ma.get('pen_max', 0.0)):.2f}->?"
         s_str = f"{ma.get('spike_verts', 0)}->?"
         cr_str = f"{ma.get('crush', 0)}->?"
         reg_rows.append(
-            f"{_short_label(ma)[:38]:<38} {'MISS':<6} {c_str:>10} {'?':>6} "
+            f"{_short_label(ma)[:34]:<34} {'MISS':<6} {c_str:>10} {pk_str:>9} {'?':>6} "
             f"{d_str:>12} {s_str:>7} {cr_str:>8}"
         )
     for it in reg_items:
@@ -798,7 +866,9 @@ def format_compare_report(
         "regressions": total_regressions,
         "totals": {
             "conf_a": tot_ca, "conf_b": tot_cb,
+            "poke_a": tot_pka, "poke_b": tot_pkb,
             "spikes_a": tot_sa, "spikes_b": tot_sb,
+            "fold_a": tot_fla, "fold_b": tot_flb,
             "crush_a": tot_cra, "crush_b": tot_crb,
             "median_conf_delta": med_delta,
         },
@@ -811,9 +881,13 @@ def format_compare_report(
                 "is_regression": it["is_regression"],
                 "display_pose": it["display_pose"],
                 "conf": [int(it["pose_a"].get("pen_confirmed", 0)), int(it["pose_b"].get("pen_confirmed", 0))],
+                "poke": [int(it["pose_a"].get("body_poke", 0)), int(it["pose_b"].get("body_poke", 0))],
+                "overhang": [int(it["pose_a"].get("pen_overhang", 0)), int(it["pose_b"].get("pen_overhang", 0))],
                 "max_d": [float(it["pose_a"].get("pen_max", 0.0)), float(it["pose_b"].get("pen_max", 0.0))],
                 "spikes": [int(it["pose_a"].get("spike_verts", 0)), int(it["pose_b"].get("spike_verts", 0))],
+                "fold": [int(it["pose_a"].get("fold_tris", 0)), int(it["pose_b"].get("fold_tris", 0))],
                 "crush": [int(it["pose_a"].get("crush", 0)), int(it["pose_b"].get("crush", 0))],
+                "worst_edge": [float(it["pose_a"].get("worst_edge_stretch", 0.0)), float(it["pose_b"].get("worst_edge_stretch", 0.0))],
             }
             for it in (reg_items + imp_items)
         ],

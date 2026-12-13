@@ -536,7 +536,7 @@ def score_osp_list(osp_items, pack, mode="fast", ref_lib=None, stress_poses=None
                     continue
 
                 def _pose_rank(s):
-                    return (s.pen_confirmed, s.pen_tris, s.pen_max, s.spike_verts, s.crush, s.worst_edge_stretch, s.body_poke)
+                    return (s.pen_confirmed, s.pen_tris, s.body_poke, s.pen_max, s.spike_verts, s.fold_tris, s.crush, s.worst_edge_stretch)
 
                 perm_poses = [s for s in per_pose if s.pose_key.split("@", 1)[0] not in temp_names]
                 temp_poses = [s for s in per_pose if s.pose_key.split("@", 1)[0] in temp_names]
@@ -554,8 +554,10 @@ def score_osp_list(osp_items, pack, mode="fast", ref_lib=None, stress_poses=None
                         "n_contact": worst_temp.n_contact,
                         "pen_confirmed": worst_temp.pen_confirmed,
                         "pen_max": round(worst_temp.pen_max, 4),
+                        "body_poke": worst_temp.body_poke,
                         "spike_verts": worst_temp.spike_verts,
                         "spike_max_dev": round(worst_temp.spike_max_dev, 3),
+                        "fold_tris": worst_temp.fold_tris,
                         "worst_edge_stretch": round(worst_temp.worst_edge_stretch, 2),
                     }
                 rec["per_pose"] = [
@@ -567,6 +569,9 @@ def score_osp_list(osp_items, pack, mode="fast", ref_lib=None, stress_poses=None
                         "pen_suspect": s.pen_suspect,
                         "pen_area_confirmed": round(s.pen_area_confirmed, 4),
                         "pen_tris": s.pen_tris,
+                        "pen_tris_legacy": s.pen_tris_legacy,
+                        "pen_face_samples": s.pen_face_samples,
+                        "pen_overhang": s.pen_overhang,
                         "pen_max": round(s.pen_max, 4),
                         "body_poke": s.body_poke,
                         "smear": s.smear,
@@ -575,6 +580,8 @@ def score_osp_list(osp_items, pack, mode="fast", ref_lib=None, stress_poses=None
                         "worst_edge_stretch": round(s.worst_edge_stretch, 2),
                         "spike_verts": s.spike_verts,
                         "spike_max_dev": round(s.spike_max_dev, 3),
+                        "fold_tris": s.fold_tris,
+                        "normal_spread": round(s.normal_spread, 1),
                     }
                     for s in per_pose
                 ]
@@ -1217,18 +1224,20 @@ def _find_matching_shapes(shape_index, want_ss, want_sh):
 
 def _judge_clip_label(s1):
     pct = (100.0 * s1.pen_confirmed / s1.n_contact) if s1.n_contact > 0 else 0.0
-    if s1.pen_confirmed == 0 and s1.pen_tris == 0:
+    if s1.pen_confirmed == 0 and s1.pen_tris == 0 and s1.body_poke == 0:
         return "clean"
-    if pct <= 1.5 or s1.pen_max <= 0.35:
+    if s1.body_poke >= 20:
+        return "clipping"
+    if (s1.pen_confirmed == 0 and s1.pen_tris == 0 and s1.body_poke > 0) or pct <= 1.5 or s1.pen_max <= 0.35:
         return "minor"
     return "clipping"
 
 
 def _judge_distort_label(s1):
     smear_pct = (100.0 * s1.smear / s1.tris_count) if s1.tris_count > 0 else 0.0
-    if s1.spike_verts > 0 or s1.worst_edge_stretch >= 8.0 or smear_pct >= 30.0:
+    if s1.spike_verts > 0 or s1.fold_tris >= 2 or (s1.worst_edge_stretch >= 8.0 and s1.stretch_edges > 0) or smear_pct >= 30.0:
         return "spiky"
-    if s1.crush >= 15 or smear_pct >= 12.0 or s1.worst_edge_stretch >= 4.0:
+    if s1.fold_tris >= 1 or s1.crush >= 15 or smear_pct >= 12.0 or s1.stretch_edges >= 2:
         return "minor"
     return "clean"
 
@@ -1390,8 +1399,8 @@ def _run_interactive_pick(args, pack, shape_index, ref_lib, pose_map, search_roo
     want = max(1, int(getattr(args, "count", 12) or 12))
     n_each = max(1, math.ceil(want / 3))
     picked, seen_k = [], set()
-    by_clip = sorted(pool, key=lambda e: (-e["s1"].pen_confirmed, -e["s1"].pen_max, e["sset"], e["shape"]))
-    by_dist = sorted(pool, key=lambda e: (-e["s1"].spike_verts, -e["s1"].crush, -e["s1"].worst_edge_stretch, -e["smear_pct"]))
+    by_clip = sorted(pool, key=lambda e: (-e["s1"].pen_confirmed, -e["s1"].body_poke, -e["s1"].pen_max, e["sset"], e["shape"]))
+    by_dist = sorted(pool, key=lambda e: (-e["s1"].spike_verts, -e["s1"].fold_tris, -e["s1"].crush, -e["s1"].worst_edge_stretch, -e["smear_pct"]))
     by_border = sorted(
         pool,
         key=lambda e: (
@@ -1422,7 +1431,7 @@ def _run_interactive_pick(args, pack, shape_index, ref_lib, pose_map, search_roo
         cl_str = ",".join(f"{c['label']}@{c['max_depth']:.2f}" for c in (s1.clusters or [])[:3]) or "none"
         print(f"\n[{idx}/{len(picked)}] {ev['sset']}  ::  {ev['shape']}  [{ev['zap_state']}]")
         print(f"    Preset: {view_tag} | Regions: {cl_str}")
-        print(f"    Judge : Clip={ev['clip_judge']} ({s1.pen_confirmed}v/{ev['pct']:.1f}%, maxD={s1.pen_max:.2f}) | Distort={ev['distort_judge']} (spk={s1.spike_verts}, crsh={s1.crush}, smr={ev['smear_pct']:.1f}%, wEdge={s1.worst_edge_stretch:.1f})")
+        print(f"    Judge : Clip={ev['clip_judge']} ({s1.pen_confirmed}v/{ev['pct']:.1f}%, poke={s1.body_poke}, maxD={s1.pen_max:.2f}) | Distort={ev['distort_judge']} (spk={s1.spike_verts}, fld={s1.fold_tris}, crsh={s1.crush}, smr={ev['smear_pct']:.1f}%, wEdge={s1.worst_edge_stretch:.1f})")
         while True:
             ans_c = input("    Your CLIP rating    [c=clean, m=minor, x=clipping, k=skip, q=save&quit]: ").strip().lower()
             if ans_c in ("k", "skip"):
@@ -1451,13 +1460,21 @@ def _run_interactive_pick(args, pack, shape_index, ref_lib, pose_map, search_roo
         items.append(entry)
 
     if items:
-        out_cfg = {"default_preset": (item_stub.get("preset") or "WinterOnBustier"), "default_scale": 1.0, "items": items}
         labels_path = clean_path_arg(args.labels)
+        if getattr(args, "append", False) and os.path.isfile(labels_path):
+            with open(labels_path, "r", encoding="utf-8") as f:
+                out_cfg = json.load(f)
+            existing = list(out_cfg.get("items", []))
+            seen_items = {(i.get("sliderset", ""), i.get("shape", ""), i.get("preset", ""), i.get("preset_xml", "")) for i in existing}
+            existing.extend(i for i in items if (i.get("sliderset", ""), i.get("shape", ""), i.get("preset", ""), i.get("preset_xml", "")) not in seen_items)
+            out_cfg["items"] = existing
+        else:
+            out_cfg = {"default_preset": (item_stub.get("preset") or "WinterOnBustier"), "default_scale": 1.0, "items": items}
         os.makedirs(os.path.dirname(os.path.abspath(labels_path)), exist_ok=True)
         with open(labels_path, "w", encoding="utf-8") as f:
             json.dump(out_cfg, f, indent=2)
             f.write("\n")
-        print(f"\n[✓] Saved {len(items)} triage label(s) -> {labels_path}")
+        print(f"\n[✓] Saved {len(out_cfg['items'])} triage label(s) -> {labels_path}")
 
 
 def cmd_validate(args):
@@ -1502,8 +1519,8 @@ def cmd_validate(args):
     run_id, run_dir = _create_unique_run_dir(prefix="validate_")
     results, lines = [], [
         f"# Judge Validation ({run_id}, zaps={zaps_mode})",
-        f"{'Outfit / Shape':<30} {'View':<10} {'Clip (O/J)':<15} {'Dist (O/J)':<15} {'MaxD':>5} {'Spk':>4} {'wEdg':>5}  Notes",
-        "-" * 110,
+        f"{'Outfit / Shape':<30} {'View':<10} {'Clip (O/J)':<15} {'Dist (O/J)':<15} {'MaxD':>5} {'Poke':>4} {'Spk':>4} {'Fld':>4} {'wEdg':>5}  Notes",
+        "-" * 116,
     ]
     clip_ok = clip_tot = dist_ok = dist_tot = 0
     exported_bodies = set()
@@ -1519,7 +1536,7 @@ def cmd_validate(args):
         candidates = _find_matching_shapes(shape_index, want_ss, want_sh)
         if not candidates:
             disp = want_sh or want_ss or "?"
-            lines.append(f"{disp[:30]:<30} {'?':<10} {owner_clip or '-'}/MISS        {owner_dist or '-'}/MISS        {'?':>5} {'?':>4} {'?':>5}  not found")
+            lines.append(f"{disp[:30]:<30} {'?':<10} {owner_clip or '-'}/MISS        {owner_dist or '-'}/MISS        {'?':>5} {'?':>4} {'?':>4} {'?':>4} {'?':>5}  not found")
             continue
 
         view_tag, view_w = _resolve_item_weights(it, labels_cfg, pose_map, search_roots)
@@ -1552,11 +1569,11 @@ def cmd_validate(args):
 
         if not per_shape_eval:
             disp = want_sh or want_ss or "?"
-            lines.append(f"{disp[:30]:<30} {view_tag[:10]:<10} {owner_clip or '-'}/MISS        {owner_dist or '-'}/MISS        {'?':>5} {'?':>4} {'?':>5}  no active cloth shapes")
+            lines.append(f"{disp[:30]:<30} {view_tag[:10]:<10} {owner_clip or '-'}/MISS        {owner_dist or '-'}/MISS        {'?':>5} {'?':>4} {'?':>4} {'?':>4} {'?':>5}  no active cloth shapes")
             continue
 
-        worst_c = max(per_shape_eval, key=lambda e: (clip_rank[e["clip_judge"]], e["s1"].pen_confirmed, e["s1"].pen_max))
-        worst_d = max(per_shape_eval, key=lambda e: (dist_rank[e["distort_judge"]], e["s1"].spike_verts, e["s1"].crush, e["s1"].worst_edge_stretch))
+        worst_c = max(per_shape_eval, key=lambda e: (clip_rank[e["clip_judge"]], e["s1"].pen_confirmed, e["s1"].body_poke, e["s1"].pen_max))
+        worst_d = max(per_shape_eval, key=lambda e: (dist_rank[e["distort_judge"]], e["s1"].spike_verts, e["s1"].fold_tris, e["s1"].crush, e["s1"].worst_edge_stretch))
         j_clip = worst_c["clip_judge"]
         j_dist = worst_d["distort_judge"]
 
@@ -1581,12 +1598,12 @@ def cmd_validate(args):
         if owner_clip and owner_clip != j_clip and ws1.clusters:
             notes.append("cl=" + ",".join(f"{c['label']}@{c['max_depth']:.2f}" for c in ws1.clusters[:2]))
         if owner_dist and owner_dist != j_dist:
-            notes.append(f"crsh={ds1.crush},smr={worst_d['smear_pct']:.0f}%")
+            notes.append(f"crsh={ds1.crush},smr={worst_d['smear_pct']:.0f}%,fld={ds1.fold_tris}")
 
         disp_name = worst_c["shape"] if want_sh else f"{worst_c['sset']} ({len(per_shape_eval)}s)"
         lines.append(
             f"{disp_name[:30]:<30} {view_tag[:10]:<10} {c_str:<15} {d_str:<15} "
-            f"{ws1.pen_max:>5.2f} {ds1.spike_verts:>4} {ds1.worst_edge_stretch:>5.1f}  {' '.join(notes)}"
+            f"{ws1.pen_max:>5.2f} {ws1.body_poke:>4} {ds1.spike_verts:>4} {ds1.fold_tris:>4} {ds1.worst_edge_stretch:>5.1f}  {' '.join(notes)}"
         )
         results.append({
             "sliderset": worst_c["sset"], "shape": (worst_c["shape"] if want_sh else "*"), "view": view_tag,
@@ -1867,6 +1884,7 @@ def build_parser():
     p_val.add_argument("--export-obj", default="", help="Export posed cloth & body .obj files into this folder")
     p_val.add_argument("--zaps", choices=("active", "all", "zapped"), default="active", help="Which outfit zap variants to pick/score (default: active)")
     p_val.add_argument("--pick", action="store_true", help="Auto-pick representative active shapes and prompt for Clip + Distort labels")
+    p_val.add_argument("--append", action="store_true", help="Append --pick labels into existing --labels file instead of overwriting")
     p_val.add_argument("--count", type=int, default=12, help="Number of shapes to pick during --pick (default: 12)")
     p_val.add_argument("--preset", default="", help="STRESS_PRESETS name for --pick (default: WinterOnBustier)")
     p_val.add_argument("--preset-xml", default="", help="BodySlide preset .xml for --pick")

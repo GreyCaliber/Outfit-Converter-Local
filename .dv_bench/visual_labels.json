@@ -85,6 +85,48 @@
       "clip_label": "clipping",
       "distort_label": "spiky",
       "preset_xml": "(HXR) WBB ASTM WGXXL1.2.xml"
+    },
+    {
+      "sliderset": "[BWY] DX Cassandra Frost Witch - Cuirass (Physics)",
+      "shape": "Robe",
+      "clip_label": "clean",
+      "distort_label": "clean",
+      "preset": "PlusOnBaphomet"
+    },
+    {
+      "sliderset": "[Odd] Queen Marika's Dress (UniBoob) CBBE 3BA",
+      "shape": "QueenMarika_Dress_ClothInside",
+      "clip_label": "clean",
+      "distort_label": "clean",
+      "preset": "PlusOnBaphomet"
+    },
+    {
+      "sliderset": "[Odd] Queen Marika's Dress (UniBoob) CBBE 3BA",
+      "shape": "QueenMarika_Dress_Neck",
+      "clip_label": "clean",
+      "distort_label": "clean",
+      "preset": "PlusOnBaphomet"
+    },
+    {
+      "sliderset": "Bikini Replacer (TEWOBA) - Imperial Medium Armor (3BA)",
+      "shape": "Cloak-upper",
+      "clip_label": "clean",
+      "distort_label": "spiky",
+      "preset": "PlusOnBaphomet"
+    },
+    {
+      "sliderset": "Bikini Replacer - Blades Armor (3BA)",
+      "shape": "T4",
+      "clip_label": "minor",
+      "distort_label": "spiky",
+      "preset": "PlusOnBaphomet"
+    },
+    {
+      "sliderset": "Bikini Replacer - Steel Pauldron Armor (3BA)",
+      "shape": "Breastplate (Bouncy)",
+      "clip_label": "clipping",
+      "distort_label": "minor",
+      "preset": "PlusOnBaphomet"
     }
   ]
 }

@@ -269,7 +269,7 @@ class TestMetrics(unittest.TestCase):
 
 class TestSpikes(unittest.TestCase):
     def test_judge_version_1_1(self):
-        self.assertEqual(Metrics.JUDGE_VERSION, "1.2")
+        self.assertEqual(Metrics.JUDGE_VERSION, "1.3")
 
     def test_single_flung_vertex(self):
         xs = np.arange(5, dtype=np.float64)
