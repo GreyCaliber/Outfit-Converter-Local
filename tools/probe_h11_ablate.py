@@ -1,4 +1,3 @@
-import copy
 import json
 import os
 import sys
@@ -20,10 +19,8 @@ import MorphEngine as ME
 
 
 TARGET_SPECS = [
-    ("Bikini Rep-Steel P Armor(3BA).osp", {"Tas 1 armor", "Tas 1 back", "S1L"}),
+    ("Bikini Rep-Steel P Armor(3BA).osp", {"Tas 1 armor", "Tas 1 back"}),
     ("Bikini Rep-Nordic Carved(3BA).osp", {"Tas 2"}),
-    ("Bikini Rep-Imp Light(3BA).osp", {"T1-strap"}),
-    ("Bikini Rep-Blades Armor(3BA).osp", {"T4"}),
 ]
 
 
@@ -60,23 +57,26 @@ def _make_smoother(mode):
             sd_init = np.einsum("ij,ij->i", base_off + delta, bound_norms)
             rsd = binding["base_signed"]
 
-            if mode == "h11_v1":
-                guard = np.ones(len(delta), dtype=bool)
-                sd_floor = np.minimum(sd_init, rsd)
-            elif mode == "clear_06":
-                guard = (sd_init > 0.06) & (rsd > 0.06)
-                sd_floor = np.minimum(sd_init, np.minimum(rsd, 0.06))
-            elif mode == "clear_targ":
-                guard = (sd_init > 0.06) & (rsd > 0.06)
-                sd_floor = np.minimum(sd_init, np.minimum(rsd, binding["target_clearance"]))
-            elif mode == "coarse2_v1":
+            eu, ev = topo["edges_u"], topo["edges_v"]
+            max_v_e = np.zeros(len(delta), dtype=np.float32)
+            if len(eu) > 0:
+                elen = np.linalg.norm(armor_verts[eu] - armor_verts[ev], axis=1)
+                np.maximum.at(max_v_e, eu, elen)
+
+            if mode == "coarse2_v1":
                 guard = avg_e >= 2.0
                 sd_floor = np.minimum(sd_init, rsd)
-            elif mode == "coarse15_targ":
-                guard = (avg_e >= 1.5) & (sd_init > 0.06) & (rsd > 0.06)
+            elif mode == "coarse2_06":
+                guard = (avg_e >= 2.0) & (sd_init > 0.06) & (rsd > 0.06)
+                sd_floor = np.minimum(sd_init, np.minimum(rsd, 0.06))
+            elif mode == "coarse2_targ":
+                guard = (avg_e >= 2.0) & (sd_init > 0.06) & (rsd > 0.06)
                 sd_floor = np.minimum(sd_init, np.minimum(rsd, binding["target_clearance"]))
-            elif mode == "coarse15_v1":
-                guard = avg_e >= 1.5
+            elif mode == "coarse3max_targ":
+                guard = (max_v_e >= 3.0) & (sd_init > 0.06) & (rsd > 0.06)
+                sd_floor = np.minimum(sd_init, np.minimum(rsd, binding["target_clearance"]))
+            elif mode == "coarse3max_v1":
+                guard = max_v_e >= 3.0
                 sd_floor = np.minimum(sd_init, rsd)
             else:
                 raise ValueError(mode)
@@ -127,7 +127,6 @@ def _fmt(sc):
 
 
 def main():
-    t0 = time.perf_counter()
     ref = ME.ReferenceSliderLibrary(Config.REF_BODY_OSP_PATH, Config.REF_SLIDERSET_NAME)
     eng = ME.MorphConformEngine(ref)
     stress_poses = Converter.resolve_stress_poses(Config.STRESS_PRESETS)
@@ -185,11 +184,7 @@ def main():
                 topo = ME.build_mesh_topology(v, n, tr)
                 binding = eng.compute_armor_binding(v, n, tr)
                 sg = Converter.ShapeGeom(v, n, tr, topo, binding, False, xf)
-
-                init_deltas = {}
-                init_edit = set()
-                to_synth = []
-                to_upgrade = []
+                init_deltas, to_synth, to_upgrade = {}, [], []
                 for sname in sorted(needed | set(existing_sliders)):
                     if Config.should_ignore_slider(sname):
                         continue
@@ -223,14 +218,18 @@ def main():
                         init_deltas[sname] = dense
                 loaded_shapes.append((f"{osp_name.split('.')[0]}/{tn}", sg, init_deltas, to_synth, to_upgrade))
 
-    modes = ("h9b_unguarded", "h11_v1", "clear_06", "clear_targ", "coarse2_v1", "coarse15_v1", "coarse15_targ")
+    modes = ("h9b_unguarded", "coarse2_v1", "coarse2_06", "coarse2_targ", "coarse3max_targ", "coarse3max_v1")
     orig_fn = ME.MorphConformEngine._smooth_delta_outliers
+    eu_map = {}
+    for label, sg, *_ in loaded_shapes:
+        eu_map[label] = Metrics.unique_edges(sg.tris)
+
     try:
         for label, sg, init_deltas, to_synth, to_upgrade in loaded_shapes:
             print(f"\n=== {label} (v={len(sg.verts)}, ae_med={np.median(sg.topo['avg_edge_len']):.2f}) ===")
+            eu, ev = eu_map[label]
             for mode in modes:
                 ME.MorphConformEngine._smooth_delta_outliers = _make_smoother(mode)
-                # clear cached charm/svec/couples from binding? binding cache is invariant across modes
                 deltas = {k: v.copy() for k, v in init_deltas.items()}
                 edit = set()
                 for sname in to_synth:
@@ -269,12 +268,32 @@ def main():
                 )
                 by_pk = {sc.pose_key: sc for sc in scores}
                 print(
-                    f"  {mode:<15} BXL={_fmt(by_pk['BustierXL']):<22} "
+                    f"  {mode:<16} BXL={_fmt(by_pk['BustierXL']):<22} "
                     f"POB={_fmt(by_pk['PlusOnBaphomet']):<22} SSBBW3={_fmt(by_pk['SSBBW3'])}"
                 )
+                if "Tas 2" in label and mode in ("h9b_unguarded", "coarse2_v1", "coarse3max_targ"):
+                    for pk in ("SSBBW3", "PlusOnBaphomet"):
+                        sp = Metrics.compute_spikes(sg.verts, posed_map[pk], eu=eu, ev=ev)
+                        s_idx = np.where(sp["spiky"])[0]
+                        if len(s_idx):
+                            top_v = s_idx[np.argsort(-sp["vert_dev"][s_idx])[:5]]
+                            det = []
+                            for vi in top_v:
+                                ae_v = float(sg.topo["avg_edge_len"][vi])
+                                nbrs = np.concatenate((ev[eu == vi], eu[ev == vi]))
+                                movers = sorted(
+                                    (
+                                        (float(np.linalg.norm(float(w) * (deltas[sn][vi] - deltas[sn][nbrs].mean(axis=0)))), sn, float(w))
+                                        for sn, w in eval_poses[pk].items()
+                                        if sn in deltas and len(nbrs)
+                                    ),
+                                    reverse=True,
+                                )[:2]
+                                mstr = ",".join(f"{sn}:{m:.1f}" for m, sn, _ in movers)
+                                det.append(f"v{vi}(ae={ae_v:.2f},dev={sp['vert_dev'][vi]:.1f},[{mstr}])")
+                            print(f"    -> {pk} spikes ({len(s_idx)}): " + " ".join(det))
     finally:
         ME.MorphConformEngine._smooth_delta_outliers = orig_fn
-    print(f"\n[done in {time.perf_counter() - t0:.1f}s]")
 
 
 if __name__ == "__main__":
