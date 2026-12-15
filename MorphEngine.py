@@ -2179,7 +2179,7 @@ class MorphConformEngine:
             & (bound_base_pt[:, 1] >= 1.5)
         )
 
-        follow_couples = self._get_tube_couples(armor_verts, topo, binding, armor_normals=armor_normals) if full_edge_sampling else None
+        follow_couples = self._get_tube_couples(armor_verts, topo, binding, armor_normals=armor_normals)
         tube_couples = None
         if follow_couples is not None:
             keep_f = active_region[follow_couples[0]] | active_region[follow_couples[1]]
@@ -2601,19 +2601,7 @@ class MorphConformEngine:
                 max_push=1.5, max_step=1.0, num_iters=1, full_edge_sampling=False,
                 allow_cleav_rescue=not is_midline_pull,
             )
-            if np.max(np.abs(push)) > 1e-4:
-                if topo is not None:
-                    moved = np.linalg.norm(push, axis=1) > 1e-4
-                    if np.any(moved):
-                        ring = adjusted_ring(moved, topo, hops=2)
-                        knot_m = self._get_cleav_knot_mask(armor_verts, topo)
-                        if knot_m is not None:
-                            ring &= (~knot_m)
-                        if np.any(ring):
-                            push = smooth_deltas_cohesive(push, topo, mask=ring, iterations=2, factor=0.45)
-                out = existing_delta + rigidify_push(push, topo, binding=binding)
-            else:
-                out = existing_delta
+            out = existing_delta + rigidify_push(push, topo, binding=binding) if np.max(np.abs(push)) > 1e-4 else existing_delta
             out = self.solve_cleavage_bridge(
                 armor_verts, out, topo, binding=binding, apply_anchors=False,
                 slider_name=slider_name, clamp_midline=clamp_mid,
