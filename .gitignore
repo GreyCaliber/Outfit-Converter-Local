@@ -36,3 +36,9 @@ Desktop.ini
 *.obj
 .dv_bench/ablate_latest.txt
 pasta.bat
+
+# --- Web Workbench ---
+node_modules/
+dist/
+.env
+

@@ -575,13 +575,13 @@ def limit_pose_stretch(
     iters=8, floor=0.25, binding=None, min_len=7.5, min_dev=3.0,
     target_sliders=None, max_edge_add=None,
 ):
-    if topo is None or max_ratio <= 0 or len(verts) < 150 or len(topo["edges_u"]) == 0:
+    if topo is None or max_ratio <= 0 or len(verts) < 4 or len(topo["edges_u"]) == 0:
         return []
     active = [
         s for s in sorted(editable_sliders)
         if (target_sliders is None or s in target_sliders)
         and s in shape_deltas
-        and abs(float(pose_weights.get(s, 0.0))) >= 0.30
+        and abs(float(pose_weights.get(s, 0.0))) >= 0.25
     ]
     if not active:
         return []
@@ -618,7 +618,9 @@ def limit_pose_stretch(
         np.add.at(nb_sum, ev, target[eu])
         nb_avg = nb_sum * inv_deg
         dev_mag = np.linalg.norm(target - nb_avg, axis=1)
-        outward_peak = np.linalg.norm(target, axis=1) > np.linalg.norm(nb_avg, axis=1) + 0.50
+        t_mag = np.linalg.norm(target, axis=1)
+        nb_mag = np.linalg.norm(nb_avg, axis=1)
+        outward_peak = (t_mag > nb_mag + 0.25) | ((t_mag > 0.25) & (dev_mag > np.maximum(min_dev, 0.75 * nb_mag)))
         flag = (bad_cnt >= 2) & (dev_mag > min_dev) & outward_peak
         if knot_mask is not None:
             flag &= (~knot_mask)
@@ -1749,8 +1751,15 @@ class MorphConformEngine:
         base_d = near_w[:, None] * tri_d + (1.0 - near_w[:, None]) * idw_d
 
         morph_n = normalize_rows(np.einsum("nk,nkj->nj", binding["tri_bary"], morphed_body_normals[binding["tri_vert_idx"]]))
-        n_diff = morph_n - binding["bound_rest_norm"]
-        rot_corr = (near_w * binding["h_pos"])[:, None] * n_diff
+        rest_n = binding["bound_rest_norm"]
+        inv_n = (
+            (np.einsum("ij,ij->i", morph_n, rest_n) < 0.20)
+            | (((rest_n @ self.ref.fwd_dir) > 0.20) & ((morph_n @ self.ref.fwd_dir) < -0.20))
+        )
+        if np.any(inv_n):
+            morph_n[inv_n] = rest_n[inv_n]
+        n_diff = morph_n - rest_n
+        rot_corr = (near_w * np.minimum(binding["h_pos"], 2.0))[:, None] * n_diff
         return (base_d + rot_corr).astype(np.float32)
 
     def _query_surface_penetration(
@@ -1953,7 +1962,7 @@ class MorphConformEngine:
             sd_nb = self._query_body_signed_dist_pts(armor_verts[sp_idx] + nb_avg[sp_idx], body_surf)
             out_pull = (sd_p > min_clear) & (sd_p > sd_nb + 0.50)
             in_pull = (sd_p < min_clear) & (sd_nb > sd_p + 0.50)
-            tan_pull = (vert_dev[sp_idx] >= 3.5) & (sd_nb >= min_clear)
+            tan_pull = (vert_dev[sp_idx] >= 3.5) & (sd_nb >= 0.15)
             frac = np.where(
                 in_pull | tan_pull, 1.0,
                 np.where(
@@ -2380,27 +2389,6 @@ class MorphConformEngine:
                                         push_cnt += wt * np.bincount(idx_ok, minlength=n_v)
                                         for ax in range(3):
                                             push_sum[:, ax] += wt * np.bincount(idx_ok, weights=vh_ok[:, ax], minlength=n_v)
-                    if np.any(c_pen):
-                        c_vecs = (np.clip(c_depth, 0.0, min(2.5, step_cap))[:, None] * c_hit_norms).astype(np.float64)
-                        c_map = (
-                            ((0, 0.75), (1, 0.25)), ((0, 0.25), (1, 0.75)),
-                            ((1, 0.75), (2, 0.25)), ((1, 0.25), (2, 0.75)),
-                            ((2, 0.75), (0, 0.25)), ((2, 0.25), (0, 0.75)),
-                            ((0, 0.50), (1, 0.25), (2, 0.25)),
-                            ((0, 0.25), (1, 0.50), (2, 0.25)),
-                            ((0, 0.25), (1, 0.25), (2, 0.50)),
-                        )
-                        for blk, cw in enumerate(c_map):
-                            sl = slice(blk * C, (blk + 1) * C)
-                            m_blk = c_pen[sl]
-                            if np.any(m_blk):
-                                tris_hit = c_tris[m_blk]
-                                vecs_hit = c_vecs[sl][m_blk]
-                                for c, wt in cw:
-                                    idx_c = tris_hit[:, c]
-                                    push_cnt += wt * np.bincount(idx_c, minlength=n_v)
-                                    for ax in range(3):
-                                        push_sum[:, ax] += wt * np.bincount(idx_c, weights=vecs_hit[:, ax], minlength=n_v)
                     touched = np.where(push_cnt > 0)[0]
                     if len(touched) > 0:
                         cnt_c += len(touched)
@@ -2478,15 +2466,21 @@ class MorphConformEngine:
                         curr_armor[fc_hit] += fc_step
                         adjusted_mask[fc_hit] = True
 
-            # Cleavage crevice guard: zero out lateral X push inside the cleavage corridor
+            # Cleavage crevice guard: smoothly taper lateral X push inside the cleavage corridor
+            ax_c = np.abs(armor_verts[:, 0])
+            az_c = armor_verts[:, 2]
             in_cleav_corridor = (
-                (np.abs(armor_verts[:, 0]) < 2.5)
+                (ax_c < 2.8)
                 & (armor_verts[:, 1] >= 4.0)
-                & (armor_verts[:, 2] >= 92.0)
-                & (armor_verts[:, 2] <= self.ref.chest_z_max + 1.0)
+                & (az_c >= 91.0)
+                & (az_c <= self.ref.chest_z_max + 1.5)
             )
             if np.any(in_cleav_corridor):
-                iter_push[in_cleav_corridor, 0] = 0.0
+                wx = np.clip((ax_c[in_cleav_corridor] - 2.0) / 0.8, 0.0, 1.0)
+                wz_lo = np.clip((az_c[in_cleav_corridor] - 91.0) / 1.5, 0.0, 1.0)
+                wz_hi = np.clip((self.ref.chest_z_max + 1.5 - az_c[in_cleav_corridor]) / 1.5, 0.0, 1.0)
+                x_keep = 1.0 - (1.0 - wx) * wz_lo * wz_hi
+                iter_push[in_cleav_corridor, 0] *= x_keep
 
             total_push += iter_push
             if np.max(np.abs(iter_push)) < 1e-4:
@@ -2510,9 +2504,9 @@ class MorphConformEngine:
                         dev = np.linalg.norm(pinned - nb_mean, axis=1)
                         nb_mag = np.linalg.norm(nb_mean, axis=1)
                         avg_e = topo["avg_edge_len"][smooth_adj]
-                        outlier_thresh = np.maximum(2.00, np.minimum(3.50, 1.50 * avg_e))
-                        dir_thresh = np.maximum(3.00, 2.00 * avg_e)
-                        is_outlier = has_nbr & (dev > outlier_thresh) & ((old_mag > nb_mag + 1.50) | (dev > dir_thresh))
+                        outlier_thresh = np.maximum(0.85, np.minimum(2.20, 0.90 * avg_e))
+                        dir_thresh = np.maximum(1.50, 1.35 * avg_e)
+                        is_outlier = has_nbr & (dev > outlier_thresh) & ((old_mag > nb_mag + 0.75) | (dev > dir_thresh))
                         restore &= (~is_outlier)
                     if np.any(restore):
                         a_idx = np.where(smooth_adj)[0][restore]
@@ -2531,9 +2525,9 @@ class MorphConformEngine:
                     old_mag = np.linalg.norm(cur_adj, axis=1)
                     nb_mag = np.linalg.norm(nb_mean, axis=1)
                     avg_e = topo["avg_edge_len"][smooth_adj]
-                    outlier_thresh = np.maximum(2.00, np.minimum(3.50, 1.50 * avg_e))
-                    dir_thresh = np.maximum(3.00, 2.00 * avg_e)
-                    is_outlier = has_nbr & (dev > outlier_thresh) & ((old_mag > nb_mag + 1.50) | (dev > dir_thresh))
+                    outlier_thresh = np.maximum(0.85, np.minimum(2.20, 0.90 * avg_e))
+                    dir_thresh = np.maximum(1.50, 1.35 * avg_e)
+                    is_outlier = has_nbr & (dev > outlier_thresh) & ((old_mag > nb_mag + 0.75) | (dev > dir_thresh))
                     if not np.any(is_outlier):
                         break
                     out_idx = np.where(smooth_adj)[0][is_outlier]
@@ -2602,7 +2596,7 @@ class MorphConformEngine:
                 armor_verts, armor_normals, armor_tris, topo, binding,
                 body_surf, armor_verts + existing_delta,
                 max_push=1.5, max_step=1.0, num_iters=1, full_edge_sampling=False,
-                allow_cleav_rescue=not is_midline_pull,
+                allow_cleav_rescue=not is_midline_pull, smooth_outliers=True,
             )
             out = existing_delta + rigidify_push(push, topo, binding=binding) if np.max(np.abs(push)) > 1e-4 else existing_delta
             out = self.solve_cleavage_bridge(
@@ -2641,7 +2635,7 @@ class MorphConformEngine:
                 body_surf, armor_verts + base_delta,
                 max_push=max_push, max_step=max_step,
                 num_iters=(2 if big_single else 1), full_edge_sampling=big_single,
-                allow_cleav_rescue=not is_midline_pull, smooth_outliers=big_single,
+                allow_cleav_rescue=not is_midline_pull, smooth_outliers=True,
             )
             out = base_delta + push
             out = self.solve_cleavage_bridge(
@@ -2744,9 +2738,11 @@ class MorphConformEngine:
                         m_fb = needs_fb & on_back
                         scale[m_fb] = w / bk_w_sq
                 delta_add = residual_push * scale[:, None]
-                if w < 0.50:
-                    lim = max(2.5, 2.0 / max(w, 0.20))
-                    delta_add = np.clip(delta_add, -lim, lim)
+                lim = min(4.0, max(1.8, 1.6 / max(w, 0.25)))
+                da_norm = np.linalg.norm(delta_add, axis=1, keepdims=True)
+                over_da = da_norm[:, 0] > lim
+                if np.any(over_da):
+                    delta_add[over_da] *= (lim / da_norm[over_da])
                 if np.max(np.abs(delta_add)) > 1e-6:
                     if tube_couples is not None:
                         c_in, c_out = tube_couples
