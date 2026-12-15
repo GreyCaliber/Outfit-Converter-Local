@@ -1128,8 +1128,11 @@ class MorphConformEngine:
             is_midline_pull = float(np.mean(inward_x)) > 0.20 and mean_norm_dot < 0.25
         return is_inward, is_midline_pull
 
-    def _smooth_delta_outliers(self, delta, topo, knot_mask=None, iters=2):
-        """Relaxes isolated 1-ring single-vertex jumps in transported base deltas."""
+    def _smooth_delta_outliers(
+        self, delta, topo, knot_mask=None, iters=2,
+        armor_verts=None, binding=None, body_surf=None,
+    ):
+        """Relaxes isolated 1-ring single-vertex jumps in transported base deltas without pulling curved vertices inward below rest clearance."""
         if topo is None or topo.get("adj_norm") is None or len(delta) == 0:
             return delta
         A = topo["adj_norm"]
@@ -1138,6 +1141,28 @@ class MorphConformEngine:
             return delta
         avg_e = topo["avg_edge_len"]
         thresh = np.maximum(0.60, np.minimum(1.80, 0.80 * avg_e))
+
+        sd_ctx = None
+        if armor_verts is not None and binding is not None and len(armor_verts) == len(delta):
+            if body_surf is not None:
+                morphed_body, morphed_norms = body_surf[0], body_surf[1]
+                bound_pts = np.einsum("nk,nkj->nj", binding["tri_bary"], morphed_body[binding["tri_vert_idx"]])
+                bound_norms = normalize_rows(np.einsum("nk,nkj->nj", binding["tri_bary"], morphed_norms[binding["tri_vert_idx"]]))
+                rest_bound_norms = binding["bound_rest_norm"]
+                norm_inverted = np.einsum("ij,ij->i", bound_norms, rest_bound_norms) < 0.20
+                fwd_dir = getattr(getattr(self, "ref", None), "fwd_dir", None)
+                if fwd_dir is not None:
+                    norm_inverted |= ((rest_bound_norms @ fwd_dir) > 0.20) & ((bound_norms @ fwd_dir) < -0.20)
+                if np.any(norm_inverted):
+                    bound_norms[norm_inverted] = rest_bound_norms[norm_inverted]
+            else:
+                bound_pts = binding["bound_base_pt"]
+                bound_norms = binding["bound_rest_norm"]
+            base_off = armor_verts - bound_pts
+            sd_init = np.einsum("ij,ij->i", base_off + delta, bound_norms)
+            sd_floor = np.minimum(sd_init, binding["base_signed"])
+            sd_ctx = (base_off, bound_norms, sd_floor)
+
         out = delta.copy()
         for _ in range(iters):
             nb_mean = A @ out
@@ -1147,7 +1172,27 @@ class MorphConformEngine:
                 mask &= (~knot_mask)
             if not np.any(mask):
                 break
-            out[mask] = 0.5 * out[mask] + 0.5 * nb_mean[mask]
+            if sd_ctx is not None:
+                base_off, bound_norms, sd_floor = sd_ctx
+                m_idx = np.where(mask)[0]
+                sd_cur = np.einsum("ij,ij->i", base_off[m_idx] + out[m_idx], bound_norms[m_idx])
+                sd_nb = np.einsum("ij,ij->i", base_off[m_idx] + nb_mean[m_idx], bound_norms[m_idx])
+                inward_drop = (sd_nb < sd_cur) & (0.5 * (sd_cur + sd_nb) < sd_floor[m_idx])
+                alpha = np.full(len(m_idx), 0.5, dtype=out.dtype)
+                if np.any(inward_drop):
+                    alpha[inward_drop] = np.clip(
+                        (sd_cur[inward_drop] - sd_floor[m_idx][inward_drop])
+                        / np.maximum(sd_cur[inward_drop] - sd_nb[inward_drop], 1e-6),
+                        0.0, 0.5,
+                    )
+                keep = alpha > 1e-4
+                if not np.any(keep):
+                    break
+                k_idx = m_idx[keep]
+                a_k = alpha[keep][:, None]
+                out[k_idx] = (1.0 - a_k) * out[k_idx] + a_k * nb_mean[k_idx]
+            else:
+                out[mask] = 0.5 * out[mask] + 0.5 * nb_mean[mask]
         return out
 
     def _get_cleav_knot_mask(self, armor_verts, topo):
@@ -2582,7 +2627,10 @@ class MorphConformEngine:
                     base_delta = smooth_deltas_cohesive(base_delta, topo, mask=floating_moved, iterations=2, factor=0.45)
             if not is_body and topo is not None:
                 knot_m = self._get_cleav_knot_mask(armor_verts, topo)
-                base_delta = self._smooth_delta_outliers(base_delta, topo, knot_mask=knot_m)
+                base_delta = self._smooth_delta_outliers(
+                    base_delta, topo, knot_mask=knot_m,
+                    armor_verts=armor_verts, binding=binding, body_surf=body_surf,
+                )
             max_push, max_step = 2.5, 1.5
         else:
             self._ensure_active_charms(topo, binding)
