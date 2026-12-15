@@ -1,7 +1,6 @@
 import json
 import os
 import sys
-import time
 import numpy as np
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -19,7 +18,7 @@ import MorphEngine as ME
 
 
 TARGET_SPECS = [
-    ("Bikini Rep-Steel P Armor(3BA).osp", {"Tas 1 back"}),
+    ("Bikini Rep-Steel P Armor(3BA).osp", {"Tas 1 armor", "Tas 1 back"}),
     ("Bikini Rep-Nordic Carved(3BA).osp", {"Tas 2"}),
     ("Bikini Rep-Imp Light(3BA).osp", {"T1-strap"}),
     ("Bikini Rep-Blades Armor(3BA).osp", {"G1"}),
@@ -65,24 +64,19 @@ def _make_smoother(mode):
                 elen = np.linalg.norm(armor_verts[eu] - armor_verts[ev], axis=1)
                 np.maximum.at(max_v_e, eu, elen)
 
-            if mode == "coarse2_v1":
-                guard = avg_e >= 2.0
-                sd_floor = np.minimum(sd_init, rsd)
-            elif mode == "coarse2_06":
-                guard = (avg_e >= 2.0) & (sd_init > 0.06) & (rsd > 0.06)
+            base_ok = (sd_init > 0.06) & (rsd > 0.06)
+            if mode in ("c3m_06_norm", "c3m_06_ndom"):
+                guard = (max_v_e >= 3.0) & base_ok
                 sd_floor = np.minimum(sd_init, np.minimum(rsd, 0.06))
-            elif mode == "coarse2_targ":
-                guard = (avg_e >= 2.0) & (sd_init > 0.06) & (rsd > 0.06)
+            elif mode in ("c3m_targ_norm", "c3m_targ_ndom"):
+                guard = (max_v_e >= 3.0) & base_ok
                 sd_floor = np.minimum(sd_init, np.minimum(rsd, binding["target_clearance"]))
-            elif mode == "coarse3max_06":
-                guard = (max_v_e >= 3.0) & (sd_init > 0.06) & (rsd > 0.06)
+            elif mode == "ae25_06":
+                guard = (avg_e >= 2.5) & base_ok
                 sd_floor = np.minimum(sd_init, np.minimum(rsd, 0.06))
-            elif mode == "coarse3max_targ":
-                guard = (max_v_e >= 3.0) & (sd_init > 0.06) & (rsd > 0.06)
-                sd_floor = np.minimum(sd_init, np.minimum(rsd, binding["target_clearance"]))
-            elif mode == "coarse3max_v1":
-                guard = max_v_e >= 3.0
-                sd_floor = np.minimum(sd_init, rsd)
+            elif mode == "ae30_06":
+                guard = (avg_e >= 3.0) & base_ok
+                sd_floor = np.minimum(sd_init, np.minimum(rsd, 0.06))
             else:
                 raise ValueError(mode)
             sd_ctx = (base_off, bound_norms, sd_floor, guard)
@@ -99,27 +93,48 @@ def _make_smoother(mode):
             if sd_ctx is not None:
                 base_off, bound_norms, sd_floor, guard = sd_ctx
                 m_idx = np.where(mask)[0]
-                alpha = np.full(len(m_idx), 0.5, dtype=out.dtype)
                 g = guard[m_idx]
-                if np.any(g):
-                    gi = m_idx[g]
-                    sd_cur = np.einsum("ij,ij->i", base_off[gi] + out[gi], bound_norms[gi])
-                    sd_nb = np.einsum("ij,ij->i", base_off[gi] + nb_mean[gi], bound_norms[gi])
-                    drop = (sd_nb < sd_cur) & (0.5 * (sd_cur + sd_nb) < sd_floor[gi])
-                    if np.any(drop):
-                        a_g = alpha[g]
-                        a_g[drop] = np.clip(
-                            (sd_cur[drop] - sd_floor[gi][drop]) / np.maximum(sd_cur[drop] - sd_nb[drop], 1e-6),
-                            0.0,
-                            0.5,
-                        )
-                        alpha[g] = a_g
-                keep = alpha > 1e-4
-                if not np.any(keep):
-                    break
-                k_idx = m_idx[keep]
-                a_k = alpha[keep][:, None]
-                out[k_idx] = (1.0 - a_k) * out[k_idx] + a_k * nb_mean[k_idx]
+                if mode.endswith("_norm"):
+                    if np.any(g):
+                        gi = m_idx[g]
+                        bn = bound_norms[gi]
+                        sd_cur = np.einsum("ij,ij->i", base_off[gi] + out[gi], bn)
+                        step = 0.5 * (nb_mean[gi] - out[gi])
+                        step_n = np.einsum("ij,ij->i", step, bn)
+                        step_t = step - step_n[:, None] * bn
+                        min_sn = np.minimum(0.0, sd_floor[gi] - sd_cur)
+                        step_n = np.where(step_n < min_sn, min_sn, step_n)
+                        out[gi] += step_t + step_n[:, None] * bn
+                    if np.any(~g):
+                        ng = m_idx[~g]
+                        out[ng] = 0.5 * out[ng] + 0.5 * nb_mean[ng]
+                else:
+                    alpha = np.full(len(m_idx), 0.5, dtype=out.dtype)
+                    if np.any(g):
+                        gi = m_idx[g]
+                        bn = bound_norms[gi]
+                        sd_cur = np.einsum("ij,ij->i", base_off[gi] + out[gi], bn)
+                        sd_nb = np.einsum("ij,ij->i", base_off[gi] + nb_mean[gi], bn)
+                        step = 0.5 * (nb_mean[gi] - out[gi])
+                        step_n = np.einsum("ij,ij->i", step, bn)
+                        step_t = np.linalg.norm(step - step_n[:, None] * bn, axis=1)
+                        drop = (sd_nb < sd_cur) & (0.5 * (sd_cur + sd_nb) < sd_floor[gi])
+                        if mode.endswith("_ndom"):
+                            drop &= (np.abs(step_n) > step_t)
+                        if np.any(drop):
+                            a_g = alpha[g]
+                            a_g[drop] = np.clip(
+                                (sd_cur[drop] - sd_floor[gi][drop]) / np.maximum(sd_cur[drop] - sd_nb[drop], 1e-6),
+                                0.0,
+                                0.5,
+                            )
+                            alpha[g] = a_g
+                    keep = alpha > 1e-4
+                    if not np.any(keep):
+                        break
+                    k_idx = m_idx[keep]
+                    a_k = alpha[keep][:, None]
+                    out[k_idx] = (1.0 - a_k) * out[k_idx] + a_k * nb_mean[k_idx]
             else:
                 out[mask] = 0.5 * out[mask] + 0.5 * nb_mean[mask]
         return out
@@ -223,16 +238,11 @@ def main():
                         init_deltas[sname] = dense
                 loaded_shapes.append((f"{osp_name.split('.')[0]}/{tn}", sg, init_deltas, to_synth, to_upgrade))
 
-    modes = ("h9b_unguarded", "coarse2_06", "coarse3max_06", "coarse3max_targ", "coarse3max_v1", "coarse2_v1")
+    modes = ("h9b_unguarded", "c3m_06_norm", "c3m_targ_norm", "c3m_06_ndom", "c3m_targ_ndom", "ae25_06", "ae30_06")
     orig_fn = ME.MorphConformEngine._smooth_delta_outliers
-    eu_map = {}
-    for label, sg, *_ in loaded_shapes:
-        eu_map[label] = Metrics.unique_edges(sg.tris)
-
     try:
         for label, sg, init_deltas, to_synth, to_upgrade in loaded_shapes:
             print(f"\n=== {label} (v={len(sg.verts)}, ae_med={np.median(sg.topo['avg_edge_len']):.2f}) ===")
-            eu, ev = eu_map[label]
             for mode in modes:
                 ME.MorphConformEngine._smooth_delta_outliers = _make_smoother(mode)
                 deltas = {k: v.copy() for k, v in init_deltas.items()}
@@ -276,27 +286,6 @@ def main():
                     f"  {mode:<16} BXL={_fmt(by_pk['BustierXL']):<22} "
                     f"POB={_fmt(by_pk['PlusOnBaphomet']):<22} SSBBW3={_fmt(by_pk['SSBBW3'])}"
                 )
-                if "Tas 2" in label and mode in ("h9b_unguarded", "coarse2_v1", "coarse3max_targ"):
-                    for pk in ("SSBBW3", "PlusOnBaphomet"):
-                        sp = Metrics.compute_spikes(sg.verts, posed_map[pk], eu=eu, ev=ev)
-                        s_idx = np.where(sp["spike_mask"])[0]
-                        if len(s_idx):
-                            top_v = s_idx[np.argsort(-sp["vert_dev"][s_idx])[:5]]
-                            det = []
-                            for vi in top_v:
-                                ae_v = float(sg.topo["avg_edge_len"][vi])
-                                nbrs = np.concatenate((ev[eu == vi], eu[ev == vi]))
-                                movers = sorted(
-                                    (
-                                        (float(np.linalg.norm(float(w) * (deltas[sn][vi] - deltas[sn][nbrs].mean(axis=0)))), sn, float(w))
-                                        for sn, w in eval_poses[pk].items()
-                                        if sn in deltas and len(nbrs)
-                                    ),
-                                    reverse=True,
-                                )[:2]
-                                mstr = ",".join(f"{sn}:{m:.1f}" for m, sn, _ in movers)
-                                det.append(f"v{vi}(ae={ae_v:.2f},dev={sp['vert_dev'][vi]:.1f},[{mstr}])")
-                            print(f"    -> {pk} spikes ({len(s_idx)}): " + " ".join(det))
     finally:
         ME.MorphConformEngine._smooth_delta_outliers = orig_fn
 
