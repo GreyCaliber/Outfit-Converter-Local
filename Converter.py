@@ -1078,24 +1078,6 @@ def process_sliderset(
                         pose_ver[t_name], pose_seen[t_name],
                     )
                     moved += moved2
-            if sg.topo is not None:
-                for pose in stress_poses:
-                    elig = [
-                        s for s in sorted(pose["targets"] & editable_sliders[t_name])
-                        if s in shape_deltas[t_name]
-                        and abs(float(pose["weights"].get(s, 0.0))) >= pose.get("min_weight", STRESS_TARGET_MIN_WEIGHT)
-                        and s in engine.ref.slider_deltas
-                    ]
-                    if not elig:
-                        continue
-                    body_surf = engine._get_stress_pose_body(pose["name"], pose["weights"])
-                    sp_mods = engine._limit_pose_spikes(
-                        sg.verts, sg.topo, sg.binding, shape_deltas[t_name],
-                        elig, pose["weights"], body_surf, min_clear=0.55, iters=3,
-                        armor_normals=sg.normals, armor_tris=sg.tris,
-                    )
-                    for s in sp_mods:
-                        pose_ver[t_name][s] = pose_ver[t_name].get(s, 0) + 1
             shape_stress_s[t_name] = time.perf_counter() - t_stress
             stress_moved_total += moved
             remaining_total += rem

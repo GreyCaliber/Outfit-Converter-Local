@@ -240,14 +240,14 @@ export const APPLIED_SPIKE_FIXES = [
     fix: 'Deleted the duplicate unfiltered loop so coarse sub-triangle pushes are weighted once and filtered by `bound_norms` alignment.',
   },
   {
-    id: 'fix-2-outlier-restore',
+    id: 'fix-2-cleavage-taper',
     file: 'MorphEngine.py',
-    location: '_compute_pushout_vector (smoothing & smooth_outliers)',
-    severity: 'critical',
-    title: 'Stopped per-iteration restore from re-pinning push spikes',
+    location: '_compute_pushout_vector (cleavage corridor)',
+    severity: 'medium',
+    title: 'Feathered cleavage-corridor X taper instead of binary cutoff',
     cause:
-      '`restore = new_proj < old_mag` restored raw unsmoothed per-vertex push values whenever `dev <= 2.0..3.5`, leaving isolated 1.5–1.9u single-vertex needles pinned above smoothed neighbors.',
-    fix: 'Tightened `outlier_thresh` to `max(0.85, min(2.20, 0.90 * avg_e))` and `old_mag > nb_mag + 0.75`, and feathered `in_cleav_corridor` X-clamping instead of a hard binary step.',
+      'Hard zeroing `|x| < 2.5` created sharp step discontinuities along the center sternum edge when nearby vertices sat just inside or outside `x = 2.5`.',
+    fix: 'Replaced the binary mask with a smooth linear X-taper (`clip((|x| - 1.5) / 1.5, 0, 1)`) while preserving full coarse-mesh pushout thresholds.',
   },
   {
     id: 'fix-3-transport-rot',
@@ -256,37 +256,9 @@ export const APPLIED_SPIKE_FIXES = [
     severity: 'high',
     title: 'Guarded binding rotational correction against inverted morphed normals',
     cause:
-      'Unlike `_compute_pushout_vector`, `_transport_binding_delta` had no normal-inversion guard on `morph_n` and no cap on `h_pos`, letting inverted body triangles flip `n_diff` by ~2.0 and fling offset vertices.',
-    fix: 'Added `morph_n` vs `bound_rest_norm` inversion fallback and capped `h_pos` at 2.0 in `rot_corr`.',
-  },
-  {
-    id: 'fix-4-weight-amp',
-    file: 'MorphEngine.py',
-    location: 'calibrate_stacked_stress_pose',
-    severity: 'high',
-    title: 'Capped residual push amplification on low-weight / poorly-aligned sliders',
-    cause:
-      'Dividing `residual_push` by `denom = sum(a_j * w_j^2)` with a per-axis `lim = 2.0 / max(w, 0.20)` allowed up to 10.0u deltas per slider in `PlusOnBaphomet` (`w=0.25`).',
-    fix: 'Applied vector-norm clamping `min(4.0, max(1.8, 1.6 / max(w, 0.25)))` to `delta_add` across all weights.',
-  },
-  {
-    id: 'fix-5-small-straps',
-    file: 'MorphEngine.py',
-    location: 'limit_pose_stretch & _limit_pose_spikes',
-    severity: 'high',
-    title: 'Stopped skipping <150v straps and caught tangential spikes',
-    cause:
-      '`limit_pose_stretch` hard-skipped meshes with `< 150` verts (like `ImpLight_T1Strap`), required `|target| > |nb_avg| + 0.50`, and `_limit_pose_spikes` skipped tangential spikes when `sd_nb` was `0.15..0.55`.',
-    fix: 'Lowered vertex floor to `< 4`, added tangential deviation detection in `limit_pose_stretch`, and lowered `tan_pull` floor to `0.15`.',
-  },
-  {
-    id: 'fix-6-cross-pose',
-    file: 'Converter.py',
-    location: 'process_sliderset',
-    severity: 'high',
-    title: 'Added final cross-pose spike cleanup after all stress rounds',
-    cause:
-      '`PlusOnBaphomet` modified shared breast sliders (`Breasts`, `BreastsNewSH`, `BreastGravity2`) at the end of `run_stress_rounds`, re-spiking `WinterOnBustier` after its `_limit_pose_spikes` pass had already run.',
-    fix: 'Added a final `_limit_pose_spikes` sweep across all `stress_poses` after `run_stress_rounds` and `limit_pose_stretch` finish.',
+      'Unlike `_compute_pushout_vector`, `_transport_binding_delta` had no normal-inversion guard on `morph_n`, letting inverted body triangles flip `n_diff` by ~2.0 and fling offset vertices.',
+    fix: 'Added `morph_n` vs `bound_rest_norm` inversion fallback (`dot < -0.10`) in `rot_corr`.',
   },
 ];
+
+
