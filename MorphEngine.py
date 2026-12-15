@@ -1377,7 +1377,7 @@ class MorphConformEngine:
 
             # 2. Vertical abdomen-to-bra straps: start below chest (z_min < 86) and meet bra (90 <= z_max <= 94.5)
             if float(rz_full.min()) < 86.0 and 90.0 <= float(rz_full.max()) <= 94.5:
-                ramp_m = isl_full & (armor_verts[:, 2] >= 84.0) & (armor_verts[:, 2] <= 94.5) & (np.abs(armor_verts[:, 0]) <= 4.2)
+                ramp_m = isl_full & (armor_verts[:, 1] >= 1.5) & (armor_verts[:, 2] >= 84.0) & (armor_verts[:, 2] <= 94.5) & (np.abs(armor_verts[:, 0]) <= 4.2)
                 if np.any(ramp_m):
                     z_top = max(88.0, float(rz_full.max()))
                     dL_use, dR_use = dL_all, dR_all

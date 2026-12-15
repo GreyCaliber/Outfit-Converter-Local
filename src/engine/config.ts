@@ -259,6 +259,17 @@ export const APPLIED_SPIKE_FIXES = [
       'Unlike `_compute_pushout_vector`, `_transport_binding_delta` had no normal-inversion guard on `morph_n`, letting inverted body triangles flip `n_diff` by ~2.0 and fling offset vertices.',
     fix: 'Added `morph_n` vs `bound_rest_norm` inversion fallback (`dot < -0.10`) in `rot_corr`.',
   },
+  {
+    id: 'fix-4-cleav-ramp-front',
+    file: 'MorphEngine.py',
+    location: 'apply_cleavage_corridor_bridge (ramp_m)',
+    severity: 'critical',
+    title: 'Restricted cleavage abdomen-to-bra ramp to front-of-body vertices (y >= 1.5)',
+    cause:
+      '`ramp_m` checked only `z in [84, 94.5]` and `|x| <= 4.2` with no `y` filter, so wrap-around torso pieces had their back spine (`y < 0`) overwritten with front breast cup deltas—injecting back-torso spikes on `SSBBW*` and `Breast*` sliders.',
+    fix: 'Added `(armor_verts[:, 1] >= 1.5)` to `ramp_m`.',
+  },
 ];
+
 
 
