@@ -1474,8 +1474,6 @@ class MorphConformEngine:
                 br = (1.0 - u) * dL[None, :] + u * dR[None, :]
                 fade_w = 1.8 if is_rib else 1.0
                 w_b = np.where(np.abs(rx_c) <= 2.0, 1.0, np.clip(0.5 * (1.0 + np.cos(np.pi * np.clip((np.abs(rx_c) - 2.0) / fade_w, 0.0, 1.0))), 0.0, 1.0))[:, None]
-                if not is_rib and float(rz_full.min()) < 91.5:
-                    w_b = w_b * np.clip((rz_c - 91.5) / 1.5, 0.0, 1.0)[:, None]
                 blended = w_b * br + (1.0 - w_b) * out[cord_m]
                 if preserve_push:
                     cur_f = out[cord_m] @ self.ref.fwd_dir
