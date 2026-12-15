@@ -35,10 +35,10 @@ When providing code changes, always give exact `Replace:` / `With:` blocks ancho
 ### WS0. Audit and Reconcile (COMPLETED)
 - Verified baseline state, preset weights, and solver invariants. `ENABLE_COARSE_STRETCH_FIX = False` kept in `Config.py`. Golden check passed.
 
-### WS1. Judge Calibration (COMPLETED)
-- `JUDGE_VERSION = "1.3"`. Adaptive barycentric triangle sampling (`<= 1.5u`), `compute_folds` (`min_dev = 0.75`), `_body_poke_mask` `overhang_dz = 8.0`, and Compare v2 gates for `Poke`, `OvHg`, `Fold`, and `worst_edge_stretch`.
-- 18 human-rated shapes in `visual_labels.json`: **`ClipAgree: 11/18 | DistortAgree: 11/18`**.
-- 33/33 unit tests pass. Fast run `20261212_205018_645_p1296` (`fp=b568098ab2df`) recorded.
+### WS1. Judge Calibration (COMPLETED — updated to 1.4)
+- `JUDGE_VERSION = "1.4"` (started at `1.3`). Adaptive barycentric triangle sampling (`<= 1.5u`), `compute_folds` (`min_dev = 0.75`), `_body_poke_mask` `overhang_dz = 8.0`, `outer_cloth_verts` inward-lining exclusion, and Compare v2 gates for `Poke`, `OvHg`, `Fold`, and `worst_edge_stretch`.
+- 18 human-rated shapes in `visual_labels.json`: **`ClipAgree: 11/18 | DistortAgree: 11/18`** (pre-`1.4` baseline).
+- Unit tests pass. Fast run `20261212_205018_645_p1296` (`fp=b568098ab2df`) recorded.
 
 ### WS2. Continuous Weight Sweep (COMPLETED)
 - `Bench.py sweep` implemented and verified across `t = 0.0..1.0` (`0.1` steps) on `BustierXL`, `PlusOnBaphomet`, `WG1.2Only`, and `PlusXLOnly`.
@@ -54,15 +54,8 @@ When providing code changes, always give exact `Replace:` / `With:` blocks ancho
      - `fixable`: Clears `margin` with acceptable edge stretch (`worst_edge_stretch <= 4.0`) and no mesh self-inversion.
      - `mesh-limited`: Clearing `margin` forces edge stretch `> 4.0` or causes severe distortion/tearing due to coarse mesh resolution or low vertex density.
      - `needs-geometry`: Cannot clear skin without extreme distortion (>12u push or normal inversion).
-  4. Write `.dv_bench\ceiling_latest.txt` and report findings for human confirmation (Hard List `G3`).
-- **Acceptance:** Lives strictly outside `MorphEngine.py`; owner reviews and confirms labels on spot-checked shapes.
-
-### WS3. Feasibility Ceiling (`tools\ceiling.py`)
-**Goal:** Separate fixable failures from true mesh-limited geometry without altering solver behavior.
-- **Steps:**
-  1. For each shape and sweep pose, solve an unconstrained per-vertex outward push along `bound_rest_norm` (capped at `12u`) driven until **both vertices and adaptive triangle face samples** clear `margin` (so coarse domes like `Breastplate` and `Skirt` aren't misclassified `mesh-limited` when corners clear `+0.46u` while middles poke `-2.5u`). Score with `Metrics.py`.
-  2. Classify each shape-pose (`fixable`, `mesh-limited`, `needs-geometry`), write `.dv_bench\ceiling_latest.txt`, and surface the proposed label in Bench summary (`fixable` is default; owner confirms Hard List).
-- **Acceptance:** Lives outside `MorphEngine.py`; owner agrees with labels on `>= 5` spot-checked shapes.
+  4. Write `.dv_bench\ceiling_latest.txt`/`.json` and surface the proposed label in Bench summary (`fixable` is default; owner confirms Hard List `G3`).
+- **Acceptance:** Lives strictly outside `MorphEngine.py`; owner reviews and confirms labels on `>= 5` spot-checked shapes (`ws3_ceiling_20261213_194756`: `fixable=4 | mesh-limited=10 | needs-geometry=33`).
 
 ### WS4. Phase 4 Completion (`MorphEngine.py`, Gate G6 — one hypothesis per run) (IN PROGRESS)
 **Goal:** Close remaining solver gaps (including `t = 1.0` sweep alignment and BodySlide-confirmed coarse/collar bugs).
