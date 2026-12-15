@@ -1,0 +1,51 @@
+# WS3 Feasibility Ceiling (threshold=4, margin=0.46, max_push=12) | Runtime: 742.3s
+Fingerprint: fp=ac728dbc1a25 eng=1.0(7934fc) cfg=0f362a in=c1150c judge=1.4[ceiling:4:0.46:active](7f2844)
+Sweep ref: sweep_20261212_214958_812_p24760 | Bases: BustierXL, PlusOnBaphomet
+Grouped shapes: 47 (raw 47) -> fixable: 4 (via_transport: 0) | mesh-limited: 10 | needs-geometry: 33
+
+Outfit / Shape [WorstPose]                 Label          Via        Push  wEdg  Fld Crsh  Conf  Poke  BlwM
+-----------------------------------------------------------------------------------------------------------
+Blades Armor / B1 [PlusOnBaphomet@0.5]     needs-geometry conv      12.00  12.9  571   29    45   592  4374
+[BWY] DX Cassandra Frost Witch - Cuira...  needs-geometry transport 12.00  25.6  850  168    22   211  3294
+Imperial Light Armor / B1-crotch [Plus...  needs-geometry conv      11.04  13.6  360   35    33   385  2075
+Nordic Carved Armor / B2 front [PlusOn...  needs-geometry transport 12.00  24.1  522   27     9   689  1900
+Steel Pauldron Armor / B4 [BustierXL@0.8]  needs-geometry conv      12.00  22.1  314    5    19   616  1462
+Steel Pauldron Armor / Tas 1 armor [Bu...  needs-geometry conv      10.61  12.3  142    5    13    39  1279
+[Odd] Queen Marika's Dress (UniBoob) C...  needs-geometry transport 12.00  27.4  872   43    18    98  1217
+[BWY] Alternatives - Wench dress 4 (CT...  needs-geometry transport 12.00  31.1  427   41     6    79  1210
+Nord Plate Armor / B1 [PlusOnBaphomet@...  needs-geometry conv       9.04  15.6  289   22    13   236  1159
+Steel Pauldron Armor / Tas 1 straps [P...  needs-geometry transport 10.36  10.7  144   14     8   610  1131
+Steel Pauldron Armor / Breastplate (Bo...  needs-geometry conv      12.00  26.2  155    7     3    45   691
+Nordic Carved Armor / B2 strap [PlusOn...  needs-geometry transport 10.01  20.1  288   14    14     4   581
+[BWY] Alternatives - Wench dress 4 (CT...  needs-geometry transport 12.00  15.5  146    6     1    49   552
+Blades Armor / Tas1 [PlusOnBaphomet@0.7]   needs-geometry transport 12.00  17.9  472   23     5    15   484
+Steel Pauldron Armor / S1L [BustierXL@1]   needs-geometry conv      12.00  19.5  117    6     4    68   406
+Blades Armor / T4 [BustierXL@1]            needs-geometry conv      12.00  20.2  456   18     3    26   389
+Imperial Light Armor / Skirt [BustierX...  needs-geometry conv      12.00  17.1   45   10     8     3   389
+Imperial Medium Armor / Skirt [PlusOnB...  needs-geometry conv      12.00  19.0  175    8     4    29   374
+Steel Pauldron Armor / S1R [BustierXL@1]   needs-geometry transport 12.00  17.5  144    8     2    55   371
+Nordic Carved Armor / T3 [PlusOnBaphom...  needs-geometry transport 12.00   8.5  348    9     2     7   320
+Steel Pauldron Armor / Targe 1 [Bustie...  needs-geometry transport 12.00  21.0  112    6     0    44   281
+Nord Plate Armor / T11 [BustierXL@1]       needs-geometry transport 12.00  17.9  101    1     1    26   279
+Nordic Carved Armor / Harness [Bustier...  needs-geometry conv      11.15  15.2   44    3     1    75   238
+Blades Armor / S1R [BustierXL@0.5]         needs-geometry conv      12.00  19.6  104    6     5    53   229
+Blades Armor / S1L [PlusOnBaphomet@1]      needs-geometry conv      11.83  10.1  185    9     0     0   210
+Nordic Carved Armor / B2 back [Bustier...  needs-geometry transport 12.00  19.2   57    0     7    32   209
+Nordic Carved Armor / Tas 2 [BustierXL...  needs-geometry conv      12.00  18.6  239   28     1    16   126
+Nord Plate Armor / S1 plates [BustierX...  needs-geometry transport  8.44   8.7   60    4     0     0    99
+Imperial Light Armor / B1-belt [Bustie...  needs-geometry transport 12.00  20.4  196   10     0    13    92
+[BWY] Alternatives - Wench dress 4 (CT...  needs-geometry conv      12.00  13.7   48    6     0    11    88
+Imperial Light Armor / T1-strap [Busti...  needs-geometry transport 12.00  27.3   30    1     1     3    81
+[BWY] Alternatives - Wench dress 4 (CT...  needs-geometry conv      11.02  10.4   37    4     0     0    70
+Nord Plate Armor / S2 [BustierXL@0.8]      needs-geometry transport  5.86   5.7   24    2     0     0    33
+Nord Plate Armor / Tas 1 main [PlusOnB...  mesh-limited   transport  3.93   7.0   60    4     0     0    10
+Nord Plate Armor / Tas 1 cloth [PlusOn...  mesh-limited   conv       3.94   6.0    4    0     0     0     5
+Imperial Medium Armor / Cloak-main [Pl...  mesh-limited   conv       1.80  12.0   30    4     0     0     0
+Imperial Medium Armor / Gorget [PlusOn...  mesh-limited   conv       0.77   9.7   11    0     0     0     0
+[BWY] Alternatives - Wench dress 4 (CT...  mesh-limited   conv       0.00   9.3    8    0     0     0     0
+Blades Armor / G1 [PlusOnBaphomet@1]       mesh-limited   conv       0.50   7.1   47   13     0     0     0
+Imperial Light Armor / Cloak-main [Plu...  mesh-limited   transport  0.52   5.8   12   12     0     0     0
+Imperial Medium Armor / T1-nips [PlusO...  mesh-limited   transport  0.78   5.6    4    0     0     0     0
+Imperial Light Armor / T1-nips [PlusOn...  mesh-limited   transport  0.74   5.6    0    0     0     0     0
+Imperial Light Armor / Cloak-upper [Pl...  mesh-limited   conv       1.50   0.0   11    0     0     0     0
+... +4 more fixable shape(s) in ceiling_latest.json

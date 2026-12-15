@@ -321,6 +321,15 @@ def _sort_key_worst(rec):
     return (-severity, -int(rec.get("pen_confirmed", 0)), -poke, str(rec.get("key", "")))
 
 
+def _ceiling_label_for(rec, aliases, ceiling_labels):
+    if not ceiling_labels:
+        return None
+    for k in [rec.get("key", "")] + list(aliases or ()):
+        if k in ceiling_labels:
+            return ceiling_labels[k]
+    return "fixable"
+
+
 def format_summary_report(
     records,
     fingerprint,
@@ -329,6 +338,7 @@ def format_summary_report(
     top_n=25,
     temp_summary=None,
     ignored_shapes=None,
+    ceiling_labels=None,
 ):
     """Formats a deterministic <=60-line summary report from worst-pose shape scorecards."""
     fp_line = fingerprint.get("summary", str(fingerprint)) if isinstance(fingerprint, dict) else str(fingerprint)
@@ -375,6 +385,15 @@ def format_summary_report(
             f"conf: {temp_summary.get('tot_conf', 0)} (maxD {temp_summary.get('max_depth', 0.0):.2f}) | "
             f"Spikes: {temp_summary.get('tot_spikes', 0)} | MaxEdge: {temp_summary.get('max_edge', 0.0):.1f}"
         )
+    if ceiling_labels:
+        c_counts = {"fixable": 0, "mesh-limited": 0, "needs-geometry": 0}
+        for r, aliases in ordered:
+            lbl = _ceiling_label_for(r, aliases, ceiling_labels) or "fixable"
+            c_counts[lbl] = c_counts.get(lbl, 0) + 1
+        header.append(
+            f"Ceiling (proposed, default=fixable) -> fixable: {c_counts['fixable']} | "
+            f"mesh-limited: {c_counts['mesh-limited']} | needs-geometry: {c_counts['needs-geometry']}"
+        )
     header.extend([
         "",
         "Worst shapes (permanent presets):",
@@ -402,6 +421,9 @@ def format_summary_report(
         cl_str = ", ".join(f"{c.get('label', '?')}({c.get('size', 0)}v@{c.get('max_depth', 0.0):.2f})" for c in clusters[:2])
         if len(clusters) > 2:
             cl_str += f" +{len(clusters) - 2}"
+        c_lbl = _ceiling_label_for(r, aliases, ceiling_labels)
+        if c_lbl and c_lbl != "fixable":
+            cl_str = f"[{c_lbl}] {cl_str}".strip()
         rows.append(
             f"{label:<40} {int(r.get('pen_confirmed', 0)):>5} {_conf_pct(r):>5.1f}% {int(r.get('body_poke', 0)):>5} "
             f"{float(r.get('pen_max', 0.0)):>5.2f} {int(r.get('spike_verts', 0)):>4} {int(r.get('fold_tris', 0)):>4} "
@@ -942,6 +964,7 @@ def format_sweep_report(
     top_n=28,
     runtime_s=None,
     ignored_shapes=None,
+    ceiling_labels=None,
 ):
     """Formats a deterministic <=60-line continuous weight sweep report."""
     fp_line = fingerprint.get("summary", str(fingerprint)) if isinstance(fingerprint, dict) else str(fingerprint)
@@ -986,6 +1009,15 @@ def format_sweep_report(
             b_clean = sum(1 for r, _ in grouped if ((r.get("sweep") or {}).get(b) or {}).get("first_fail_t", {}).get("any") is None)
             d_parts.append(f"{b}:{b_clean}/{len(grouped)} clean")
         header.append("Diagnostic (non-gating) -> " + ", ".join(d_parts))
+    if ceiling_labels:
+        c_counts = {"fixable": 0, "mesh-limited": 0, "needs-geometry": 0}
+        for r, aliases in grouped:
+            lbl = _ceiling_label_for(r, aliases, ceiling_labels) or "fixable"
+            c_counts[lbl] = c_counts.get(lbl, 0) + 1
+        header.append(
+            f"Ceiling (proposed, default=fixable) -> fixable: {c_counts['fixable']} | "
+            f"mesh-limited: {c_counts['mesh-limited']} | needs-geometry: {c_counts['needs-geometry']}"
+        )
 
     header.extend([
         "",
@@ -1030,11 +1062,13 @@ def format_sweep_report(
             lbl = lbl[:30] + "..."
         ft = info.get("first_fail_t") or {}
         w = info.get("worst") or {}
+        c_lbl = _ceiling_label_for(r, aliases, ceiling_labels)
+        c_sfx = f" [{c_lbl}]" if (c_lbl and c_lbl != "fixable") else ""
         rows.append(
             f"{lbl:<34} {b[:14]:<14} {_fmt_t_val(ft.get('any')):>6} {_fmt_t_val(ft.get('Conf')):>6} "
             f"{_fmt_t_val(ft.get('body_poke')):>6} {_fmt_t_val(ft.get('Spk')):>6} {_fmt_t_val(ft.get('Crsh')):>6} "
             f"{_fmt_t_val(ft.get('stretch')):>6} {float(w.get('pen_max', 0.0)):>5.2f} "
-            f"{float(w.get('worst_edge_stretch', 0.0)):>5.1f} {int(w.get('float_n', 0)):>4}"
+            f"{float(w.get('worst_edge_stretch', 0.0)):>5.1f} {int(w.get('float_n', 0)):>4}{c_sfx}"
         )
 
     if not rows:

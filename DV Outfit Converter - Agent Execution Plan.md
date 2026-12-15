@@ -44,7 +44,7 @@ When providing code changes, always give exact `Replace:` / `With:` blocks ancho
 - `Bench.py sweep` implemented and verified across `t = 0.0..1.0` (`0.1` steps) on `BustierXL`, `PlusOnBaphomet`, `WG1.2Only`, and `PlusXLOnly`.
 - Determinism verified on consecutive runs. Gated run `sweep_20261212_214958_812_p24760` (582.2s, `fp=bfe5bcaff704`) established baseline sweep scorecard.
 
-### WS3. Feasibility Ceiling (IMMEDIATE NEXT TASK)
+### WS3. Feasibility Ceiling (COMPLETED)
 **Goal:** Separate fixable failures from true mesh-limited geometry without altering solver behavior.
 - **Command / Script:** `py -3 tools\ceiling.py [--sweep-run <id>] [--target <mod>] [--threshold <stretch_ratio>]`
 - **Specification:**
@@ -64,7 +64,7 @@ When providing code changes, always give exact `Replace:` / `With:` blocks ancho
   2. Classify each shape-pose (`fixable`, `mesh-limited`, `needs-geometry`), write `.dv_bench\ceiling_latest.txt`, and surface the proposed label in Bench summary (`fixable` is default; owner confirms Hard List).
 - **Acceptance:** Lives outside `MorphEngine.py`; owner agrees with labels on `>= 5` spot-checked shapes.
 
-### WS4. Phase 4 Completion (`MorphEngine.py`, Gate G6 — one hypothesis per run)
+### WS4. Phase 4 Completion (`MorphEngine.py`, Gate G6 — one hypothesis per run) (IN PROGRESS)
 **Goal:** Close remaining solver gaps (including `t = 1.0` sweep alignment and BodySlide-confirmed coarse/collar bugs).
 - **Steps (canary first, then full pack + `WS2` sweep):**
   1. **Trace before editing:** Run `diag_vis.py` (with `ct = np.atleast_2d(ct)`) on `Breastplate` front breast holes & `Imperial Light / Skirt` butt patch (`PlusOnBaphomet` & `1.0x PlusXL`), and log which `_limit_pose_spikes` gate excludes `Breastplate v535`, `Blades G1 v311`, and `T1-strap v62`.

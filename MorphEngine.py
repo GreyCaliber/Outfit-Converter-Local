@@ -2155,7 +2155,7 @@ class MorphConformEngine:
                     np.einsum("ij,ij->i", bn0, t_bn),
                     np.minimum(np.einsum("ij,ij->i", bn1, t_bn), np.einsum("ij,ij->i", bn2, t_bn)),
                 )
-                non_chord = (max_e <= 3.0) | ((max_e <= 7.0) & (min_bn_dot >= 0.45))
+                non_chord = (max_e <= 3.0) | ((max_e <= 7.0) & (min_bn_dot >= 0.45)) | ((max_e <= 8.5) & (min_bn_dot >= 0.55))
                 sel = non_chord & np.any(swelling_large[active_tris], axis=1)
                 swell_tris = active_tris[sel]
                 coarse_swell_mask = max_e[sel] > 3.0

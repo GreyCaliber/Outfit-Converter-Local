@@ -234,6 +234,30 @@ class TestMetrics(unittest.TestCase):
         sc_bad = Metrics.score_shape_pose(verts, posed, tris, b_surf, oracle)
         self.assertEqual(sc_bad.pen_confirmed, 1)
 
+    def test_inward_facing_lining_excluded_by_rest_oracle(self):
+        b_verts, b_tris = make_uv_sphere(10.0, 18, 36)
+        b_surf = Metrics.prepare_body_surface(b_verts, b_tris)
+
+        verts, tris = make_front_cap(10.2, n_u=4, n_v=4)
+        outer_verts, _ = make_front_cap(10.45, n_u=4, n_v=4)
+        q = Metrics.query_signed_distance(verts, b_surf)
+        vn = Metrics.compute_vertex_normals(verts, tris)
+        if float(np.mean(np.einsum("ij,ij->i", vn, b_surf.face_normals[q["nearest_tri"]]))) > 0:
+            tris = tris[:, [0, 2, 1]]
+
+        oracle_solo = Metrics.build_rest_oracle(verts, tris, b_surf)
+        self.assertTrue(np.all(oracle_solo["vert_ok"]))
+
+        oracle = Metrics.build_rest_oracle(verts, tris, b_surf, outer_cloth_verts=outer_verts)
+        self.assertFalse(np.any(oracle["vert_ok"]))
+
+        posed = verts * 0.85
+        sc = Metrics.score_shape_pose(verts, posed, tris, b_surf, oracle)
+        self.assertEqual(sc.pen_confirmed, 0)
+        self.assertEqual(sc.body_poke, 0)
+        self.assertEqual(sc.spike_verts, 0)
+        self.assertEqual(sc.fold_tris, 0)
+
     def test_tube_strap_on_sphere(self):
         """Hollow 4-sided strap wrapping +Y equator: clean follow passes, pinched outer top fails."""
         b_verts, b_tris = make_uv_sphere(10.0, 18, 36)
@@ -312,7 +336,7 @@ class TestMetrics(unittest.TestCase):
 
 class TestSpikes(unittest.TestCase):
     def test_judge_version_1_1(self):
-        self.assertEqual(Metrics.JUDGE_VERSION, "1.3")
+        self.assertEqual(Metrics.JUDGE_VERSION, "1.4")
 
     def test_single_flung_vertex(self):
         xs = np.arange(5, dtype=np.float64)

@@ -5,8 +5,6 @@
 - **Base Dir:** `D:\Modlists\Tools\Outfit Converter`
 - **Unit tests:** `py -3 -m unittest discover -s tests -v`
 - **Golden byte-identity check:** `py -3 bench\Bench.py golden check`
-- **Unit tests:** `py -3 -m unittest discover -s tests -v`
-- **Golden check (byte-identity):** `py -3 bench\Bench.py golden check`
 - **Bench run (fast):** `py -3 bench\Bench.py run --mode fast --zaps active` *(add `--preview` to refresh `[NoDelete] DV Bench Preview`)*
 - **Bench weight sweep:** `py -3 bench\Bench.py sweep [--bases BustierXL,PlusOnBaphomet,WG1.2Only,PlusXLOnly] [--steps 0.1] [--target DIR] [--convert]`
 - **Bench compare:** `py -3 bench\Bench.py compare [run_a] [run_b]` *(accepted 1.3 baseline: `latest` or `baselines/fast.json`; legacy comparator: `baselines/fast_v12_legacy.json`)*
@@ -19,14 +17,14 @@
 ## 2. Repo Map & Script Summaries
 
 ### Core Solver & Config
-- **`Config.py`** — Paths (`REF_BODY_OSP_PATH`, `MODS_DIR`, `MO2_EXE_PATH`), keyword filters (`IGNORE_SLIDER_KEYWORDS`, `UPGRADE_EXISTING_KEYWORDS`, `BODY_SHAPE_KEYWORDS`), tolerances (`PENETRATION_MARGIN=0.46`, `SINGLE_SLIDER_MARGIN=0.06`, `STRETCH_LIMIT_RATIO=1.8`, `ENABLE_COARSE_STRETCH_FIX=True`, `ENABLE_CLOSED_CHARM_FIX=True`, `KNOT_MAX_FORWARD=4.0`, `DEBUG_SPIKE_DIAG=True`, `SPLIT_UNBACKED_OSD_CHAINS=True`), and `STRESS_PRESETS`.
+- **`Config.py`** — Paths (`REF_BODY_OSP_PATH`, `MODS_DIR`, `MO2_EXE_PATH`), keyword filters (`IGNORE_SLIDER_KEYWORDS`, `UPGRADE_EXISTING_KEYWORDS`, `BODY_SHAPE_KEYWORDS`), tolerances (`PENETRATION_MARGIN=0.46`, `SINGLE_SLIDER_MARGIN=0.06`, `STRETCH_LIMIT_RATIO=1.8`, `ENABLE_COARSE_STRETCH_FIX=False`, `ENABLE_CLOSED_CHARM_FIX=True`, `KNOT_MAX_FORWARD=4.0`, `DEBUG_SPIKE_DIAG=True`, `SPLIT_UNBACKED_OSD_CHAINS=True`), and `STRESS_PRESETS`.
 - **`Converter.py`** — Workspace staging (`_WorkOSPs`/`_done`, `.dv_old` rollback), parallel per-`SliderSet` op-replay, 2-round stress calibration + `FinalCheck`, `SliderGroups` rebuild, MO2 `modlist.txt` update.
   - CLI: `py -3 Converter.py [mods_or_osps...] [--no-stress] [--out DIR] [--only-osp SUBSTR] [--test-copy] [--profile] [--rerun] [--no-mo2] [--no-last-run] [--only-sliderset NAME]`
 - **`MorphEngine.py`** — NIF/OSD I/O, `ReferenceSliderLibrary` (welded extremity rims, chest forward dir), `MorphConformEngine` (4-NN + barycentric surface-frame binding, single-slider conform with `base_signed` clearance cap, Pass A/B/C/D pushout, tubular coupling, harmonic cleavage strap bridge, midline X-clamp, rigid charms, stretch & spike limiters).
 
 ### Judge, Benchmarks & Reporting (`bench/`)
-- **`bench/Metrics.py`** (`JUDGE_VERSION="1.2"`) — **Independent geometry judge** (pure `numpy`/`scipy`; never imports `MorphEngine`, `Converter`, `Config`, or `pynifly`). Computes chunked (`4096`) signed-distance queries, rest-state oracle (`DEFAULT_EPS_REST=0.05`), confirmed/suspect penetration, `DEFAULT_VISIBILITY_EPS=0.06`, cross-region overhang (`DEFAULT_OVERHANG_DZ=8.0` -> `pen_overhang`), spikes (`compute_spikes`: `dev >= 3.0` + `>= 2` edges `> 4.0u & > 3.0x`, or corner `dev >= 2.5` + `>= 2.5u & >= 6.0x`), `smear` (`aniso > 4.0`), `crush` (`s_min < 0.2`), `body_poke` (`_body_poke_mask`: `interior > 0.02`, `bn_dot > 0.25`, `sd > eps`, `dists < 2.5`), and `landmark_label` (`0.68` chest/waist cutoff).
-- **`bench/Bench.py`** — Isolated test-pack runner (`.dv_bench\test_pack.json`), zap-aware scorer (`BuildSelection.xml` + `.osp` defaults), preview builder, `validate`, and `golden` hash harness. *(Currently excluded from `Report.py` `judge_hash` until `WS1`.)*
+- **`bench/Metrics.py`** (`JUDGE_VERSION="1.3"`) — **Independent geometry judge** (pure `numpy`/`scipy`; never imports `MorphEngine`, `Converter`, `Config`, or `pynifly`). Computes chunked (`4096`) signed-distance queries, rest-state oracle (`DEFAULT_EPS_REST=0.05`), confirmed/suspect penetration, `DEFAULT_VISIBILITY_EPS=0.06`, cross-region overhang (`DEFAULT_OVERHANG_DZ=8.0` -> `pen_overhang`), adaptive barycentric face sampling (`<= 1.5u`), folds (`compute_folds`, `min_dev=0.75`), spikes (`compute_spikes`: `dev >= 3.0` + `>= 2` edges `> 4.0u & > 3.0x`, or corner `dev >= 2.5` + `>= 2.5u & >= 6.0x`), `smear` (`aniso > 4.0`), `crush` (`s_min < 0.2`), `body_poke` (`_body_poke_mask`: `interior > 0.02`, `bn_dot > 0.25`, `sd > eps`, `dists < 2.5`), and `landmark_label` (`0.68` chest/waist cutoff).
+- **`bench/Bench.py`** — Isolated test-pack runner (`.dv_bench\test_pack.json`), zap-aware scorer (`BuildSelection.xml` + `.osp` defaults), continuous WW `sweep` (`t = 0.0..1.0`), preview builder, `validate`, and `golden` hash harness.
   - `MODE_FACTORS`: `fast=(1.0,)`, `full=(0.25, 0.50, 0.75, 1.0)` — scales the entire combined `pose["weights"]` dict (base + WW together).
   - `validate`: evaluates `visual_labels.json` at `(1.0, 0.75, 0.50, 0.25)` using `eps = Metrics.DEFAULT_VISIBILITY_EPS` (`0.06`), `_judge_clip_label` (`clean` / `minor <= 1.5% or maxD <= 0.35` / `clipping`), and `_judge_distort_label` (`spiky` if `spike_verts > 0 or wEdge >= 8.0 or smear% >= 30`, `minor` if `crush >= 15 or smear% >= 12 or wEdge >= 4.0`, else `clean`).
   - `run [--mode fast|full] [--zaps active|all|zapped] [--preview] [--enable-mo2] [--keep-converted]`
@@ -38,7 +36,7 @@
 
 ### Unit Tests (`tests/`) & Bench Artifacts (`.dv_bench/`)
 *(Summary kept here so routine edits don't require re-uploading `tests/` or `.dv_bench/` JSONs.)*
-- **`tests/test_metrics.py`** — AST check banning `pynifly`/`MorphEngine`/`Converter`/`Config`/`pyn` imports in `Metrics.py`; tests `unique_edges`, sphere shell growth, centroid+`body_poke` on coarse tris, inner-lining oracle exclusion, tube strap, concave V-notch `suspect` vs `confirmed`, distortion/float/grow/`mid_cross`, chunked bit-identity, and **hardcodes `Metrics.JUDGE_VERSION == "1.2"`** (update when bumping version).
+- **`tests/test_metrics.py`** — AST check banning `pynifly`/`MorphEngine`/`Converter`/`Config`/`pyn` imports in `Metrics.py`; tests `unique_edges`, sphere shell growth, centroid+`body_poke` on coarse tris, inner-lining oracle exclusion, tube strap, concave V-notch `suspect` vs `confirmed`, distortion/float/grow/`mid_cross`, chunked bit-identity, and **hardcodes `Metrics.JUDGE_VERSION == "1.3"`** (update when bumping version).
 - **`tests/test_reporting.py`** — AST check banning `numpy`/`scipy`/`pynifly`/`MorphEngine`/`Converter` in `Report.py`; tests `STRESS_PRESETS` fingerprinting, finding IDs, 60-line summary cap/determinism, Compare v2 regressions, and `experiments.jsonl` roundtrip.
 - **`tests/test_bench.py`** — Tests `accept` TTY + `--human-confirm` + `ACCEPT` guards, `compare` exit code `1` on regression, batch merging, `add`, and `coll_*`/`VirtualGround` ignore patterns.
 - **`tests/test_bench_golden.py`** — Tests `hash_output_tree` (`.osp`/`.osd` only, skips `_WorkOSPs`), `compare_file_hashes`, and `golden` safety guards.
@@ -63,28 +61,6 @@
   - `WinterOnBustier` (`BustierXL + t * WGXXL1.2`, calibrated at **`t = 0.70`**): `Breasts` `1.53 -> 3.357` (`t=1.0: 4.14`), `BreastsSmall` `-1.20 -> -3.44` (`t=1.0: -4.40`), `BreastsNewSH` `1.30 -> 2.805` (`t=1.0: 3.45`), `BreastCenter` `1.00 -> 1.728` (`t=1.0: 2.04`).
   - `PlusOnBaphomet` (`Baphomet Body Plus + t * WGXXL PLUS XL`, calibrated at **`t = 0.75`**): `Breasts` `1.50 -> 2.3625` (`t=1.0: 2.65`), `BreastsSmall` `-0.50 -> -1.625` (`t=1.0: -2.00`), `BreastsNewSH` `0.50 -> 1.25` (`t=1.0: 1.50`), `BreastCenter` `0.00 -> 0.75` (`t=1.0: 1.00`).
   - **Do not remove `stack_preset_xml` or clamp slider values `> 1.0`**—these combined weights are real in-game behavior.
-- **PlusXL Injected Sliders:** PlusXL uses WG/SSBBW sliders from `REF_BODY_OSP_PATH` (`DevourmentSE - 3BAv2`) missing from stock 3BA outfits; the converter must inject and conform them cleanly.
-- **Validation Preview Note (`Bench.py validate`):** `--preset-xml "(HXR) WBB ASTM WGXXL1.2.xml"` previews that XML standalone (`100%`), whereas `--preset WinterOnBustier` evaluates the stacked `BustierXL + 0.70 * WGXXL1.2` pose.
-
-| Tier | In-Game Scenario | Calibration / Gate Rule |
-|---|---|---|
-| **Tier 1 (Primary)** | `BustierXL` + `WGXXL1.2` (`WinterOnBustier`) | Must look clean, no spikes/kinks; gated across `0%`–`100%` WW sweep (`WS2`). |
-| **Tier 2 (Secondary)** | `Baphomet Body Plus` + `WGXXL PLUS XL` (`PlusOnBaphomet`) | Must look fine; gated across `0%`–`100%` WW sweep (`WS2`). |
-| **Tier 3 (Temporary)** | `DevourmentBelly`, `BVore` | Passable; edits strictly isolated to each pose's `target_sliders`, never regress Tiers 1–2. |
-
-### Maintenance, Diagnostics & Launchers
-- **`Tools.py`** (`tools\Tools.py`) — `clean-groups`, `reconvert`, `deploy-followers`, `slidersets`.
-- **`Debug.py`** (`tools\Debug.py`) — `shapes` distortion ranker + probes (`list|t3|shape|trace|visual|clamp`).
-- **`Common.py`** — Shared stdlib helpers (`clean_path_arg`, `parse_xml_safe`, `write_obj`, `save_last_run`/`load_last_run`, `get_mo2_modlist`).
-- **`DV Tools.bat` / `AblatePack.bat`** — Interactive menu (`1`–`9`, `A`–`E`) and 4-mode ablation runner writing `.dv_bench\ablate_latest.txt`.
-- **`.dv_last_run.json`** — Last `Converter.py` / `reconvert` argv for `--rerun`.
-
----
-
-## 3. In-Game Preset Model & Priority Tiers (DO NOT "FIX" STACKING)
-
-- **Normal OBody Base Presets** (`(Hxr) Wenchbody Bustier XL`, `Baphomet Body Plus`): Baseline presets applied by OBody (`BustierXL` is already very large).
-- **WinterWeight (`WG`) Additive Presets** (`(HXR) WBB ASTM WGXXL1.2.xml`, `(HXR) WBB ASTM WGXXL PLUS XL.xml`): In-game, WW **adds** `scale * WG` **on top of** the active OBody base (`stack_preset_xml` + `stack_scale`). Combined weights such as `Breasts ~3.36`–`4.5` and `BreastsSmall ~-3.44` are real in-game behavior—**do not remove `stack_preset_xml` or clamp slider values**.
 - **PlusXL Injected Sliders:** PlusXL uses WG/SSBBW sliders from `REF_BODY_OSP_PATH` (`DevourmentSE - 3BAv2`) missing from stock 3BA outfits; the converter must inject and conform them cleanly.
 - **Validation Preview Note (`Bench.py validate`):** `--preset-xml "(HXR) WBB ASTM WGXXL1.2.xml"` previews that XML standalone (`100%`), whereas `--preset WinterOnBustier` evaluates the stacked `BustierXL + 0.70 * WGXXL1.2` pose.
 
@@ -132,23 +108,33 @@
 
 ## 6. Current Solver State & Diagnostic Findings
 
-### Completed Workstreams
+### Completed & Current Workstreams
 - **WS0 (Audit & Reconciliation):** Cleanly reconciled. Golden check passes (`match=True`). `ENABLE_COARSE_STRETCH_FIX = False` kept in `Config.py`.
 - **WS1 (Judge 1.3 Calibration):** `JUDGE_VERSION = "1.3"`. Adaptive barycentric triangle face sampling (`<= 1.5u` on `> 2.5u` tris) catches coarse face pokes without inflating corner counts; `compute_folds` (`min_dev = 0.75`) catches sharp kinks and tears; `_body_poke_mask` enforces `overhang_dz = 8.0` matching forward overhang separation. Validation agreement on 18 human-rated shapes: **`ClipAgree: 11/18 | DistortAgree: 11/18`** (`validate_20261212_204157_830_p22964`).
 - **WS2 (Continuous Weight Sweep):** `Bench.py sweep` runs continuous `base + t * WW` sweeps (`t = 0.0..1.0` in `0.1` steps) on `BustierXL` and `PlusOnBaphomet` (with `WG1.2Only` and `PlusXLOnly` diagnostic views). Tested and verified deterministic.
   - Sweep run `sweep_20261212_214958_812_p24760` (582.2s, `fp=bfe5bcaff704`): Confirmed that at `t = 0.0` (base preset alone), several shapes already have penetration or pokes (`B1`, `Queen Marika`, `WenchChest`, `Robe`), which cascade as `t -> 1.0`. `Breastplate` shows peak edge stretch of 21.0, and `T1-strap` reaches 26.2.
+- **WS3 (Feasibility Ceiling):** `tools/ceiling.py` implemented and verified. Drives unconstrained outward push along `bound_rest_norm` (falling back to unpenalized local body face normal on undersides) up to `12.0u` against `base_signed` target clearance (`0.06..0.46u`) across both vertices and adaptive face samples. Proved that inner-wall / armpit / thigh crevice vertices require local body-gradient directions to avoid artificial inward inversion. Identified proposed `mesh-limited` candidates (`T1-nips`, `WenchChestTrans`, `Cloak-main`, `Gorget`) vs genuine solver targets.
+- **WS4 (Phase 4 Completion):** In progress (targeting BodySlide-confirmed visual bugs; `Queen Marika's Dress` confirmed visually clean with 0 issues in BodySlide/OS).
+  - Established clean fresh canary baseline: `ws4_base_7934fc_20261213_123233_695_p5716` (`fp=da32d10e6d0f`, golden check passed).
+  - Evaluated and **reverted** H0 (`7934fc` retained), H1 (coarse spike gate), H2 (`ws4_h2_spike_attrib`: `Spikes 431->528`, regressed `Breastplate`/`G1`/`T3`), H3 (delta step clamp), H4 (coarse Pass C2: boundary spikes), and H5 (`ws4_h5_collar_bocap`: `Reg: 8`, `cross_arm_torso` `bo_cap` regressed `Breastplate` `Spk 60->109` & `T3`).
+  - Spike diagnostics (`tools/trace_spikes.py`, `tools/trace_spike_iters.py`) established:
+    - `QueenMarika_Dress_ClothInside` already has `spk=58, conf=704, poke=242` in unconverted `OrigOSD` at `1.0x` while looking clean in BodySlide/OS (judge false-positive source).
+    - `ImpLight_Skirt` butt pokes at `PlusOnBaphomet(0.75)` are mostly (`112/150` back) on **`1.73u` dense mesh**, not `> 7.0u` tris.
+    - `ImpLight_T1Strap` (`< 150` verts) is skipped by `limit_pose_stretch` (`len < 150`), and `PlusOnBaphomet` re-spikes `WinterOnBustier` shared breast sliders at the end of Round 2.
+    - `Breastplate` spikes (`169`) sit on `4–6.3u` rest tris stretched to `15–25u`: sequential pullback trades directly against `body_poke` (`146 -> 321..660`), confirming the need for WS5 (`SolverV2`) multi-pose constrained optimization on coarse/coupled shapes.
 
 ### Implemented Solver Invariants (Phases 1–4 in Code)
 - Orthogonal 5-preset hierarchy, `chest_fb` fallback cleanup, `base_signed` clearance cap + `0.10` micro-noise gate.
 - Harmonic cleavage bridge (`apply_cleavage_corridor_bridge`), bilateral pinch guard, rigid charm protection.
 - Pass C coarse-triangle sampling (`3.0 < max_e <= 7.0`) with `min_bn_dot >= 0.45` and `adjusted_ring(..., max_edge_len=3.0)`.
 - `_limit_pose_spikes` deadband + selective Pass A+B+C clip guard (`c_lim`, `w_lim`, `bad_ring` retry).
-- *(Known bug queued for `WS4`: `_compute_pushout_vector` Pass C has a duplicate `if np.any(c_pen):` loop re-accumulating coarse swell hits without the `ok_c > 0.20` normal filter.)*
+- *(Known bug in `7934fc`: `_compute_pushout_vector` Pass C has a duplicate `if np.any(c_pen):` loop re-accumulating coarse swell hits without the `ok_c > 0.20` normal filter.)*
 
-### Verified Remaining Gaps (Targets for WS4)
-1. **Calibration Scale vs Hard Gate Mismatch:** `WinterOnBustier` calibrates at `0.70x` and `PlusOnBaphomet` at `0.75x`, while the hard gate requires clean geometry at `1.00x` (`Breasts ~4.14` and `2.65`).
-2. **BodySlide-Confirmed Shape Issues:**
-   - `Imperial Light / Skirt`: Butt-cheek poke-through (`body_poke` across sweep).
-   - `Steel Pauldron / Breastplate (Bouncy)`: Upper-breast skin poke + inner cup flaps + central tie spike.
-   - `Imperial Light / Gorget` & `Blades / G1`: Hard `can_push=False` cutoff at `z > z_max - 5.0` (`107.5`) right above swelling breast flange tears collar geometry.
-   - `Breastplate tri 731`: Outer cup expands `13.4u` into `ZONE_R_ARM` (`tz=2`) and gets blocked by `bo_cap = td + 3.0 = 6.4`.
+### Verified Remaining Gaps (Targets for WS4 / Judge Alignment)
+1. **Judge & Ceiling Alignment:** `Metrics.py` (`ClipAgree 11/18`) flags hidden inner linings (`Marika ClothInside`) and `tools/ceiling.py` marks `40/48` shapes `needs-geometry` (`wEdg <= 4.0` at `1.0x` and `fold_tris >= 2`).
+2. **Calibration Scale vs Hard Gate Mismatch:** `WinterOnBustier` calibrates at `0.70x` and `PlusOnBaphomet` at `0.75x`, while the hard gate requires clean geometry at `1.00x` (`Breasts ~4.14` and `2.65`).
+3. **BodySlide-Confirmed Shape Issues:**
+   - `Imperial Light / Skirt`: Butt-cheek poke-through (`112/150` back pokes on dense `1.73u` tris).
+   - `Steel Pauldron / Breastplate (Bouncy)`: Upper-breast & back skin poke + inner cup flaps + central tie spike.
+   - `Imperial Medium / Gorget` & `Blades / G1`: Collar tear (`z > z_max - 5.0` / `NECK` `in_ext_clamp` locking upper rim).
+   - `Imperial Light / T1-strap`: Strap spike (`< 150` verts skipped by `limit_pose_stretch`, re-spiked by `PlusOnBaphomet` after `WinterOnBustier`).

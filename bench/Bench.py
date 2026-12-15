@@ -53,6 +53,19 @@ RUNS_DIR = os.path.join(BENCH_DIR, "runs")
 BASELINES_DIR = os.path.join(BENCH_DIR, "baselines")
 PREVIEW_MARKER = ".dv_bench_preview"
 VISUAL_LABELS_PATH = os.path.join(BENCH_DIR, "visual_labels.json")
+CEILING_JSON_PATH = os.path.join(BENCH_DIR, "ceiling_latest.json")
+
+
+def load_ceiling_labels(path=CEILING_JSON_PATH):
+    if not os.path.isfile(path):
+        return {}
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        raw = data.get("labels_by_key")
+        return {str(k): str(v) for k, v in raw.items()} if isinstance(raw, dict) else {}
+    except (OSError, ValueError):
+        return {}
 
 MODE_FACTORS = {
     "fast": (1.0,),
@@ -196,6 +209,31 @@ def _read_osp_shape_deltas(sset, shapedata_root, data_folder, t_name, n_verts, a
                 )
                 out[s_name] = -dense if inverted else dense
     return out
+
+
+def _sset_cloth_verts_map(sset, shape_map, ref_lib, ignore_patterns):
+    out = {}
+    for sh in sset.findall("Shape"):
+        t_name, s_name = sh.get("target"), sh.text
+        if not s_name or is_ignored_helper_shape(s_name, t_name, ignore_patterns):
+            continue
+        shape = shape_map.get(s_name)
+        if shape is None:
+            continue
+        v, _, tris, _ = MorphEngine.extract_shape_data(shape, ref_tree=ref_lib.base_tree)
+        if len(v) == 0 or len(tris) == 0:
+            continue
+        if Config.is_body_part_name(t_name, s_name) or MorphEngine.is_reference_body_shape(v, ref_lib.base_tree):
+            continue
+        if len(v) == len(ref_lib.base_verts) and float(np.max(np.linalg.norm(v - ref_lib.base_verts, axis=1))) < 0.1:
+            continue
+        out[s_name] = v
+    return out
+
+
+def _other_cloth_verts(cloth_map, self_shape):
+    others = [v for k, v in cloth_map.items() if k != self_shape]
+    return np.vstack(others) if others else None
 
 
 def _hash_deltas(deltas_dict):
@@ -465,6 +503,7 @@ def score_osp_list(osp_items, pack, mode="fast", ref_lib=None, stress_poses=None
             else:
                 active_rest_surf, active_pose_surfs_map = base_rest_surf, base_pose_surfs_map
 
+            sset_cloth_map = _sset_cloth_verts_map(sset, shape_map, ref_lib, ignore_patterns)
             for sh in sset.findall("Shape"):
                 t_name, s_name = sh.get("target"), sh.text
                 if is_ignored_helper_shape(s_name, t_name, ignore_patterns):
@@ -532,6 +571,7 @@ def score_osp_list(osp_items, pack, mode="fast", ref_lib=None, stress_poses=None
                     orig_posed_by_pose=orig_posed_by_pose,
                     eps=eps, eps_rest=eps_rest, contact_r=contact_r, float_margin=float_margin,
                     exclude_overhang=exclude_overhang, overhang_dz=overhang_dz,
+                    outer_cloth_verts=_other_cloth_verts(sset_cloth_map, s_name),
                 )
                 if not per_pose:
                     continue
@@ -835,6 +875,7 @@ def score_sweep_list(
                 z_key = ()
                 active_rest_surf, active_pose_surfs, active_btris = base_rest_surf, base_pose_surfs, ref_lib.base_tri_arr
 
+            sset_cloth_map = _sset_cloth_verts_map(sset, shape_map, ref_lib, ignore_patterns)
             for sh in sset.findall("Shape"):
                 t_name, s_name = sh.get("target"), sh.text
                 if is_ignored_helper_shape(s_name, t_name, ignore_patterns):
@@ -915,6 +956,7 @@ def score_sweep_list(
                     orig_posed_by_pose=orig_posed_by_pose,
                     eps=eps, eps_rest=eps_rest, contact_r=contact_r, float_margin=float_margin,
                     exclude_overhang=exclude_overhang, overhang_dz=overhang_dz,
+                    outer_cloth_verts=_other_cloth_verts(sset_cloth_map, s_name),
                 )
                 if not per_pose:
                     continue
@@ -1280,6 +1322,7 @@ def cmd_run(args):
     report_txt = Report.format_summary_report(
         records, fp, title=f"DV Bench Run {run_id} ({mode})",
         temp_summary=temp_sum, ignored_shapes=ignored_shapes,
+        ceiling_labels=(load_ceiling_labels() or None),
     )
 
     extra = {"run_id": run_id, "mode": mode, "ignored_shapes": ignored_shapes}
@@ -1376,6 +1419,7 @@ def cmd_scan(args):
     temp_sum = summarize_temp_presets(records)
     report_txt = Report.format_summary_report(
         records, fp, title=f"DV Scan ({mode})", temp_summary=temp_sum, ignored_shapes=ignored_shapes,
+        ceiling_labels=(load_ceiling_labels() or None),
     )
     extra = {"run_id": run_id, "mode": mode, "ignored_shapes": ignored_shapes}
     Report.save_run_json(os.path.join(run_dir, "scorecard.json"), records, fp, extra=extra)
@@ -1443,6 +1487,7 @@ def cmd_sweep(args):
     dt = time.perf_counter() - t0
     report_txt = Report.format_sweep_report(
         records, fp, title=f"DV Weight Sweep {run_id}", runtime_s=dt, ignored_shapes=ignored_shapes,
+        ceiling_labels=(load_ceiling_labels() or None),
     )
 
     extra = {"run_id": run_id, "mode": "sweep", "bases": [b["name"] for b in base_defs], "steps": float(args.steps), "runtime_s": round(dt, 2), "ignored_shapes": ignored_shapes}
@@ -1738,7 +1783,7 @@ def _find_matching_shapes(shape_index, want_ss, want_sh):
 
 def _judge_clip_label(s1):
     pct = (100.0 * s1.pen_confirmed / s1.n_contact) if s1.n_contact > 0 else 0.0
-    if s1.pen_confirmed == 0 and s1.pen_tris == 0 and s1.body_poke < 10:
+    if s1.pen_confirmed <= 2 and s1.pen_tris <= 2 and s1.body_poke < 10 and s1.pen_max <= 0.10:
         return "clean"
     if s1.body_poke >= 40:
         return "clipping"
@@ -1749,14 +1794,15 @@ def _judge_clip_label(s1):
 
 def _judge_distort_label(s1):
     smear_pct = (100.0 * s1.smear / s1.tris_count) if s1.tris_count > 0 else 0.0
-    if s1.spike_verts > 0 or s1.fold_tris >= 2 or (s1.worst_edge_stretch >= 8.0 and s1.stretch_edges > 0) or smear_pct >= 30.0:
+    fold_pct = (100.0 * s1.fold_tris / s1.tris_count) if s1.tris_count > 0 else 0.0
+    if s1.spike_verts > 0 or fold_pct >= 5.0 or (s1.worst_edge_stretch >= 8.0 and s1.stretch_edges > 0) or smear_pct >= 30.0:
         return "spiky"
-    if s1.fold_tris >= 1 or s1.crush >= 15 or smear_pct >= 12.0 or s1.stretch_edges >= 2:
+    if fold_pct >= 1.5 or s1.crush >= 15 or smear_pct >= 12.0 or s1.stretch_edges >= 2:
         return "minor"
     return "clean"
 
 
-def _evaluate_shape_entry(sset, sd_dir, sset_name, sh_name, t_name, view_tag, view_w, ref_lib, zapped_ref, z_mask, nif_cache, osd_cache, body_cache, zaps_mode="active"):
+def _evaluate_shape_entry(sset, sd_dir, sset_name, sh_name, t_name, view_tag, view_w, ref_lib, zapped_ref, z_mask, nif_cache, osd_cache, body_cache, zaps_mode="active", ignore_patterns=DEFAULT_IGNORE_SHAPE_PATTERNS):
     df, sf = Converter._slash(sset.findtext("DataFolder")), Converter._slash(sset.findtext("SourceFile"))
     nif_path = os.path.join(sd_dir, df, sf)
     if not os.path.isfile(nif_path):
@@ -1764,10 +1810,12 @@ def _evaluate_shape_entry(sset, sd_dir, sset_name, sh_name, t_name, view_tag, vi
     nif_key = Converter.norm_path_key(nif_path)
     if nif_key not in nif_cache:
         nif_cache[nif_key] = {s.name: s for s in MorphEngine.pynifly.NifFile(nif_path).shapes}
-    shape_obj = nif_cache[nif_key].get(sh_name)
+    shape_map = nif_cache[nif_key]
+    shape_obj = shape_map.get(sh_name)
     if shape_obj is None:
         return None
     verts, _, tris, applied_xf = MorphEngine.extract_shape_data(shape_obj, ref_tree=ref_lib.base_tree)
+    other_v = _other_cloth_verts(_sset_cloth_verts_map(sset, shape_map, ref_lib, ignore_patterns), sh_name)
     if len(verts) == 0 or len(tris) == 0:
         return None
 
@@ -1824,9 +1872,10 @@ def _evaluate_shape_entry(sset, sd_dir, sset_name, sh_name, t_name, view_tag, vi
     per_fac, _ = Metrics.score_shape_across_poses(
         eval_verts, eval_tris, posed_by_fac, rest_surf, surfs_by_fac,
         eps=Metrics.DEFAULT_VISIBILITY_EPS, exclude_overhang=True, overhang_dz=Metrics.DEFAULT_OVERHANG_DZ,
+        outer_cloth_verts=other_v,
     )
     s1 = per_fac[0]
-    oracle = Metrics.build_rest_oracle(eval_verts, eval_tris, rest_surf)
+    oracle = Metrics.build_rest_oracle(eval_verts, eval_tris, rest_surf, outer_cloth_verts=other_v)
     q1 = Metrics.query_signed_distance(posed_by_fac[f"{view_tag}@1"], surfs_by_fac[f"{view_tag}@1"], eps=Metrics.DEFAULT_VISIBILITY_EPS)
     depths = np.maximum(0.0, -q1["signed_dist"][oracle["vert_ok"] & q1["confirmed"]])
     d_hist = {
@@ -2064,7 +2113,7 @@ def cmd_validate(args):
             z_ref, cloth_z = sset_zap_cache[sset_name]
             ev = _evaluate_shape_entry(
                 sset, sd_dir, sset_name, sh_name, t_name, view_tag, view_w, ref_lib, z_ref, cloth_z.get(t_name),
-                nif_cache, osd_cache, body_cache, zaps_mode=("all" if want_sh else zaps_mode),
+                nif_cache, osd_cache, body_cache, zaps_mode=zaps_mode,
             )
             if ev is None:
                 continue

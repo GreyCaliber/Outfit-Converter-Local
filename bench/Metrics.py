@@ -12,7 +12,7 @@ from scipy.spatial import cKDTree
 from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import connected_components
 
-JUDGE_VERSION = "1.3"
+JUDGE_VERSION = "1.4"
 
 # Numerical & scoring defaults (calibrated against WP20 visual validation)
 EPS = 1e-3
@@ -694,16 +694,31 @@ def _body_poke_mask(
     return out
 
 
-def build_rest_oracle(rest_verts, rest_tris, rest_body_surf, eps_rest=DEFAULT_EPS_REST, poke_max_dist=DEFAULT_POKE_MAX_DIST):
+def build_rest_oracle(
+    rest_verts,
+    rest_tris,
+    rest_body_surf,
+    eps_rest=DEFAULT_EPS_REST,
+    poke_max_dist=DEFAULT_POKE_MAX_DIST,
+    outer_cloth_verts=None,
+):
     """
     Vertices outside/on the body at rest (signed_dist >= -eps_rest) must remain outside.
-    Vertices already inside at rest (inner linings, embedded bases) are excluded.
+    Vertices already inside at rest (and >=75% inward-facing linings covered by an outer layer) are excluded.
     """
     rest_verts = np.asarray(rest_verts, dtype=np.float64)
     rest_tris = np.asarray(rest_tris, dtype=np.int32)
     eu, ev = unique_edges(rest_tris)
     q = query_signed_distance(rest_verts, rest_body_surf, eps=EPS)
     vert_ok = q["signed_dist"] >= -eps_rest
+    if outer_cloth_verts is not None and len(outer_cloth_verts) > 0 and len(rest_verts) > 0 and len(rest_tris) > 0 and np.any(vert_ok):
+        vnorms = compute_vertex_normals(rest_verts, rest_tris)
+        bn = rest_body_surf.face_normals[q["nearest_tri"]]
+        inward_frac = float(np.mean(np.einsum("ij,ij->i", vnorms, bn) < -0.15))
+        if inward_frac >= 0.75:
+            od, _ = cKDTree(np.asarray(outer_cloth_verts, dtype=np.float64)).query(rest_verts, k=1)
+            if float(np.mean(od < 1.0)) >= 0.75:
+                vert_ok = np.zeros(len(rest_verts), dtype=bool)
     edge_ok = (vert_ok[eu] & vert_ok[ev]) if len(eu) > 0 else np.zeros(0, dtype=bool)
     tri_ok = np.all(vert_ok[rest_tris], axis=1) if len(rest_tris) > 0 else np.zeros(0, dtype=bool)
     active_tris = rest_tris[tri_ok]
@@ -1031,7 +1046,13 @@ def score_shape_pose(
     body_poke = int(np.count_nonzero(new_poke))
 
     # Distortion, spikes & folds
-    dist_m = compute_distortion(rest, posed, tris, eu=eu, ev=ev)
+    if not np.any(vert_ok):
+        dist_m = {
+            "smear": 0, "crush": 0, "stretch_edges": 0, "worst_edge_stretch": 0.0,
+            "spike_verts": 0, "spike_max_dev": 0.0, "fold_tris": 0, "normal_spread": 0.0,
+        }
+    else:
+        dist_m = compute_distortion(rest, posed, tris, eu=eu, ev=ev)
 
     # Float (over-push): near body at rest & pushed much further out than rest clearance
     near_rest = vert_ok & (oracle["rest_dist"] <= contact_r)
@@ -1052,7 +1073,7 @@ def score_shape_pose(
     span = max(1.0, rest_body_surf.z_max - rest_body_surf.z_min)
     chest_z_lo = rest_body_surf.z_min + 0.55 * span
     chest_z_hi = rest_body_surf.z_max - 6.0
-    in_chest_front = (rest[:, 2] >= chest_z_lo) & (rest[:, 2] <= chest_z_hi) & (rest[:, 1] > rest_body_surf.y_mid)
+    in_chest_front = vert_ok & (rest[:, 2] >= chest_z_lo) & (rest[:, 2] <= chest_z_hi) & (rest[:, 1] > rest_body_surf.y_mid)
     mid_cross = int(np.count_nonzero(
         in_chest_front & (
             ((rest[:, 0] < -0.05) & (posed[:, 0] > 0.05))
@@ -1105,6 +1126,7 @@ def score_shape_across_poses(
     poke_max_dist=DEFAULT_POKE_MAX_DIST,
     exclude_overhang=False,
     overhang_dz=DEFAULT_OVERHANG_DZ,
+    outer_cloth_verts=None,
 ):
     """
     Scores one shape across all (pose_key -> posed_verts) entries, sets the
@@ -1113,7 +1135,10 @@ def score_shape_across_poses(
     """
     rest = np.asarray(rest_verts, dtype=np.float64)
     tris = np.asarray(tris, dtype=np.int32)
-    oracle = build_rest_oracle(rest, tris, rest_body_surf, eps_rest=eps_rest, poke_max_dist=poke_max_dist)
+    oracle = build_rest_oracle(
+        rest, tris, rest_body_surf, eps_rest=eps_rest, poke_max_dist=poke_max_dist,
+        outer_cloth_verts=outer_cloth_verts,
+    )
     seam_pairs = _coincident_seam_pairs(rest)
 
     scores = []
