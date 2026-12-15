@@ -59,14 +59,18 @@ When providing code changes, always give exact `Replace:` / `With:` blocks ancho
 
 ### WS4. Phase 4 Completion (`MorphEngine.py`, Gate G6 — one hypothesis per run) (IN PROGRESS)
 **Goal:** Close remaining solver gaps (including `t = 1.0` sweep alignment and BodySlide-confirmed coarse/collar bugs).
-- **Steps (canary first, then full pack + `WS2` sweep):**
-  1. **Trace before editing:** Run `diag_vis.py` (with `ct = np.atleast_2d(ct)`) on `Breastplate` front breast holes & `Imperial Light / Skirt` butt patch (`PlusOnBaphomet` & `1.0x PlusXL`), and log which `_limit_pose_spikes` gate excludes `Breastplate v535`, `Blades G1 v311`, and `T1-strap v62`.
-  2. **H1 (Coarse spike gate):** Test `(l1 > l_lim) | (vert_dev >= 3.5)` in `_limit_pose_spikes` (profile runtime impact on curved domes).
-  3. **H2 (Cross-pose-guarded attribution):** Extend attribution beyond `eligible` (`|w| >= 0.25 * max_w`), running a single end-of-pass cross-pose check across `BustierXL` and other bases (reverting on any regression). Never run during Tier 3.
-  4. **H3 (Delta step clamp):** In `_apply_hs`, skip `|w| < 0.05` and cap per-slider added delta magnitude at `2.0u`.
-  5. **H4 (Coarse `body_poke` & `>7.0u` audit):** Count `max_e > 7.0u` tris per shape (`T1-strap`, `Breastplate`, `Skirt`). Test a **rest-coarse-only (`rest_max_e > 3.0`) `Pass C2`** reverse poke pass enforcing **`base_off_cap`** (so dense `<= 3.0u` meshes are untouched and overhanging straps never react to unrelated breasts).
-  6. **H5 (Collar split & arm `bo_cap`):** Smooth the hard `can_push=False` cutoff at `z > z_max - 5.0` / `NECK` rim for `Imperial Light / Gorget` & `Blades / G1`, and check `Breastplate tri 731` arm-zone `bo_cap` blocking (`tz = 2`).
-  7. *(Calibration alignment)* If `WS2` shows `t = 1.0` clipping solely from `0.70`/`0.75` `STRESS_PRESETS` calibration scale, evaluate adding `t = 1.0` calibration poses with owner approval.
+- **Landed & Verified (0 regressions):**
+  - Removed duplicate unfiltered Pass C loop in `_compute_pushout_vector` (`ws4_h0`).
+  - Added inverted-normal guard (`inv_n`) in `_transport_binding_delta`.
+  - Restricted Case 2 vertical strap `ramp_m` in `apply_cleavage_corridor_bridge` to front torso (`armor_verts[:, 1] >= 1.5`) (`ws4_h8_ramp_front`).
+  - Guarded Case 4 `cord_m` with `(is_rib or (isl_size <= 160 and float(rz_full.max()) >= 92.5))` (`ws4_h9b_cord_z_guard`, `fp=5f532ce1a946`, fixes `Abs 3 Upper` `v239` tear cleanly).
+- **Evaluated & Reverted:** H1–H5, H7, H9, and `ws4_h10_single_tube_smooth` (gating couples + un-restored push smoothing on existing sliders; 4 better, 26 regressions; starved narrow straps/cloaks).
+- **Active Diagnostic Insights:**
+  - `Pass T` underside coupling investigation: `Pass T` hardcodes `0.03u` clearance on every single slider; 40–80 sliders constructively stack `1.0–2.5u` of artificial push onto inner walls (`B2` 61 spikes, `Abs 3 Upper` 36 spikes, `B4` 1.73u max depth). Gating Pass T off (`PT_OFF`) or using net penetration (`NET_ONLY`) cleans `S1L` (`3->0`) and slashes `B2`/`B4` distortion, but reveals latent `needs-geometry` pokes on sparse overhanging straps (`T1-strap`).
+- **Next Targeted Steps & Rationale:**
+  1. **H11 (Coarse Inward Over-Smoothing Guard):** In `MorphEngine._smooth_delta_outliers`, prevent Laplacian outlier smoothing from inverting outward resting vertices inward into the body (e.g., `Tas 1 back v148` at `SSBBW3`: pulls `+1.19u` outside to `-1.11u` inside skin). Bounding or gating inward smoothing against resting signed distance preserves coarse curved author geometry and prevents triggering violent stress collision spikes and un-feathered rings.
+  2. **H12 (`Breastplate` Pass C & Spike Mitigation):** Address Pass C `v437` (`+4.1u`) spike on `PlusOnBaphomet` and central tie spike.
+  3. **H13 (Collar Rim Smoothing):** Smooth the hard `can_push=False` cutoff at `z > z_max - 5.0` / `NECK` rim for `Imperial Medium / Gorget` & `Blades / G1`.
 - **Acceptance:** Each accepted H improves targets without regressing passing controls or lowering any sweep first-failure `t`.
 
 ### WS5. Constrained-Solve Prototype (`SolverV2.py`, `SOLVER_V2 = False`)

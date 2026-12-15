@@ -11,21 +11,38 @@ _Auto-generated: 2026-12-13 18:42:17 UTC_
 - **Latest Run (`latest`) (`sweep_20261212_214958_812_p24760`):** 0/48 clean | Conf=3609 (maxD 6.36) | Poke=4659 | Spk=751 | Fld=2825 | Crsh=279 | wEdg=19.4 | `fp=bfe5bcaff704 eng=1.0(7934fc) cfg=575260 in=c1150c judge=1.3[sweep:0.1:active](d620b2)`
 
 ## WS3 Feasibility Ceiling (`ceiling_latest.json`)
-- **Counts:** fixable=2 | mesh-limited=6 | needs-geometry=40 (runtime=601.26s, sweep=sweep_20261212_214958_812_p24760)
+- **Counts (Judge 1.4):** fixable=4 | mesh-limited=10 | needs-geometry=33 (runtime=742.3s, sweep=sweep_20261212_214958_812_p24760, `fp=ac728dbc1a25`)
 - **Proposed `mesh-limited`:** `Imperial Light Armor (3BA) / Cloak-main` (wEdg=8.2), `Imperial Light Armor (3BA) / T1-nips` (wEdg=5.6), `Imperial Medium Armor (3BA) / Cloak-main` (wEdg=12.0), `Imperial Medium Armor (3BA) / Gorget` (wEdg=9.7), `Imperial Medium Armor (3BA) / T1-nips` (wEdg=5.6), `Wench dress 4 (CT77) / WenchChestTrans` (wEdg=9.3)
 
-## Recent Experiments (`experiments.jsonl`, total=9)
+## Recent Experiments (`experiments.jsonl`, total=11)
 | Timestamp | Task | ID | Verdict | Summary |
 |---|---|---|---|---|
-| 2026-12-13T04:44:34Z | WS3 | `ws3_ceiling_20261212_234434` | observed | `{"fixable": 2, "grouped_shapes": 48, "mesh_limited": 5, "needs_geometry": 41, "runtime_...` |
-| 2026-12-13T15:08:42Z | WS3 | `ws3_ceiling_20261213_100842` | observed | `{"fixable": 4, "grouped_shapes": 48, "mesh_limited": 3, "needs_geometry": 41, "runtime_...` |
-| 2026-12-13T16:26:19Z | WS3 | `ws3_ceiling_20261213_112619` | observed | `{"fixable": 2, "grouped_shapes": 48, "mesh_limited": 6, "needs_geometry": 40, "runtime_...` |
-| 2026-12-13T16:56:50Z | WS4:h1_spike_gate | `ws4_h1_spike_gate_20261213_114325_397_p14216` | investigate | `{"better": 1, "conv_s": 560.71, "regressions": 34, "score_s": 244.65, "totals": {"conf_...` |
-| 2026-12-13T17:19:09Z | WS4:h0_dup_passc | `ws4_h0_dup_passc_20261213_120645_878_p13440` | investigate | `{"better": 0, "conv_s": 498.27, "regressions": 35, "score_s": 245.2, "totals": {"conf_a...` |
-| 2026-12-13T17:44:58Z | WS4:base_7934fc | `ws4_base_7934fc_20261213_123233_695_p5716` | investigate | `{"better": 0, "conv_s": 499.88, "regressions": 35, "score_s": 245.0, "totals": {"conf_a...` |
-| 2026-12-13T18:04:32Z | WS4:h4_passc2 | `ws4_h4_passc2_20261213_125101_121_p10572` | investigate | `{"better": 5, "conv_s": 564.83, "regressions": 12, "score_s": 246.35, "totals": {"conf_...` |
-| 2026-12-13T18:22:45Z | WS4:h3_step_clamp | `ws4_h3_step_clamp_20261213_131021_018_p5344` | investigate | `{"better": 1, "conv_s": 494.91, "regressions": 1, "score_s": 249.65, "totals": {"conf_a...` |
-| 2026-12-13T18:40:58Z | WS4:h5_collar_bocap | `ws4_h5_collar_bocap_20261213_132827_411_p28352` | investigate | `{"better": 1, "conv_s": 504.02, "regressions": 8, "score_s": 246.83, "totals": {"conf_a...` |
+| 2026-12-13T04:44:34Z | WS3 | `ws3_ceiling_20261212_234434` | observed | `{"fixable": 2, "grouped_shapes": 48, "mesh_limited": 5, "needs_geometry": 41}` |
+| 2026-12-13T15:08:42Z | WS3 | `ws3_ceiling_20261213_100842` | observed | `{"fixable": 4, "grouped_shapes": 48, "mesh_limited": 3, "needs_geometry": 41}` |
+| 2026-12-13T16:26:19Z | WS3 | `ws3_ceiling_20261213_112619` | observed | `{"fixable": 2, "grouped_shapes": 48, "mesh_limited": 6, "needs_geometry": 40}` |
+| 2026-12-13T16:56:50Z | WS4:h1_spike_gate | `ws4_h1_spike_gate_20261213_114325_397_p14216` | investigate | `{"better": 1, "conv_s": 560.71, "regressions": 34, "totals": {"spikes_b": 455}}` |
+| 2026-12-13T17:19:09Z | WS4:h0_dup_passc | `ws4_h0_dup_passc_20261213_120645_878_p13440` | investigate | `{"better": 0, "conv_s": 498.27, "regressions": 35}` |
+| 2026-12-13T17:44:58Z | WS4:base_7934fc | `ws4_base_7934fc_20261213_123233_695_p5716` | investigate | `{"better": 0, "conv_s": 499.88, "regressions": 35}` |
+| 2026-12-13T18:04:32Z | WS4:h4_passc2 | `ws4_h4_passc2_20261213_125101_121_p10572` | investigate | `{"better": 5, "conv_s": 564.83, "regressions": 12}` |
+| 2026-12-13T18:22:45Z | WS4:h3_step_clamp | `ws4_h3_step_clamp_20261213_131021_018_p5344` | investigate | `{"better": 1, "conv_s": 494.91, "regressions": 1}` |
+| 2026-12-13T18:40:58Z | WS4:h5_collar_bocap | `ws4_h5_collar_bocap_20261213_132827_411_p28352` | investigate | `{"better": 1, "conv_s": 504.02, "regressions": 8}` |
+| 2026-12-15T13:26:21Z | WS4:h9b_cord_z_guard | `ws4_h9b_cord_z_guard_20261215_132621_777_p13416` | keep | `{"better": 0, "conv_s": 489.4, "regressions": 0, "score_s": 235.0, "fp": "5f532ce1a946"}` |
+| 2026-12-15T15:09:23Z | WS4:h10_single_tube_smooth | `ws4_h10_single_tube_smooth_20261215_150923_204_p10152` | reverted | `{"better": 4, "conv_s": 584.76, "regressions": 26, "score_s": 304.18}` |
+
+## Active WS4 Diagnostics: Pass T Underside Coupling & Multi-Slider Stacking
+- **Current Baseline:** `ws4_h9b_cord_z_guard` (`fp=5f532ce1a946`, zero regressions vs H8, cleanly fixes `Abs 3 Upper` `v239` `7.62u` tear).
+- **H10 Revert Analysis:** H10 gated `follow_couples` in `_compute_pushout_vector` for `not full_edge_sampling` and added 2-hop push smoothing on existing sliders without restoring pushed vertices. This smoothed down narrow strap/cloak pushes (`Cloak-main` fold/poke regressions, `T1-strap` spikes `26->31`, `Tas 1 straps` pokes `170->212`) and removed necessary underside projection for two-sided meshes (`B4`, `Targe 1`).
+- **Pass T Underside Coupling Finding:**
+  - `Pass T` hardcodes `0.03u` clearance on every single slider (`not full_edge_sampling`).
+  - Because `disp_thresh = 0.10` fires even on minor displacements, 40–80 sliders constructively stack `1.0–2.5u` of artificial push onto inner walls (`T1-strap`: 43 hits, `S1L`: 49 hits, `B4`: 56 hits, `B2`: 79 hits).
+  - Probes confirm `PT_OFF` or `NET_ONLY` cleans `S1L` (`3->0`), drops `B4` max depth `1.73 -> 0.55` and spikes `3 -> 0`, and slashes `B2` spikes `61 -> 34–43`, but uncovers latent pokes on sparse overhanging straps (`T1-strap` `poke 0 -> 11`) that previously relied on accidental 43-slider stacking.
+  - Future mitigation must address overhanging strap clearance during stacked stress calibration so `Pass T` does not need to rely on multi-slider stacking bugs.
+
+## Next Goal & Rationale (WS4)
+- **Immediate Next Goal (Target 1):** Audit and fix coarse-mesh inward over-smoothing (`Tas 1 back v148` at `SSBBW3`).
+  - **Rationale:** `_smooth_delta_outliers` in `MorphEngine.py` currently pulls curved coarse vertices inward (from `+1.19u` outside to `-1.11u` inside the body) on coarse meshes before stress calibration starts. In calibration, the solver is forced to push them back out abruptly, while `max_edge_len=3.0` blocks feathering rings and creates local spikes. Bounding or gating inward smoothing against resting signed distance preserves curved author geometry without triggering artificial collision spikes.
+- **Subsequent Target (Target 2):** `Steel Pauldron / Breastplate (Bouncy)` Pass C `v437` (`+4.1u`) spike on `PlusOnBaphomet` and central tie spike.
+- **Pending Geometric Targets (Targets 3 & 4):** `Imperial Medium / Gorget` & `Blades / G1` collar tears (`z > z_max - 5.0` neck rim boundary), and `Imperial Light / Skirt` butt-cheek pokes (`112/150` back pokes on dense `1.73u` tris).
 
 ## Latest WS4 Trace (`ws4_trace_latest.txt`)
 ```text
