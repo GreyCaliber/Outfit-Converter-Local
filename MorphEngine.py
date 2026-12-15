@@ -1154,10 +1154,10 @@ class MorphConformEngine:
                 if fwd_dir is not None:
                     norm_inverted |= ((rest_bound_norms @ fwd_dir) > 0.20) & ((bound_norms @ fwd_dir) < -0.20)
                 if np.any(norm_inverted):
-                    bound_norms[norm_inverted] = rest_bound_norms[norm_inverted]
+                    bound_norms[norm_inverted] = normalize_rows(rest_bound_norms[norm_inverted])
             else:
                 bound_pts = binding["bound_base_pt"]
-                bound_norms = binding["bound_rest_norm"]
+                bound_norms = normalize_rows(binding["bound_rest_norm"])
             base_off = armor_verts - bound_pts
             sd_init = np.einsum("ij,ij->i", base_off + delta, bound_norms)
             sd_floor = np.minimum(sd_init, binding["base_signed"])
@@ -1175,22 +1175,17 @@ class MorphConformEngine:
             if sd_ctx is not None:
                 base_off, bound_norms, sd_floor = sd_ctx
                 m_idx = np.where(mask)[0]
-                sd_cur = np.einsum("ij,ij->i", base_off[m_idx] + out[m_idx], bound_norms[m_idx])
-                sd_nb = np.einsum("ij,ij->i", base_off[m_idx] + nb_mean[m_idx], bound_norms[m_idx])
-                inward_drop = (sd_nb < sd_cur) & (0.5 * (sd_cur + sd_nb) < sd_floor[m_idx])
-                alpha = np.full(len(m_idx), 0.5, dtype=out.dtype)
-                if np.any(inward_drop):
-                    alpha[inward_drop] = np.clip(
-                        (sd_cur[inward_drop] - sd_floor[m_idx][inward_drop])
-                        / np.maximum(sd_cur[inward_drop] - sd_nb[inward_drop], 1e-6),
-                        0.0, 0.5,
-                    )
-                keep = alpha > 1e-4
-                if not np.any(keep):
+                bn = bound_norms[m_idx]
+                sd_cur = np.einsum("ij,ij->i", base_off[m_idx] + out[m_idx], bn)
+                step = 0.5 * (nb_mean[m_idx] - out[m_idx])
+                step_n = np.einsum("ij,ij->i", step, bn)
+                step_t = step - step_n[:, None] * bn
+                min_step_n = np.minimum(0.0, sd_floor[m_idx] - sd_cur)
+                step_n = np.where(step_n < min_step_n, min_step_n, step_n)
+                adj_step = step_t + step_n[:, None] * bn
+                if not np.any(np.linalg.norm(adj_step, axis=1) > 1e-6):
                     break
-                k_idx = m_idx[keep]
-                a_k = alpha[keep][:, None]
-                out[k_idx] = (1.0 - a_k) * out[k_idx] + a_k * nb_mean[k_idx]
+                out[m_idx] += adj_step
             else:
                 out[mask] = 0.5 * out[mask] + 0.5 * nb_mean[mask]
         return out

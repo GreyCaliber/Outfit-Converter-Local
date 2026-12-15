@@ -111,6 +111,30 @@ class TestSmoothDeltaOutliers(unittest.TestCase):
         self.assertLess(smoothed[0, 1], 9.0)
         self.assertGreaterEqual(sd_after, 1.19 - 1e-5)
 
+    def test_smooths_tangential_spike_even_at_rest_clearance(self):
+        np = self.np
+        engine = self._make_engine()
+        verts, topo, body_verts, body_norms, binding = self._make_star_mesh(np, edge_len=0.8, rest_sd=0.56)
+
+        morphed_body = body_verts + np.array([0.0, 5.0, 0.0], dtype=np.float32)
+        body_surf = (morphed_body, body_norms)
+        # Vertex 0 sits at exact rest clearance (+0.56u) with a +3.64u tangential X spike,
+        # while neighbors sit slightly lower (+0.46u). Tangential spike must still smooth cleanly.
+        delta = np.array([
+            [3.64, 5.0, 0.0],
+            [0.0, 4.9, 0.0],
+            [0.0, 4.9, 0.0],
+            [0.0, 4.9, 0.0],
+            [0.0, 4.9, 0.0],
+        ], dtype=np.float32)
+
+        smoothed = engine._smooth_delta_outliers(
+            delta, topo, armor_verts=verts, binding=binding, body_surf=body_surf,
+        )
+        sd_after = float(smoothed[0, 1] + verts[0, 1] - 5.0)
+        self.assertLess(smoothed[0, 0], 1.5)
+        self.assertGreaterEqual(sd_after, 0.56 - 1e-5)
+
 
 if __name__ == "__main__":
     unittest.main()
