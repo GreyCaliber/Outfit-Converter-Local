@@ -19,8 +19,10 @@ import MorphEngine as ME
 
 
 TARGET_SPECS = [
-    ("Bikini Rep-Steel P Armor(3BA).osp", {"Tas 1 armor", "Tas 1 back"}),
+    ("Bikini Rep-Steel P Armor(3BA).osp", {"Tas 1 back"}),
     ("Bikini Rep-Nordic Carved(3BA).osp", {"Tas 2"}),
+    ("Bikini Rep-Imp Light(3BA).osp", {"T1-strap"}),
+    ("Bikini Rep-Blades Armor(3BA).osp", {"G1"}),
 ]
 
 
@@ -72,6 +74,9 @@ def _make_smoother(mode):
             elif mode == "coarse2_targ":
                 guard = (avg_e >= 2.0) & (sd_init > 0.06) & (rsd > 0.06)
                 sd_floor = np.minimum(sd_init, np.minimum(rsd, binding["target_clearance"]))
+            elif mode == "coarse3max_06":
+                guard = (max_v_e >= 3.0) & (sd_init > 0.06) & (rsd > 0.06)
+                sd_floor = np.minimum(sd_init, np.minimum(rsd, 0.06))
             elif mode == "coarse3max_targ":
                 guard = (max_v_e >= 3.0) & (sd_init > 0.06) & (rsd > 0.06)
                 sd_floor = np.minimum(sd_init, np.minimum(rsd, binding["target_clearance"]))
@@ -218,7 +223,7 @@ def main():
                         init_deltas[sname] = dense
                 loaded_shapes.append((f"{osp_name.split('.')[0]}/{tn}", sg, init_deltas, to_synth, to_upgrade))
 
-    modes = ("h9b_unguarded", "coarse2_v1", "coarse2_06", "coarse2_targ", "coarse3max_targ", "coarse3max_v1")
+    modes = ("h9b_unguarded", "coarse2_06", "coarse3max_06", "coarse3max_targ", "coarse3max_v1", "coarse2_v1")
     orig_fn = ME.MorphConformEngine._smooth_delta_outliers
     eu_map = {}
     for label, sg, *_ in loaded_shapes:
@@ -274,7 +279,7 @@ def main():
                 if "Tas 2" in label and mode in ("h9b_unguarded", "coarse2_v1", "coarse3max_targ"):
                     for pk in ("SSBBW3", "PlusOnBaphomet"):
                         sp = Metrics.compute_spikes(sg.verts, posed_map[pk], eu=eu, ev=ev)
-                        s_idx = np.where(sp["spiky"])[0]
+                        s_idx = np.where(sp["spike_mask"])[0]
                         if len(s_idx):
                             top_v = s_idx[np.argsort(-sp["vert_dev"][s_idx])[:5]]
                             det = []
