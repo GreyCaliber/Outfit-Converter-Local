@@ -48,25 +48,49 @@ def measure(points, surface):
     normals = Metrics.normalize_rows(np.einsum("ij,ijk->ik", np.hstack((u,v,w)), surface.vert_normals[tri]))
     bad = np.linalg.norm(normals, axis=1) < 0.5
     normals[bad] = surface.face_normals[q["nearest_tri"][bad]]
-    return q["signed_dist"], normals
+    return q["signed_dist"], normals, q["confirmed"]
 
 
-def locks(engine, sg):
+def lock_masks(engine, sg):
     v, t, b = sg.verts, sg.topo, sg.binding
-    locked = ~b["can_push"].copy()
-    for mask in (engine._get_cleav_knot_mask(v,t), engine._get_cleav_ribbon_mask(v,t),
-                 engine._get_cleav_bridge_components(v,t)[0], engine._front_chest_mask(v)):
-        if mask is not None:
-            locked |= mask
+    masks = {"cannot_push": ~b["can_push"].copy()}
+    def mark(name, idx):
+        if idx is not None:
+            masks.setdefault(name, np.zeros(len(v), dtype=bool))[idx] = True
+    mark("knot", engine._get_cleav_knot_mask(v,t))
+    mark("ribbon", engine._get_cleav_ribbon_mask(v,t))
+    mark("bridge", engine._get_cleav_bridge_components(v,t)[0])
+    mark("front_chest", engine._front_chest_mask(v))
     for idx in b["active_charms"] if b["active_charms"] is not None else t["rigid_charms"]:
-        locked[idx] = True
+        mark("charm", idx)
     for idx, _, _ in b["extremity_zones"]:
-        locked[idx] = True
-    if t["seam_flat_idx"] is not None:
-        locked[t["seam_flat_idx"]] = True
+        mark("rim", idx)
+    mark("seam", t["seam_flat_idx"])
     for idx in engine._get_tube_couples(v,t,b,sg.normals) or ():
-        locked[idx] = True
-    return locked
+        mark("tube", idx)
+    return masks
+
+
+def audit_bounds(masks, ids, bary, edge_cap, weight_sum, gap, sd, rest_sd, confirmed):
+    """Count independent upper bounds only. Never release a protection."""
+    counts = np.sum(list(masks.values()), axis=0)
+    raw = edge_cap[ids] * bary * weight_sum
+    available = (raw * (counts[ids] == 0)).sum(axis=1)
+    blocked = gap > available + 1e-5
+    locked = blocked & (available == 0)
+    result = {}
+    for name, mask in masks.items():
+        # Estimate rows no longer ruled out if this single restriction
+        # were replaced by unconstrained motion. Other locks still apply.
+        extra = (raw * ((counts == 1) & mask)[ids]).sum(axis=1)
+        result[name] = int(np.sum(blocked & (gap <= available + extra + 1e-5)))
+    return dict(single_rule_upper_bounds=result,
+                locked_tucked=int(np.sum(locked & (rest_sd < -0.05))),
+                locked_inside=int(np.sum(locked & (sd < 0))),
+                locked_confirmed=int(np.sum(locked & confirmed)),
+                locked_exterior_confirmed=int(np.sum(locked & confirmed & (rest_sd >= -0.05))),
+                locked_outside_margin_shortfall=int(np.sum(locked & (sd >= 0))),
+                beyond_even_without_locks=int(np.sum(gap > raw.sum(axis=1) + 1e-5)))
 
 
 def select_sliders(fields, editable, stress, schedule):
@@ -87,7 +111,13 @@ def probe(engine, sg, fields, editable, stress, schedule):
     stats = dict(active=names, poses=[], output="H9b", mode="shadow", spacing=1.5)
     if not names:
         return dict(stats, reason="no_active_sliders")
-    locked = locks(engine, sg)
+    masks = lock_masks(engine, sg)
+    locked = np.logical_or.reduce(list(masks.values()))
+    stats["lock_counts_overlapping"] = {k: int(v.sum()) for k,v in masks.items()}
+    stats["lock_combinations"] = {}
+    for j in np.flatnonzero(locked):
+        key = "+".join(k for k,v in masks.items() if v[j])
+        stats["lock_combinations"][key] = stats["lock_combinations"].get(key, 0) + 1
     stats["locked_vertices"] = int(locked.sum())
     weights = np.array([[p["weights"].get(s, 0.) for s in names] for p in schedule])
     ref = engine.ref
@@ -107,7 +137,7 @@ def probe(engine, sg, fields, editable, stress, schedule):
         pts = np.einsum("ij,ijk->ik", bary, posed[ids])
         original = np.einsum("ij,ijk->ik", bary, sg.verts[ids])
         rest_sd = Metrics.query_signed_distance(original, rest)["signed_dist"]
-        sd, normals = measure(pts, surf)
+        sd, normals, confirmed = measure(pts, surf)
         target = SolverV2.clearance_targets(rest_sd, (bary*sg.binding["target_clearance"][ids]).sum(axis=1))
         gap = target - sd
         if not np.isfinite(gap).all():
@@ -120,7 +150,9 @@ def probe(engine, sg, fields, editable, stress, schedule):
         stats["poses"].append(dict(pose=pose["pose_key"], vertices=nv, face_rows=len(ids)-nv,
             vertex_deficits=int(bad[:nv].sum()), face_deficits=int(bad[nv:].sum()),
             locked_deficits=int((bad & (capacity == 0)).sum()), beyond_bounds=int(impossible.sum()),
-            worst_gap=round(float(gap.max(initial=0)), 5)))
+            worst_gap=round(float(gap.max(initial=0)), 5),
+            **audit_bounds(masks, ids, bary, np.minimum(2., 0.5*sg.topo["avg_edge_len"]),
+                           np.abs(weights[i]).sum(), gap, sd, rest_sd, confirmed)))
         total += len(ids)
         if not blocked and total <= 300000:
             rows.append((np.full(len(ids), i), ids, bary, normals, sd, target))
@@ -164,7 +196,7 @@ def main():
         bases = Bench._resolve_sweep_bases("BustierXL,PlusOnBaphomet")
         _, schedule = Bench.build_sweep_schedule(bases, step=0.1)
         def observe(engine, sg, fields, editable, stress, target, shape):
-            if "breastplate" not in (target + " " + shape).lower():
+            if "breastplate (bouncy)" not in (target + " " + shape).lower():
                 return
             key = target + " / " + shape
             print("WS5 sampling", key, flush=True)
@@ -193,9 +225,9 @@ def main():
         report = Path(directory)/"probe.json"
         report.write_text(json.dumps(summary, indent=2), encoding="utf-8")
         Report.append_experiment(os.path.join(Bench.BENCH_DIR, "experiments.jsonl"), run,
-            "Measure bounded joint clearance feasibility before any candidate writes",
+            "Attribute zero-capacity rows to overlapping restrictions on Breastplate (Bouncy)",
             "tools/ws5_probe.py, SolverV2.py, Converter.py", fp, fp, summary,
-            verdict, author="agent", task="WS5:A2", notes=" ".join(sys.argv))
+            verdict, author="agent", task="WS5:A2-lock-audit", notes=" ".join(sys.argv))
         print("WS5 report", report)
         for key, data in results.items():
             print(key, data["reason"], "beyond bounds", data.get("beyond_bounds"))

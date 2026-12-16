@@ -48,7 +48,7 @@ class TestProbe(unittest.TestCase):
             def fake_main(**kwargs):
                 self.assertTrue(kwargs["no_mo2"])
                 self.assertTrue(Path(kwargs["out_dir_overrides"]["original"]).is_relative_to(run))
-                probe.Converter.WS5_OBSERVER(None, None, {}, set(), [], "Plate", "Breastplate")
+                probe.Converter.WS5_OBSERVER(None, None, {}, set(), [], "Plate", "Breastplate (Bouncy)")
                 return False
             with (patch.object(sys, "argv", ["probe", "--expect-engine", "abcdef"]),
                   patch.object(probe.Report, "build_fingerprint", return_value={"engine_hash":"abcdef123"}),
@@ -65,3 +65,13 @@ class TestProbe(unittest.TestCase):
                 self.assertTrue((run/"probe.json").exists())
                 self.assertEqual(json.loads((Path(tmp)/"experiments.jsonl").read_text())["verdict"], "observed")
                 self.assertIsNone(probe.Converter.WS5_OBSERVER)
+
+    def test_audit_overlapping_locks(self):
+        masks = {"rim": np.array([True, True]), "seam": np.array([False, True])}
+        rows = np.array([[0,0,0], [1,1,1]])
+        result = probe.audit_bounds(masks, rows, np.array([[1.,0,0]]*2), np.ones(2),
+                                    1., np.array([.2,.4]), np.array([.1,-.2]),
+                                    np.zeros(2), np.array([False,True]))
+        self.assertEqual(result["single_rule_upper_bounds"], {"rim":1, "seam":0})
+        self.assertEqual(result["locked_exterior_confirmed"], 1)
+        self.assertEqual(result["locked_outside_margin_shortfall"], 1)
