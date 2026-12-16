@@ -255,7 +255,37 @@ def midline_audit(rest_x, front, before, after):
                 max_worsening=float(np.maximum(candidate-prior,0.).max(initial=0.)))
 
 
-def joint_trial(rows, weights, model, iterations=24, *, snapshots=None, row_masks=None, midline=None, initial=None):
+def edge_model(verts, tris, group):
+    """Weighted topology on correction groups, preserving fixed neighbors.
+
+    Inverse squared rest edge length emphasizes short edges. Normalize all
+    retained edge weights to sum one; repeated group-pairs retain the original
+    mesh edge multiplicity. Coupled vertices already share the same correction.
+    """
+    eu, ev = Metrics.unique_edges(tris)
+    u, v = group[eu], group[ev]
+    keep = u != v
+    u, v = u[keep], v[keep]
+    length = np.linalg.norm(verts[eu[keep]]-verts[ev[keep]],axis=1)
+    q = 1./np.maximum(length,.25)**2
+    if len(q):
+        q = q/q.sum()
+    degree = (np.bincount(u,weights=q,minlength=len(group)) +
+              np.bincount(v,weights=q,minlength=len(group)))
+    return u,v,q,degree
+
+
+def edge_gradient(move, edge):
+    """Negative gradient of 1/2 sum(weight * ||move[u]-move[v]||^2)."""
+    u,v,q,_ = edge
+    d = (move[u]-move[v])*q[:,None]
+    n = len(move)
+    return np.stack([np.bincount(v,weights=a,minlength=n)-
+                     np.bincount(u,weights=a,minlength=n) for a in d.T],axis=1)
+
+
+def joint_trial(rows, weights, model, iterations=24, *, snapshots=None, row_masks=None,
+                midline=None, initial=None, edge=None, strength=0.):
     """Diagnostic projected least squares. No residual is waived for acceptance."""
     group, cap, yz = model
     n = len(group)
@@ -272,13 +302,22 @@ def joint_trial(rows, weights, model, iterations=24, *, snapshots=None, row_mask
         row_masks = [None] * len(rows)
     if len(row_masks) != len(rows):
         raise ValueError("row mask count mismatch")
-    for w, (idx, b, normal, gap), mask in zip(weights, rows, row_masks):
+    if strength < 0 or (strength and edge is None):
+        raise ValueError("invalid edge regularization")
+    # Normalize the relative objective per pose: 1/2 sum(row hinge^2)
+    # plus 1/2 lambda*N_kept*weighted mean squared correction-edge changes.
+    # The diagonal majorizer includes 2*degree for the edge term.
+    scales = [strength*(len(row[0]) if mask is None else int(mask.sum()))
+              for row, mask in zip(rows,row_masks)]
+    for w, (idx, b, normal, gap), mask, scale in zip(weights, rows, row_masks, scales):
         mass_b = b if mask is None else b * mask[:,None]
         mass = np.bincount(group[idx].ravel(), weights=mass_b.ravel(), minlength=n)
+        if scale:
+            mass += 2.*scale*edge[3]
         denom += np.outer(np.abs(w)*np.abs(w).sum(), mass)
     for step in range(1, iterations+1):
         grad = np.zeros_like(x)
-        for w, (idx, b, normal, gap), mask in zip(weights, rows, row_masks):
+        for w, (idx, b, normal, gap), mask, scale in zip(weights, rows, row_masks, scales):
             u = group[idx]
             move = np.einsum("s,svc->vc", w, x)
             predicted = np.einsum("ij,ijc,ic->i", b, move[u], normal)
@@ -287,6 +326,8 @@ def joint_trial(rows, weights, model, iterations=24, *, snapshots=None, row_mask
                 residual *= mask
             pooled = np.stack([np.bincount(u.ravel(), weights=(b*(residual*axis)[:,None]).ravel(),
                                             minlength=n) for axis in normal.T], axis=1)
+            if scale:
+                pooled += scale*edge_gradient(move,edge)
             grad += w[:,None,None]*pooled
         x += grad / np.maximum(denom[:,:,None], 1e-12)
         if midline is None:
@@ -390,15 +431,63 @@ def outer_decision(poses, candidates):
     return dict(candidates=result, selected=chosen, scope="diagnostic_only_output_H9b")
 
 
+def regularization_summary(poses, keys):
+    """Report H9b regression counts; no shadow result is production-accepted."""
+    measures = ("pen_confirmed","pen_tris","body_poke","spike_verts","fold_tris",
+                "crush","smear","stretch_edges","worst_edge_stretch","mid_cross",
+                "pen_max")
+    result = {}
+    for key in keys:
+        judges = [p["shape_judge"]["trial"] if key == "first_24" else p[key]["shape_judge"] for p in poses]
+        trials = [p["trial"] if key == "first_24" else p[key]["trial"] for p in poses]
+        regressions = {k:[p["pose"] for p,j in zip(poses,judges)
+                       if j[k] > p["shape_judge"]["h9b"][k]+1e-6] for k in measures}
+        result[key] = dict(judge_totals={k:sum(j[k] for j in judges) for k in measures},
+            raw_totals={k:sum(t[k] for t in trials) for k in
+                ("confirmed_after","new_confirmed","new_tucked_deficits","tucked_worsened")},
+            h9b_regressions=regressions, no_judge_regression=not any(regressions.values()))
+    return dict(candidates=result, scope="shape_only_diagnostic_no_production_acceptance")
+
+
 def check_trial(rows, weights, model, stats, engine, sg, schedule, legacy, *,
-                convergence=False, row_masks=None, tucked_masks=None, rest=None, oracle=None, scoring=None, midline=None, targets=None):
+                convergence=False, row_masks=None, tucked_masks=None, rest=None, oracle=None, scoring=None, midline=None, targets=None, regularize=False):
     start = time.perf_counter()
     # Run exactly the same trajectory for the first 24 steps. The optional
     # longer checkpoint tests iteration count alone, not a new objective.
     snapshots = {24: None, 192: None} if convergence else {24: None}
     joint_trial(rows, weights, model, iterations=max(snapshots), snapshots=snapshots, row_masks=row_masks, midline=midline)
     stats["projection_seconds"] = round(time.perf_counter()-start, 3)
-    if targets is not None:
+    if regularize:
+        if midline is None or row_masks is None or convergence or targets is not None or oracle is None:
+            raise ValueError("regularization requires filtered midline 24-step objective")
+        reg_start = time.perf_counter()
+        edge = edge_model(sg.verts,sg.tris,model[0])
+        if not len(edge[0]):
+            raise ValueError("regularization requires mesh edges between groups")
+        strengths = {"reg_025":.25,"reg_1":1.,"reg_4":4.}
+        for key,strength in strengths.items():
+            snapshots[key] = joint_trial(rows,weights,model,iterations=24,
+                row_masks=row_masks,midline=midline,edge=edge,strength=strength)
+        snapshots["damped_24_half"] = .5*snapshots[24]
+        stats["regularization"] = dict(strengths=strengths,seconds=round(time.perf_counter()-reg_start,3),
+            edge_count=len(edge[0]), edge_floor=.25,
+            objective="pose_weighted_correction_edge_difference_inverse_rest_length_squared",
+            scope="same_tangent_and_24_iterations_all_candidates",
+            max_added_delta={str(k):float(np.linalg.norm(x,axis=2).max()) for k,x in snapshots.items()},
+            individual_slider_audits={str(k):midline_audit(sg.verts[:,0],midline["front"],
+                midline["slider_x"],midline["slider_x"]+x[:,:,0]) for k,x in snapshots.items()})
+        if any(v["worsened"] for v in stats["regularization"]["individual_slider_audits"].values()):
+            raise ValueError("regularization midline slider audit failed")
+        # Quantify actual correction roughness independently of penetration.
+        stats["regularization"]["edge_energy"] = {}
+        u,v,q,_ = edge
+        for key,x in snapshots.items():
+            energy = 0.
+            for w in weights:
+                move = np.einsum("s,svc->vc",w,x)
+                energy += float(q @ np.sum((move[u]-move[v])**2,axis=1))
+            stats["regularization"]["edge_energy"][str(key)] = energy/len(weights)
+    elif targets is not None:
         if midline is None or row_masks is None or convergence or oracle is None:
             raise ValueError("outer trial requires fixed filtered midline objective")
         outer_start = time.perf_counter()
@@ -508,7 +597,7 @@ def check_trial(rows, weights, model, stats, engine, sg, schedule, legacy, *,
             if midline is not None:
                 trial["midline_audit"] = midline_audit(sg.verts[:,0], midline["front"],
                     posed[:,0], posed[:,0]+displacement[:,0])
-                if (step == 24 or targets is not None) and trial["midline_audit"]["worsened"]:
+                if (step == 24 or targets is not None or regularize) and trial["midline_audit"]["worsened"]:
                     raise ValueError("midline posed audit failed")
             if step == 24:
                 metrics["vs_h9b"] = comparison
@@ -516,7 +605,8 @@ def check_trial(rows, weights, model, stats, engine, sg, schedule, legacy, *,
                 if oracle is not None:
                     metrics["shape_judge"]["trial"] = judge_snapshot(sg, posed+displacement,
                         surface, rest, oracle, scoring, pose["pose_key"])
-            elif step in ("unfiltered_control", "x_freeze_control", "fixed_48_control", "outer_full", "outer_half"):
+            elif step in ("unfiltered_control", "x_freeze_control", "fixed_48_control", "outer_full", "outer_half",
+                           "reg_025", "reg_1", "reg_4", "damped_24_half"):
                 metrics[step] = dict(trial=trial, vs_h9b=comparison,
                     shape_judge=judge_snapshot(sg, posed+displacement, surface,
                         rest, oracle, scoring, pose["pose_key"]))
@@ -524,13 +614,16 @@ def check_trial(rows, weights, model, stats, engine, sg, schedule, legacy, *,
                 metrics["convergence"]["checkpoints"][str(step)] = dict(
                     linear=residual_summary(linear), measured=residual_summary(actual),
                     trial=trial, vs_h9b=comparison)
+    if regularize:
+        stats["regularization"]["summary"] = regularization_summary(stats["poses"],
+            ("first_24","reg_025","reg_1","reg_4","damped_24_half"))
     if targets is not None:
         stats["outer"]["decision"] = outer_decision(stats["poses"],
             ("fixed_48_control", "outer_full", "outer_half"))
     stats["trial_seconds"] = round(time.perf_counter()-start, 3)
 
 def probe(engine, sg, fields, editable, stress, schedule, *, trial=False, legacy=None,
-          convergence=False, filter_rows=False, scoring=None, midline_inequality=False, outer=False):
+          convergence=False, filter_rows=False, scoring=None, midline_inequality=False, outer=False, regularize=False):
     names = select_sliders(fields, editable, stress, schedule)
     stats = dict(active=names, poses=[], output="H9b", mode="shadow", spacing=1.5)
     if not names:
@@ -645,7 +738,7 @@ def probe(engine, sg, fields, editable, stress, schedule, *, trial=False, legacy
     if trial:
         check_trial(rows, weights, model, stats, engine, sg, schedule, legacy,
                     convergence=convergence, row_masks=row_masks, tucked_masks=tucked_masks,
-                    rest=rest, oracle=oracle, scoring=scoring, midline=midline, targets=targets)
+                    rest=rest, oracle=oracle, scoring=scoring, midline=midline, targets=targets, regularize=regularize)
         return dict(stats, reason="shadow_trial_only", iterations=24)
     # The original feasibility-only mode retains its independent rejection gates.
     if blocked:
@@ -673,7 +766,11 @@ def main():
                         help="Replace chest X-freeze with no-new/no-worse crossing inequality")
     parser.add_argument("--outer-relinearize", action="store_true",
                         help="Compare fixed vs refreshed tangent model, 24+24 iterations")
+    parser.add_argument("--spatial-regularization", action="store_true",
+                        help="Compare three edge regularization weights and damped control")
     args = parser.parse_args()
+    if args.spatial_regularization and (not args.midline_inequality or args.outer_relinearize):
+        parser.error("regularization requires --midline-inequality without --outer-relinearize")
     if args.outer_relinearize and not args.midline_inequality:
         parser.error("outer experiment requires --midline-inequality and --eligible-rows")
     if args.midline_inequality and not args.eligible_rows:
@@ -707,7 +804,7 @@ def main():
             key = target + " / " + shape
             print("WS5 sampling", key, flush=True)
             results[key] = probe(engine, sg, fields, editable, stress, schedule, trial=True, legacy=legacy, convergence=args.convergence_check,
-                filter_rows=args.eligible_rows, scoring=pack.get("scoring", {}), midline_inequality=args.midline_inequality, outer=args.outer_relinearize)
+                filter_rows=args.eligible_rows, scoring=pack.get("scoring", {}), midline_inequality=args.midline_inequality, outer=args.outer_relinearize, regularize=args.spatial_regularization)
         Converter.PARALLEL_WORKERS = 1
         Converter.WS5_OBSERVER = observe
         with tempfile.TemporaryDirectory(dir=directory) as out:
@@ -732,7 +829,9 @@ def main():
         report = Path(directory)/"probe.json"
         report.write_text(json.dumps(summary, indent=2), encoding="utf-8")
         Report.append_experiment(os.path.join(Bench.BENCH_DIR, "experiments.jsonl"), run,
-            ("Compare fixed 48 steps vs 24+24 refreshed tangent and half-step after H9b"
+            ("Compare topology edge regularization strengths against no regularization and half-step"
+             if args.spatial_regularization else
+             "Compare fixed 48 steps vs 24+24 refreshed tangent and half-step after H9b"
              if args.outer_relinearize else
              "Test one-sided midline inequality versus X-freeze at fixed filtered objective"
              if args.midline_inequality else
@@ -742,7 +841,8 @@ def main():
              if args.convergence_check else
              "Test a bounded joint residual after H9b on the unchanged pre-stress grid"),
             "tools/ws5_probe.py, SolverV2.py, Converter.py", fp, fp, summary,
-            verdict, author="agent", task=("WS5:A2-residual-P3-relinearize" if args.outer_relinearize else
+            verdict, author="agent", task=("WS5:A2-residual-P4-regularize" if args.spatial_regularization else
+                "WS5:A2-residual-P3-relinearize" if args.outer_relinearize else
                 "WS5:A2-residual-P2-midline" if args.midline_inequality else
                 "WS5:A2-residual-P2-rows" if args.eligible_rows else
                 "WS5:A2-residual-P1" if args.convergence_check else "WS5:A2-residual"), notes=" ".join(sys.argv))
