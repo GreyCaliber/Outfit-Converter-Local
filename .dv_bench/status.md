@@ -28,20 +28,26 @@ _Auto-generated: 2026-12-13 18:42:17 UTC_
 | 2026-12-13T18:40:58Z | WS4:h5_collar_bocap | `ws4_h5_collar_bocap_20261213_132827_411_p28352` | investigate | `{"better": 1, "conv_s": 504.02, "regressions": 8}` |
 | 2026-12-15T13:26:21Z | WS4:h9b_cord_z_guard | `ws4_h9b_cord_z_guard_20261215_132621_777_p13416` | keep | `{"better": 0, "conv_s": 489.4, "regressions": 0, "score_s": 235.0, "fp": "5f532ce1a946"}` |
 | 2026-12-15T15:09:23Z | WS4:h10_single_tube_smooth | `ws4_h10_single_tube_smooth_20261215_150923_204_p10152` | reverted | `{"better": 4, "conv_s": 584.76, "regressions": 26, "score_s": 304.18}` |
+| 2026-12-16T05:50:01Z | WS4:h12b_lps_retry | `ws4_h12b_lps_retry_20261216_055001_610_p32460` | reverted | `{"better": 0, "conv_s": 554.7, "regressions": 10, "score_s": 248.0}` |
+| 2026-12-16T06:40:00Z | WS4:h12c_guarded_lps | `ws4_h12c_guarded_lps_20261216_064000` | reverted | `{"better": 0, "conv_s": 530.0, "regressions": 23}` |
+| 2026-12-16T07:55:18Z | WS4:h11_outlier_inward_guard | `ws4_h11_outlier_inward_guard_20261216_075518_538_p30336` | investigate | `{"better": 3, "conv_s": 505.7, "regressions": 24, "score_s": 223.4, "totals": {"conf_b": 2103, "poke_b": 3197, "spikes_b": 419}}` |
 
-## Active WS4 Diagnostics: Pass T Underside Coupling & Multi-Slider Stacking
+## Active WS4 Diagnostics: Pass T Underside Coupling & Pre-Stress Spikes
 - **Current Baseline:** `ws4_h9b_cord_z_guard` (`fp=5f532ce1a946`, zero regressions vs H8, cleanly fixes `Abs 3 Upper` `v239` `7.62u` tear).
-- **H10 Revert Analysis:** H10 gated `follow_couples` in `_compute_pushout_vector` for `not full_edge_sampling` and added 2-hop push smoothing on existing sliders without restoring pushed vertices. This smoothed down narrow strap/cloak pushes (`Cloak-main` fold/poke regressions, `T1-strap` spikes `26->31`, `Tas 1 straps` pokes `170->212`) and removed necessary underside projection for two-sided meshes (`B4`, `Targe 1`).
+- **H11 Revert & H11b Refinement Analysis:**
+  - H11 set `sd_floor = min(sd_orig, max(base_signed, 0.0))`. This dropped canary totals (`Conf 2132->2103`, `Poke 3335->3197`, `Spikes 466->419`), but because `base_signed` is `0.8..3.5u` on loose plates, clamping at `base_signed` blocked outlier relaxation on 15+ shapes (`Reg: 24`).
+  - H11b refines the floor to `skin_clear = min(base_signed, single_clearance)` for exterior vertices (and `base_signed` for tucked). This prevents coarse vertices from collapsing into skin while letting hovering armor plates relax spikes normally.
+- **H12b/H12c Revert Analysis:**
+  - Mutating shared sliders (`Breasts`, `BreastsNewSH`, `BreastGravity2`, `BigTorso`) inside one stress pose inevitably regressed other intermediate `t` steps and orthogonal poses (`WinterOnBustier`, `BustierXL@0.8`, `Wench dress`, `B2 back`). Reverted cleanly to H9b.
 - **Pass T Underside Coupling Finding:**
   - `Pass T` hardcodes `0.03u` clearance on every single slider (`not full_edge_sampling`).
   - Because `disp_thresh = 0.10` fires even on minor displacements, 40–80 sliders constructively stack `1.0–2.5u` of artificial push onto inner walls (`T1-strap`: 43 hits, `S1L`: 49 hits, `B4`: 56 hits, `B2`: 79 hits).
   - Probes confirm `PT_OFF` or `NET_ONLY` cleans `S1L` (`3->0`), drops `B4` max depth `1.73 -> 0.55` and spikes `3 -> 0`, and slashes `B2` spikes `61 -> 34–43`, but uncovers latent pokes on sparse overhanging straps (`T1-strap` `poke 0 -> 11`) that previously relied on accidental 43-slider stacking.
-  - Future mitigation must address overhanging strap clearance during stacked stress calibration so `Pass T` does not need to rely on multi-slider stacking bugs.
 
 ## Next Goal & Rationale (WS4)
-- **Immediate Next Goal (Target 1):** Audit and fix coarse-mesh inward over-smoothing (`Tas 1 back v148` at `SSBBW3`).
-  - **Rationale:** `_smooth_delta_outliers` in `MorphEngine.py` currently pulls curved coarse vertices inward (from `+1.19u` outside to `-1.11u` inside the body) on coarse meshes before stress calibration starts. In calibration, the solver is forced to push them back out abruptly, while `max_edge_len=3.0` blocks feathering rings and creates local spikes. Bounding or gating inward smoothing against resting signed distance preserves curved author geometry without triggering artificial collision spikes.
-- **Subsequent Target (Target 2):** `Steel Pauldron / Breastplate (Bouncy)` Pass C `v437` (`+4.1u`) spike on `PlusOnBaphomet` and central tie spike.
+- **Immediate Next Goal (Target 1 - H11b):** Evaluate `h11b_skin_floor` canary run against `ws4_h9b_cord_z_guard`.
+  - **Rationale:** Verifies whether bounding inward smoothing to `single_clearance` instead of `base_signed` preserves H11's global gains (`-138 Poke / -47 Spikes`) without freezing hovering plate outliers.
+- **Subsequent Target (Target 2):** `Steel Pauldron / Breastplate (Bouncy)` Pass C `v437` (`+4.1u`) spike on `PlusOnBaphomet` and central cleavage canyon tie spike (`0_PreStress` has 151 spikes before calibration).
 - **Pending Geometric Targets (Targets 3 & 4):** `Imperial Medium / Gorget` & `Blades / G1` collar tears (`z > z_max - 5.0` neck rim boundary), and `Imperial Light / Skirt` butt-cheek pokes (`112/150` back pokes on dense `1.73u` tris).
 
 ## Latest WS4 Trace (`ws4_trace_latest.txt`)

@@ -64,14 +64,18 @@ When providing code changes, always give exact `Replace:` / `With:` blocks ancho
   - Added inverted-normal guard (`inv_n`) in `_transport_binding_delta`.
   - Restricted Case 2 vertical strap `ramp_m` in `apply_cleavage_corridor_bridge` to front torso (`armor_verts[:, 1] >= 1.5`) (`ws4_h8_ramp_front`).
   - Guarded Case 4 `cord_m` with `(is_rib or (isl_size <= 160 and float(rz_full.max()) >= 92.5))` (`ws4_h9b_cord_z_guard`, `fp=5f532ce1a946`, fixes `Abs 3 Upper` `v239` tear cleanly).
-- **Evaluated & Reverted:** H1–H5, H7, H9, and `ws4_h10_single_tube_smooth` (gating couples + un-restored push smoothing on existing sliders; 4 better, 26 regressions; starved narrow straps/cloaks).
+- **Evaluated & Reverted:**
+  - H1–H5, H7, H9, and `ws4_h10_single_tube_smooth` (gating couples + un-restored push smoothing; 4 better, 26 regressions).
+  - H11 (`ws4_h11_outlier_inward_guard_20261216_075518_538_p30336`): clamped smoothing floor at `base_signed` (`0.8..3.5u`), cutting global totals (`Conf -29`, `Poke -138`, `Spikes -47`, `Crush -2`), but regressed `Spk` on 15+ shapes (`Reg: 24`) because loose armor plates were blocked from relaxing transport outliers toward neighbors.
+  - H12/H12b/H12c (`ws4_h12b_lps_retry`, `ws4_h12c_guarded_lps`): post-stress `_limit_pose_spikes` retries in `calibrate_stacked_stress_pose`; mutating shared sliders inside one pose inevitably regressed other intermediate `t` steps and orthogonal poses (`Reg: 10..23`). Reverted cleanly to H9b.
 - **Active Diagnostic Insights:**
   - `Pass T` underside coupling investigation: `Pass T` hardcodes `0.03u` clearance on every single slider; 40–80 sliders constructively stack `1.0–2.5u` of artificial push onto inner walls (`B2` 61 spikes, `Abs 3 Upper` 36 spikes, `B4` 1.73u max depth). Gating Pass T off (`PT_OFF`) or using net penetration (`NET_ONLY`) cleans `S1L` (`3->0`) and slashes `B2`/`B4` distortion, but reveals latent `needs-geometry` pokes on sparse overhanging straps (`T1-strap`).
-- **Next Targeted Steps & Rationale:**
-  1. **H11 (Coarse Inward Over-Smoothing Guard):** In `MorphEngine._smooth_delta_outliers`, prevent Laplacian outlier smoothing from inverting outward resting vertices inward into the body (e.g., `Tas 1 back v148` at `SSBBW3`: pulls `+1.19u` outside to `-1.11u` inside skin). Bounding or gating inward smoothing against resting signed distance preserves coarse curved author geometry and prevents triggering violent stress collision spikes and un-feathered rings.
-  2. **H12 (`Breastplate` Pass C & Spike Mitigation):** Address Pass C `v437` (`+4.1u`) spike on `PlusOnBaphomet` and central tie spike.
+  - Pre-stress Cleavage Canyon Spikes: `Breastplate (Bouncy)` already has 151 spikes (`max=15.2u` at `v391`/`v389`) in `0_PreStress` before stress calibration even runs, because `Breasts`/`BreastsNewSH`/`BreastGravity2` pull the center sternum `-Y` into the cleavage canyon while the cups expand `+Y`.
+- **Current Active Hypothesis & Targeted Steps:**
+  1. **H11b (Coarse Inward Skin-Clearance Guard - IN PROGRESS):** In `MorphEngine._smooth_delta_outliers`, clamp the smoothing floor at `skin_clear = min(base_signed, single_clearance)` for exterior vertices (and `base_signed` for tucked). This prevents coarse curved vertices from collapsing into skin (`< single_clearance`) while allowing hovering armor plates to relax spikes down toward neighbors without the `base_signed` freeze.
+  2. **H12 (Cleavage Canyon Bridge & Breastplate Pass C Mitigation):** Address Case 3 cleavage bridge height limit (`cm_z.max() <= 98.0`) and Pass C `v437` (`+4.1u`) corner spike on `PlusOnBaphomet`.
   3. **H13 (Collar Rim Smoothing):** Smooth the hard `can_push=False` cutoff at `z > z_max - 5.0` / `NECK` rim for `Imperial Medium / Gorget` & `Blades / G1`.
-- **Acceptance:** Each accepted H improves targets without regressing passing controls or lowering any sweep first-failure `t`.
+- **Acceptance:** Each accepted H improves targets without regressing passing controls or lowering any sweep first-failure `t` against H9b baseline (`ws4_h9b_cord_z_guard_20261215_132621_777_p13416`).
 
 ### WS5. Constrained-Solve Prototype (`SolverV2.py`, `SOLVER_V2 = False`)
 **Goal:** Test whether a joint multi-pose constrained optimization outperforms the sequential pass cascade.
