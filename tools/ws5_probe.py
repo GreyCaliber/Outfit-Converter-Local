@@ -177,7 +177,85 @@ def eligible_rows(ids, bary, rest_sd, oracle, hit_z, *, exclude_overhang=True,
     return keep, support_ok, region_ok, tucked
 
 
-def joint_trial(rows, weights, model, iterations=24, *, snapshots=None, row_masks=None):
+def midline_intervals(rest_x, front, group, baseline_x):
+    """Intersect one-sided no-new/no-worse crossing limits across group members.
+
+    Zero correction is feasible even if H9b already crosses the cushion.
+    This conservatively retains the rule for all front chest members (no
+    wrap or inward-slider exemptions in this shadow experiment).
+    """
+    left = front & (rest_x < -.05)
+    right = front & (rest_x > .05)
+    lo = np.full(baseline_x.shape, -np.inf)
+    hi = np.full(baseline_x.shape, np.inf)
+    for i, bx in enumerate(baseline_x):
+        np.minimum.at(hi[i], group[left], np.maximum(0., .05-bx[left]))
+        np.maximum.at(lo[i], group[right], np.minimum(0., -.05-bx[right]))
+    return lo, hi
+
+
+def build_midline_model(sg, front, group, legacy, names, schedule):
+    rest_x = sg.verts[:,0].astype(np.float64)
+    slider_x = rest_x + np.stack([legacy[s][:,0] for s in names]).astype(np.float64)
+    pose_x = np.stack([(sg.verts + MorphEngine.stack_weighted_deltas(
+        legacy, p["weights"], sg.verts))[:,0] for p in schedule]).astype(np.float64)
+    if not np.isfinite(slider_x).all() or not np.isfinite(pose_x).all():
+        raise ValueError("nonfinite midline anchor")
+    return dict(slider=midline_intervals(rest_x, front, group, slider_x),
+                pose=midline_intervals(rest_x, front, group, pose_x),
+                front=front, slider_x=slider_x, pose_x=pose_x)
+
+
+def project_midline(x, weights, cap, midline):
+    """Cyclic halfspace projection followed by a feasible group-X contraction.
+
+    All inequalities contain zero. Contract X toward zero after the vector
+    cap, which can otherwise disrupt signed-weight cancellation. This is a
+    conservative feasible projection, not an exact Euclidean projector.
+    """
+    dx = x[:,:,0]
+    slo, shi = midline["slider"]
+    plo, phi = midline["pose"]
+    for _ in range(2):
+        np.clip(dx, slo, shi, out=dx)
+        for w, lo, hi in zip(weights, plo, phi):
+            denom = float(w @ w)
+            if denom <= 1e-12:
+                continue
+            value = w @ dx
+            fix = np.clip(value, lo, hi) - value
+            dx += w[:,None] * (fix/denom)[None,:]
+    np.clip(dx, slo, shi, out=dx)
+    x *= np.minimum(1., cap[None,:]/np.maximum(np.linalg.norm(x,axis=2), 1e-12))[:,:,None]
+    alpha = np.ones(dx.shape[1])
+    for w, lo, hi in zip(weights, plo, phi):
+        value = w @ dx
+        over = value > hi
+        under = value < lo
+        alpha[over] = np.minimum(alpha[over], hi[over]/value[over])
+        alpha[under] = np.minimum(alpha[under], lo[under]/value[under])
+    dx *= np.clip(alpha, 0., 1.)[None,:]
+    # Fail closed if any numerical issue defeated a bound.
+    posed = weights @ dx
+    if (np.any(dx < slo-1e-9) or np.any(dx > shi+1e-9) or
+            np.any(posed < plo-1e-9) or np.any(posed > phi+1e-9)):
+        raise ValueError("midline projection violates interval")
+
+
+def midline_audit(rest_x, front, before, after):
+    """Independent vertex-level crossing audit (supports slider/pose stacks)."""
+    direction = np.where(rest_x < -.05, 1., np.where(rest_x > .05, -1., 0.))
+    active = front & (direction != 0.)
+    prior = np.maximum(0., before[...,active]*direction[active]-.05)
+    candidate = np.maximum(0., after[...,active]*direction[active]-.05)
+    return dict(crossed_before=int((prior > 1e-6).sum()),
+                crossed_after=int((candidate > 1e-6).sum()),
+                new_crossings=int(((prior <= 1e-6) & (candidate > 1e-6)).sum()),
+                worsened=int((candidate > prior+1e-6).sum()),
+                max_worsening=float(np.maximum(candidate-prior,0.).max(initial=0.)))
+
+
+def joint_trial(rows, weights, model, iterations=24, *, snapshots=None, row_masks=None, midline=None):
     """Diagnostic projected least squares. No residual is waived for acceptance."""
     group, cap, yz = model
     n = len(group)
@@ -206,8 +284,11 @@ def joint_trial(rows, weights, model, iterations=24, *, snapshots=None, row_mask
                                             minlength=n) for axis in normal.T], axis=1)
             grad += w[:,None,None]*pooled
         x += grad / np.maximum(denom[:,:,None], 1e-12)
-        x[:,yz,0] = 0.
-        x *= np.minimum(1., cap[None,:]/np.maximum(np.linalg.norm(x,axis=2), 1e-12))[:,:,None]
+        if midline is None:
+            x[:,yz,0] = 0.
+            x *= np.minimum(1., cap[None,:]/np.maximum(np.linalg.norm(x,axis=2), 1e-12))[:,:,None]
+        else:
+            project_midline(x, weights, cap, midline)
         if snapshots is not None and step in snapshots:
             if not np.isfinite(x).all():
                 raise ValueError("invalid joint trial checkpoint")
@@ -248,19 +329,27 @@ def judge_snapshot(sg, posed, surface, rest, oracle, scoring, pose_key):
 
 
 def check_trial(rows, weights, model, stats, engine, sg, schedule, legacy, *,
-                convergence=False, row_masks=None, tucked_masks=None, rest=None, oracle=None, scoring=None):
+                convergence=False, row_masks=None, tucked_masks=None, rest=None, oracle=None, scoring=None, midline=None):
     start = time.perf_counter()
     # Run exactly the same trajectory for the first 24 steps. The optional
     # longer checkpoint tests iteration count alone, not a new objective.
     snapshots = {24: None, 192: None} if convergence else {24: None}
-    joint_trial(rows, weights, model, iterations=max(snapshots), snapshots=snapshots, row_masks=row_masks)
+    joint_trial(rows, weights, model, iterations=max(snapshots), snapshots=snapshots, row_masks=row_masks, midline=midline)
     stats["projection_seconds"] = round(time.perf_counter()-start, 3)
     if row_masks is not None:
         control_start = time.perf_counter()
-        control = joint_trial(rows, weights, model, iterations=24)
-        stats["unfiltered_control_seconds"] = round(time.perf_counter()-control_start, 3)
-        stats["unfiltered_control_max_added_delta"] = float(np.linalg.norm(control,axis=2).max())
-        snapshots["unfiltered_24"] = control
+        control = joint_trial(rows, weights, model, iterations=24,
+                              row_masks=row_masks if midline is not None else None)
+        control_key = "x_freeze_control" if midline is not None else "unfiltered_control"
+        stats[control_key+"_seconds"] = round(time.perf_counter()-control_start, 3)
+        stats[control_key+"_max_added_delta"] = float(np.linalg.norm(control,axis=2).max())
+        snapshots[control_key] = control
+    if midline is not None:
+        stats["midline"]["individual_sliders"] = midline_audit(sg.verts[:,0], midline["front"],
+            midline["slider_x"], midline["slider_x"]+snapshots[24][:,:,0])
+        if stats["midline"]["individual_sliders"]["worsened"]:
+            raise ValueError("midline individual-slider audit failed")
+        stats["midline"]["max_added_chest_dx"] = float(np.abs(snapshots[24][:,midline["front"],0]).max(initial=0.))
     stats["max_added_delta"] = float(np.linalg.norm(snapshots[24],axis=2).max())
     if convergence:
         stats["convergence"] = dict(checkpoints=list(snapshots),
@@ -314,14 +403,19 @@ def check_trial(rows, weights, model, stats, engine, sg, schedule, legacy, *,
                     tucked_deficits_after=int((tucked & (actual > 1e-5)).sum()),
                     new_tucked_deficits=int((tucked & (gap <= 1e-5) & (actual > 1e-5)).sum()),
                     tucked_worsened=int((tucked & (actual > gap + 1e-5)).sum()))
+            if midline is not None:
+                trial["midline_audit"] = midline_audit(sg.verts[:,0], midline["front"],
+                    posed[:,0], posed[:,0]+displacement[:,0])
+                if step == 24 and trial["midline_audit"]["worsened"]:
+                    raise ValueError("midline posed audit failed")
             if step == 24:
                 metrics["vs_h9b"] = comparison
                 metrics["trial"] = trial
                 if oracle is not None:
                     metrics["shape_judge"]["trial"] = judge_snapshot(sg, posed+displacement,
                         surface, rest, oracle, scoring, pose["pose_key"])
-            elif step == "unfiltered_24":
-                metrics["unfiltered_control"] = dict(trial=trial, vs_h9b=comparison,
+            elif step in ("unfiltered_control", "x_freeze_control"):
+                metrics[step] = dict(trial=trial, vs_h9b=comparison,
                     shape_judge=judge_snapshot(sg, posed+displacement, surface,
                         rest, oracle, scoring, pose["pose_key"]))
             if convergence:
@@ -331,7 +425,7 @@ def check_trial(rows, weights, model, stats, engine, sg, schedule, legacy, *,
     stats["trial_seconds"] = round(time.perf_counter()-start, 3)
 
 def probe(engine, sg, fields, editable, stress, schedule, *, trial=False, legacy=None,
-          convergence=False, filter_rows=False, scoring=None):
+          convergence=False, filter_rows=False, scoring=None, midline_inequality=False):
     names = select_sliders(fields, editable, stress, schedule)
     stats = dict(active=names, poses=[], output="H9b", mode="shadow", spacing=1.5)
     if not names:
@@ -339,6 +433,14 @@ def probe(engine, sg, fields, editable, stress, schedule, *, trial=False, legacy
     masks = lock_masks(engine, sg)
     model = movement_groups(engine, sg, masks)
     stats["movement_groups"] = int(len(np.unique(model[0])))
+    midline = None
+    if midline_inequality:
+        if not trial or not filter_rows or legacy is None or convergence:
+            raise ValueError("midline experiment requires filtered 24-step residual")
+        midline = build_midline_model(sg, masks["front_chest"], model[0], legacy, names, schedule)
+        stats["midline"] = dict(rule="one_sided_no_new_or_worsened_crossing",
+            cushion=.05, scope="selected_individual_sliders_and_22_poses",
+            exemptions="none_conservative", screen_model="original_x_freeze_for_comparability")
     locked = np.logical_or.reduce(list(masks.values()))
     stats["lock_counts_overlapping"] = {k: int(v.sum()) for k,v in masks.items()}
     stats["lock_combinations"] = {}
@@ -435,7 +537,7 @@ def probe(engine, sg, fields, editable, stress, schedule, *, trial=False, legacy
     if trial:
         check_trial(rows, weights, model, stats, engine, sg, schedule, legacy,
                     convergence=convergence, row_masks=row_masks, tucked_masks=tucked_masks,
-                    rest=rest, oracle=oracle, scoring=scoring)
+                    rest=rest, oracle=oracle, scoring=scoring, midline=midline)
         return dict(stats, reason="shadow_trial_only", iterations=24)
     # The original feasibility-only mode retains its independent rejection gates.
     if blocked:
@@ -459,7 +561,11 @@ def main():
                         help="Remeasure the same bounded trial at 24 and 192 iterations")
     parser.add_argument("--eligible-rows", action="store_true",
                         help="Filter objective rows using rest oracle and overhang; retain R7 tucked constraints")
+    parser.add_argument("--midline-inequality", action="store_true",
+                        help="Replace chest X-freeze with no-new/no-worse crossing inequality")
     args = parser.parse_args()
+    if args.midline_inequality and not args.eligible_rows:
+        parser.error("midline experiment requires --eligible-rows")
     if args.eligible_rows and args.convergence_check:
         parser.error("isolate row filtering from iteration-count experiment")
     fp = Report.build_fingerprint()
@@ -489,7 +595,7 @@ def main():
             key = target + " / " + shape
             print("WS5 sampling", key, flush=True)
             results[key] = probe(engine, sg, fields, editable, stress, schedule, trial=True, legacy=legacy, convergence=args.convergence_check,
-                filter_rows=args.eligible_rows, scoring=pack.get("scoring", {}))
+                filter_rows=args.eligible_rows, scoring=pack.get("scoring", {}), midline_inequality=args.midline_inequality)
         Converter.PARALLEL_WORKERS = 1
         Converter.WS5_OBSERVER = observe
         with tempfile.TemporaryDirectory(dir=directory) as out:
@@ -514,13 +620,16 @@ def main():
         report = Path(directory)/"probe.json"
         report.write_text(json.dumps(summary, indent=2), encoding="utf-8")
         Report.append_experiment(os.path.join(Bench.BENCH_DIR, "experiments.jsonl"), run,
-            ("Test oracle and overhang training-row filtering after H9b at 24 iterations"
+            ("Test one-sided midline inequality versus X-freeze at fixed filtered objective"
+             if args.midline_inequality else
+             "Test oracle and overhang training-row filtering after H9b at 24 iterations"
              if args.eligible_rows else
              "Compare 24 and 192 iterations of the same bounded residual after H9b"
              if args.convergence_check else
              "Test a bounded joint residual after H9b on the unchanged pre-stress grid"),
             "tools/ws5_probe.py, SolverV2.py, Converter.py", fp, fp, summary,
-            verdict, author="agent", task=("WS5:A2-residual-P2-rows" if args.eligible_rows else
+            verdict, author="agent", task=("WS5:A2-residual-P2-midline" if args.midline_inequality else
+                "WS5:A2-residual-P2-rows" if args.eligible_rows else
                 "WS5:A2-residual-P1" if args.convergence_check else "WS5:A2-residual"), notes=" ".join(sys.argv))
         print("WS5 report", report)
         for key, data in results.items():
