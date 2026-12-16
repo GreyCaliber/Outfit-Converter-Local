@@ -284,12 +284,89 @@ def edge_gradient(move, edge):
                      np.bincount(u,weights=a,minlength=n) for a in d.T],axis=1)
 
 
+def build_edge_limits(verts, tris, group, cap, weights, fraction):
+    """Hard bound on change of each edge VECTOR, relative to rest length.
+
+    Intersect duplicate group pairs at the shortest original edge. Include
+    individual slider fields as well as every chosen runtime combination.
+    """
+    eu,ev = Metrics.unique_edges(tris)
+    lengths = np.maximum(np.linalg.norm(verts[eu]-verts[ev],axis=1),.25)
+    bounds = {}
+    for a,b,length in zip(group[eu],group[ev],lengths):
+        if a == b:
+            continue
+        key = (min(a,b),max(a,b))
+        bounds[key] = min(bounds.get(key,np.inf), float(fraction*length))
+    pairs = np.asarray(sorted(bounds),dtype=np.int32).reshape(-1,2)
+    limits = np.array([bounds[tuple(pair)] for pair in pairs])
+    # Greedy conflict-free edge coloring for deterministic local updates.
+    used = [set() for _ in group]
+    colors = []
+    for i,(a,b) in enumerate(pairs):
+        c = 0
+        while c in used[a] or c in used[b]:
+            c += 1
+        if c == len(colors):
+            colors.append([])
+        colors[c].append(i)
+        used[a].add(c)
+        used[b].add(c)
+    blocks = []
+    for ids in colors:
+        u,v = pairs[ids].T
+        fu,fv = (cap[u]>0).astype(float),(cap[v]>0).astype(float)
+        denom = np.maximum(fu+fv,1.)
+        blocks.append((u,v,limits[ids],fu/denom,fv/denom))
+    return dict(pairs=pairs,limits=limits,blocks=blocks,
+                weights=np.vstack((weights,np.eye(weights.shape[1]))),fraction=fraction)
+
+
+def edge_projection(x, hard):
+    """One cyclic sweep of local ball projections (fixed endpoints stay fixed)."""
+    for w in hard["weights"]:
+        wsq = float(w @ w)
+        if wsq < 1e-12:
+            continue
+        for u,v,limits,fu,fv in hard["blocks"]:
+            diff = np.einsum("s,sec->ec",w,x[:,u,:]-x[:,v,:])
+            norm = np.linalg.norm(diff,axis=1)
+            bad = norm > limits
+            if not np.any(bad):
+                continue
+            fix = diff[bad]*(limits[bad]/norm[bad]-1.)[:,None]
+            update = w[:,None,None]*(fix/wsq)[None,:,:]
+            x[:,u[bad],:] += update*fu[None,bad,None]
+            x[:,v[bad],:] -= update*fv[None,bad,None]
+
+
+def edge_limit_ratio(x, hard):
+    u,v = hard["pairs"].T
+    movement = np.einsum("ps,svc->pvc",hard["weights"],x)
+    ratio = np.linalg.norm(movement[:,u]-movement[:,v],axis=2) / hard["limits"][None,:]
+    return float(ratio.max(initial=0.))
+
+
+def finalize_edge_limits(x, hard):
+    """Return to the exact convex feasible set by contraction toward H9b."""
+    ratio = edge_limit_ratio(x,hard)
+    scale = min(1.,1./max(ratio,1e-12))
+    x *= scale
+    after = edge_limit_ratio(x,hard)
+    if not np.isfinite(after) or after > 1.+1e-8:
+        raise ValueError("edge bound audit failed")
+    return dict(max_ratio_before_contraction=ratio, contraction=scale,
+                max_ratio_after=after)
+
+
 def joint_trial(rows, weights, model, iterations=24, *, snapshots=None, row_masks=None,
-                midline=None, initial=None, edge=None, strength=0.):
+                midline=None, initial=None, edge=None, strength=0., hard_edges=None, edge_audit=None):
     """Diagnostic projected least squares. No residual is waived for acceptance."""
     group, cap, yz = model
     n = len(group)
     x = np.zeros((weights.shape[1], n, 3))
+    if hard_edges is not None and snapshots is not None:
+        raise ValueError("hard edge trial only returns a final feasible candidate")
     if initial is not None:
         if initial.shape != x.shape or not np.isfinite(initial).all():
             raise ValueError("invalid warm start")
@@ -330,6 +407,8 @@ def joint_trial(rows, weights, model, iterations=24, *, snapshots=None, row_mask
                 pooled += scale*edge_gradient(move,edge)
             grad += w[:,None,None]*pooled
         x += grad / np.maximum(denom[:,:,None], 1e-12)
+        if hard_edges is not None:
+            edge_projection(x,hard_edges)
         if midline is None:
             x[:,yz,0] = 0.
             x *= np.minimum(1., cap[None,:]/np.maximum(np.linalg.norm(x,axis=2), 1e-12))[:,:,None]
@@ -341,6 +420,10 @@ def joint_trial(rows, weights, model, iterations=24, *, snapshots=None, row_mask
             snapshots[step] = x[:,group,:].copy()
     if not np.isfinite(x).all():
         raise ValueError("invalid joint trial")
+    if hard_edges is not None:
+        audit = finalize_edge_limits(x,hard_edges)
+        if edge_audit is not None:
+            edge_audit.update(audit)
     return x[:,group,:]
 
 
@@ -450,7 +533,7 @@ def regularization_summary(poses, keys):
 
 
 def check_trial(rows, weights, model, stats, engine, sg, schedule, legacy, *,
-                convergence=False, row_masks=None, tucked_masks=None, rest=None, oracle=None, scoring=None, midline=None, targets=None, regularize=False, reg_convergence=False):
+                convergence=False, row_masks=None, tucked_masks=None, rest=None, oracle=None, scoring=None, midline=None, targets=None, regularize=False, reg_convergence=False, hard_limits=False):
     start = time.perf_counter()
     # Run exactly the same trajectory for the first 24 steps. The optional
     # longer checkpoint tests iteration count alone, not a new objective.
@@ -464,7 +547,30 @@ def check_trial(rows, weights, model, stats, engine, sg, schedule, legacy, *,
         edge = edge_model(sg.verts,sg.tris,model[0])
         if not len(edge[0]):
             raise ValueError("regularization requires mesh edges between groups")
-        if reg_convergence:
+        if hard_limits:
+            if reg_convergence:
+                raise ValueError("isolate hard limits from convergence experiment")
+            snapshots["reg_025_96"] = joint_trial(rows,weights,model,iterations=96,
+                row_masks=row_masks,midline=midline,edge=edge,strength=.25)
+            stats["hard_edge_limits"] = {}
+            for key,fraction in (("edge_cap_025",.25),("edge_cap_05",.5)):
+                hard = build_edge_limits(sg.verts,sg.tris,model[0],model[1],weights,fraction)
+                audit = dict(fraction=fraction,edge_groups=len(hard["pairs"]),
+                             colors=len(hard["blocks"]),constraints=len(hard["weights"]))
+                t0 = time.perf_counter()
+                snapshots[key] = joint_trial(rows,weights,model,iterations=96,
+                    row_masks=row_masks,midline=midline,edge=edge,strength=.25,
+                    hard_edges=hard,edge_audit=audit)
+                audit["seconds"] = round(time.perf_counter()-t0,3)
+                # The returned expanded vectors have identical corrections on partners.
+                audit["control_max_ratio"] = edge_limit_ratio(snapshots["reg_025_96"],hard)
+                audit["returned_max_ratio"] = edge_limit_ratio(snapshots[key],hard)
+                if audit["returned_max_ratio"] > 1.+1e-8:
+                    raise ValueError("returned edge limit violated")
+                stats["hard_edge_limits"][key] = audit
+            strengths = {k:.25 for k in snapshots if k != 24}
+            reg_scope = "96_fixed_steps_same_lambda_with_hard_edge_vector_limits"
+        elif reg_convergence:
             # Same 0.25 objective, same iterate path for both controls.
             # Refresh only at step 96; compare equal total step budgets.
             checkpoints = {24:None,96:None,192:None}
@@ -633,7 +739,7 @@ def check_trial(rows, weights, model, stats, engine, sg, schedule, legacy, *,
                         surface, rest, oracle, scoring, pose["pose_key"])
             elif step in ("unfiltered_control", "x_freeze_control", "fixed_48_control", "outer_full", "outer_half",
                            "reg_025", "reg_1", "reg_4", "damped_24_half",
-                           "reg_025_96", "reg_025_192", "reg_025_refresh_192"):
+                           "reg_025_96", "reg_025_192", "reg_025_refresh_192", "edge_cap_025", "edge_cap_05"):
                 metrics[step] = dict(trial=trial, vs_h9b=comparison,
                     shape_judge=judge_snapshot(sg, posed+displacement, surface,
                         rest, oracle, scoring, pose["pose_key"]))
@@ -642,7 +748,8 @@ def check_trial(rows, weights, model, stats, engine, sg, schedule, legacy, *,
                     linear=residual_summary(linear), measured=residual_summary(actual),
                     trial=trial, vs_h9b=comparison)
     if regularize:
-        keys = (("first_24","reg_025","reg_025_96","reg_025_192","reg_025_refresh_192")
+        keys = (("first_24","reg_025_96","edge_cap_025","edge_cap_05") if hard_limits
+                else ("first_24","reg_025","reg_025_96","reg_025_192","reg_025_refresh_192")
                 if reg_convergence else ("first_24","reg_025","reg_1","reg_4","damped_24_half"))
         stats["regularization"]["summary"] = regularization_summary(stats["poses"],keys)
     if targets is not None and not regularize:
@@ -651,7 +758,7 @@ def check_trial(rows, weights, model, stats, engine, sg, schedule, legacy, *,
     stats["trial_seconds"] = round(time.perf_counter()-start, 3)
 
 def probe(engine, sg, fields, editable, stress, schedule, *, trial=False, legacy=None,
-          convergence=False, filter_rows=False, scoring=None, midline_inequality=False, outer=False, regularize=False, reg_convergence=False):
+          convergence=False, filter_rows=False, scoring=None, midline_inequality=False, outer=False, regularize=False, reg_convergence=False, hard_limits=False):
     names = select_sliders(fields, editable, stress, schedule)
     stats = dict(active=names, poses=[], output="H9b", mode="shadow", spacing=1.5)
     if not names:
@@ -766,7 +873,7 @@ def probe(engine, sg, fields, editable, stress, schedule, *, trial=False, legacy
     if trial:
         check_trial(rows, weights, model, stats, engine, sg, schedule, legacy,
                     convergence=convergence, row_masks=row_masks, tucked_masks=tucked_masks,
-                    rest=rest, oracle=oracle, scoring=scoring, midline=midline, targets=targets, regularize=regularize, reg_convergence=reg_convergence)
+                    rest=rest, oracle=oracle, scoring=scoring, midline=midline, targets=targets, regularize=regularize, reg_convergence=reg_convergence, hard_limits=hard_limits)
         return dict(stats, reason="shadow_trial_only", iterations=24)
     # The original feasibility-only mode retains its independent rejection gates.
     if blocked:
@@ -798,7 +905,11 @@ def main():
                         help="Compare three edge regularization weights and damped control")
     parser.add_argument("--regularized-convergence", action="store_true",
                         help="At lambda=.25 compare 24/96/192 fixed vs 96+96 refreshed")
+    parser.add_argument("--hard-edge-limits", action="store_true",
+                        help="Limit correction-edge vector change to .25 or .5 times rest edge")
     args = parser.parse_args()
+    if args.hard_edge_limits and (not args.spatial_regularization or args.regularized_convergence):
+        parser.error("hard edges require --spatial-regularization without --regularized-convergence")
     if args.regularized_convergence and not args.spatial_regularization:
         parser.error("regularized convergence requires --spatial-regularization")
     if args.spatial_regularization and (not args.midline_inequality or args.outer_relinearize):
@@ -836,7 +947,7 @@ def main():
             key = target + " / " + shape
             print("WS5 sampling", key, flush=True)
             results[key] = probe(engine, sg, fields, editable, stress, schedule, trial=True, legacy=legacy, convergence=args.convergence_check,
-                filter_rows=args.eligible_rows, scoring=pack.get("scoring", {}), midline_inequality=args.midline_inequality, outer=args.outer_relinearize, regularize=args.spatial_regularization, reg_convergence=args.regularized_convergence)
+                filter_rows=args.eligible_rows, scoring=pack.get("scoring", {}), midline_inequality=args.midline_inequality, outer=args.outer_relinearize, regularize=args.spatial_regularization, reg_convergence=args.regularized_convergence, hard_limits=args.hard_edge_limits)
         Converter.PARALLEL_WORKERS = 1
         Converter.WS5_OBSERVER = observe
         with tempfile.TemporaryDirectory(dir=directory) as out:
@@ -861,7 +972,9 @@ def main():
         report = Path(directory)/"probe.json"
         report.write_text(json.dumps(summary, indent=2), encoding="utf-8")
         Report.append_experiment(os.path.join(Bench.BENCH_DIR, "experiments.jsonl"), run,
-            ("Compare lambda .25 fixed 24/96/192 and 96+96 refreshed with same total cap"
+            ("Compare hard edge-vector bounds .25/.5 against lambda .25 96-step control"
+             if args.hard_edge_limits else
+             "Compare lambda .25 fixed 24/96/192 and 96+96 refreshed with same total cap"
              if args.regularized_convergence else
              "Compare topology edge regularization strengths against no regularization and half-step"
              if args.spatial_regularization else
@@ -875,7 +988,8 @@ def main():
              if args.convergence_check else
              "Test a bounded joint residual after H9b on the unchanged pre-stress grid"),
             "tools/ws5_probe.py, SolverV2.py, Converter.py", fp, fp, summary,
-            verdict, author="agent", task=("WS5:A2-residual-P4b-reg-convergence" if args.regularized_convergence else
+            verdict, author="agent", task=("WS5:A2-residual-P4c-hard-edges" if args.hard_edge_limits else
+                "WS5:A2-residual-P4b-reg-convergence" if args.regularized_convergence else
                 "WS5:A2-residual-P4-regularize" if args.spatial_regularization else
                 "WS5:A2-residual-P3-relinearize" if args.outer_relinearize else
                 "WS5:A2-residual-P2-midline" if args.midline_inequality else
