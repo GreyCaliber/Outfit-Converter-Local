@@ -19,7 +19,7 @@ import MorphEngine as ME
 
 TARGET_SPECS = [
     ("Bikini Rep-Steel P Armor(3BA).osp", {"Tas 1 back"}),
-    ("Bikini Rep-Nordic Carved(3BA).osp", {"Tas 1 back", "Tas 2"}),
+    ("Bikini Rep-Nordic Carved(3BA).osp", {"Tas 1 back (zappable)", "Tas 2"}),
     ("Bikini Rep-Imp Light(3BA).osp", {"T1-strap"}),
 ]
 
@@ -52,7 +52,7 @@ def _compute_sd_ctx(eng, delta, topo, armor_verts, binding, body_surf):
     return base_off, bound_norms, sd_init, rsd, max_v_e
 
 
-def _run_shape(eng, sg, init_deltas, to_synth, to_upgrade, stress_poses, eval_poses, mode_fn):
+def _run_shape(eng, sg, init_deltas, to_synth, to_upgrade, stress_poses, mode_fn):
     orig_fn = ME.MorphConformEngine._smooth_delta_outliers
     ME.MorphConformEngine._smooth_delta_outliers = mode_fn
     try:
@@ -92,7 +92,7 @@ def _run_shape(eng, sg, init_deltas, to_synth, to_upgrade, stress_poses, eval_po
         ME.MorphConformEngine._smooth_delta_outliers = orig_fn
 
 
-def _make_trace_smoother(trace_rows, guard_kind):
+def _make_smoother(kind, capture=None):
     def _smooth(self, delta, topo, knot_mask=None, iters=2, armor_verts=None, binding=None, body_surf=None):
         if topo is None or topo.get("adj_norm") is None or len(delta) == 0:
             return delta
@@ -104,7 +104,7 @@ def _make_trace_smoother(trace_rows, guard_kind):
         thresh = np.maximum(0.60, np.minimum(1.80, 0.80 * avg_e))
 
         sd_ctx = None
-        if guard_kind != "h9b" and armor_verts is not None and binding is not None and len(armor_verts) == len(delta):
+        if armor_verts is not None and binding is not None and len(armor_verts) == len(delta):
             base_off, bound_norms, sd_init, rsd, max_v_e = _compute_sd_ctx(
                 self, delta, topo, armor_verts, binding, body_surf
             )
@@ -122,7 +122,12 @@ def _make_trace_smoother(trace_rows, guard_kind):
                 mask &= (~knot_mask)
             if not np.any(mask):
                 break
-            if sd_ctx is not None:
+            if kind == "h9b":
+                if capture is not None and sd_ctx is not None:
+                    base_off, bound_norms, sd_init, rsd, max_v_e, sd_floor, guard = sd_ctx
+                    capture.append((it, mask.copy(), out.copy(), nb_mean.copy(), sd_init, rsd, max_v_e, base_off, bound_norms))
+                out[mask] = 0.5 * out[mask] + 0.5 * nb_mean[mask]
+            elif kind == "c3m_06_norm" and sd_ctx is not None:
                 base_off, bound_norms, sd_init, rsd, max_v_e, sd_floor, guard = sd_ctx
                 m_idx = np.where(mask)[0]
                 g = guard[m_idx]
@@ -130,54 +135,61 @@ def _make_trace_smoother(trace_rows, guard_kind):
                     gi = m_idx[g]
                     bn = bound_norms[gi]
                     sd_cur = np.einsum("ij,ij->i", base_off[gi] + out[gi], bn)
-                    sd_nb = np.einsum("ij,ij->i", base_off[gi] + nb_mean[gi], bn)
                     step = 0.5 * (nb_mean[gi] - out[gi])
                     step_n = np.einsum("ij,ij->i", step, bn)
                     step_t = step - step_n[:, None] * bn
-                    step_t_mag = np.linalg.norm(step_t, axis=1)
-                    if guard_kind == "c3m_06_norm":
-                        min_sn = np.minimum(0.0, sd_floor[gi] - sd_cur)
-                        clamped = step_n < min_sn
-                        for k in np.where(clamped)[0]:
-                            v = int(gi[k])
-                            trace_rows.append((
-                                it, v, float(avg_e[v]), float(max_v_e[v]), float(rsd[v]),
-                                float(sd_init[v]), float(sd_cur[k]), float(sd_nb[k]),
-                                float(step_n[k]), float(step_t_mag[k]), float(dev[v]),
-                                float(np.linalg.norm(out[v])), float(np.linalg.norm(nb_mean[v])),
-                            ))
-                        step_n = np.where(clamped, min_sn, step_n)
-                        out[gi] += step_t + step_n[:, None] * bn
-                    if np.any(~g):
-                        ng = m_idx[~g]
-                        out[ng] = 0.5 * out[ng] + 0.5 * nb_mean[ng]
-                else:
-                    out[mask] = 0.5 * out[mask] + 0.5 * nb_mean[mask]
+                    min_sn = np.minimum(0.0, sd_floor[gi] - sd_cur)
+                    step_n = np.where(step_n < min_sn, min_sn, step_n)
+                    out[gi] += step_t + step_n[:, None] * bn
+                if np.any(~g):
+                    ng = m_idx[~g]
+                    out[ng] = 0.5 * out[ng] + 0.5 * nb_mean[ng]
             else:
-                # Also record h9b inversions!
-                if armor_verts is not None and binding is not None and len(armor_verts) == len(delta):
-                    base_off, bound_norms, sd_init, rsd, max_v_e = _compute_sd_ctx(
-                        self, delta, topo, armor_verts, binding, body_surf
-                    )
-                    m_idx = np.where(mask)[0]
-                    sd_after = np.einsum("ij,ij->i", base_off[m_idx] + 0.5 * (out[m_idx] + nb_mean[m_idx]), bound_norms[m_idx])
-                    inv = (rsd[m_idx] > 0.06) & (sd_init[m_idx] > 0.06) & (sd_after < 0.0)
-                    for k in np.where(inv)[0]:
-                        v = int(m_idx[k])
-                        step = 0.5 * (nb_mean[v] - out[v])
-                        sn = float(np.dot(step, bound_norms[v]))
-                        st = float(np.linalg.norm(step - sn * bound_norms[v]))
-                        sd_nb = float(np.dot(base_off[v] + nb_mean[v], bound_norms[v]))
-                        trace_rows.append((
-                            it, v, float(avg_e[v]), float(max_v_e[v]), float(rsd[v]),
-                            float(sd_init[v]), float(sd_after[k]), sd_nb,
-                            sn, st, float(dev[v]),
-                            float(np.linalg.norm(out[v])), float(np.linalg.norm(nb_mean[v])),
-                        ))
                 out[mask] = 0.5 * out[mask] + 0.5 * nb_mean[mask]
         return out
 
     return _smooth
+
+
+def _inspect_vertex_neighbors(eng, sg, slider_name, v_list, body_surf):
+    ref_delta = eng.ref.slider_deltas.get(slider_name)
+    if ref_delta is None:
+        return
+    morphed_body_norms = body_surf[1] if body_surf is not None else eng.ref.base_normals
+    base_delta = eng._transport_binding_delta(sg.binding, ref_delta, morphed_body_norms)
+    for z_idx, alpha, seed_mask in sg.binding["extremity_zones"]:
+        rim_mean = np.mean(ref_delta[seed_mask], axis=0)
+        base_delta[z_idx] = (1.0 - alpha[:, None]) * base_delta[z_idx] + alpha[:, None] * rim_mean
+    if sg.topo is not None and np.any(sg.binding["is_floating"]):
+        fm = sg.binding["is_floating"] & (np.linalg.norm(base_delta, axis=1) >= 1e-4)
+        if np.any(fm):
+            base_delta = ME.smooth_deltas_cohesive(base_delta, sg.topo, mask=fm, iterations=2, factor=0.45)
+
+    base_off, bound_norms, sd_init, rsd, max_v_e = _compute_sd_ctx(eng, base_delta, sg.topo, sg.verts, sg.binding, body_surf)
+    A = sg.topo["adj_norm"]
+    avg_e = sg.topo["avg_edge_len"]
+    thresh = np.maximum(0.60, np.minimum(1.80, 0.80 * avg_e))
+    eu, ev = sg.topo["edges_u"], sg.topo["edges_v"]
+
+    out_h9b = base_delta.copy()
+    for it in range(2):
+        nb = A @ out_h9b
+        dev = np.linalg.norm(out_h9b - nb, axis=1)
+        mask = (sg.topo["deg"] > 0) & (dev > thresh)
+        km = eng._get_cleav_knot_mask(sg.verts, sg.topo)
+        if km is not None:
+            mask &= (~km)
+        print(f"  [Pre-push '{slider_name}' it={it}]")
+        for v in v_list:
+            nbrs = sorted(set(ev[eu == v].tolist() + eu[ev == v].tolist()))
+            sd_v = float(np.dot(base_off[v] + out_h9b[v], bound_norms[v]))
+            sd_nb_v = float(np.dot(base_off[v] + nb[v], bound_norms[v]))
+            nbr_info = [(j, round(float(sd_init[j]), 2), round(float(rsd[j]), 2), round(float(max_v_e[j]), 2), round(float(np.linalg.norm(out_h9b[j])), 1)) for j in nbrs]
+            print(f"    v={v} trig={bool(mask[v])} dev={dev[v]:.2f} thr={thresh[v]:.2f} rsd={rsd[v]:+.2f} sdv={sd_v:+.2f} sd_nb={sd_nb_v:+.2f} |out|={np.linalg.norm(out_h9b[v]):.1f} |nb|={np.linalg.norm(nb[v]):.1f}")
+            print(f"      nbrs(id, sdi, rsd, mve, |d|): {nbr_info}")
+        if not np.any(mask):
+            break
+        out_h9b[mask] = 0.5 * out_h9b[mask] + 0.5 * nb[mask]
 
 
 def main():
@@ -272,43 +284,26 @@ def main():
                         init_deltas[sname] = dense
                 loaded_shapes.append((f"{osp_name.split('.')[0]}/{tn}", sg, init_deltas, to_synth, to_upgrade))
 
+    ssbbw3_surf = eng._get_morph_body("SSBBW3 body", include_tri_tree=False)
     for label, sg, init_deltas, to_synth, to_upgrade in loaded_shapes:
-        print(f"\n==================== {label} (v={len(sg.verts)}, ae_med={np.median(sg.topo['avg_edge_len']):.2f}) ====================")
-        rows_h9b = []
-        d_h9b = _run_shape(eng, sg, init_deltas, to_synth, to_upgrade, stress_poses, eval_poses, _make_trace_smoother(rows_h9b, "h9b"))
-        rows_c3m = []
-        d_c3m = _run_shape(eng, sg, init_deltas, to_synth, to_upgrade, stress_poses, eval_poses, _make_trace_smoother(rows_c3m, "c3m_06_norm"))
-
-        print(f"  [h9b inversions (rsd>0.06 & sd_init>0.06 -> sd_after<0)]: total={len(rows_h9b)}")
-        # Sort by most negative sd_after
-        for r in sorted(rows_h9b, key=lambda x: x[6])[:10]:
-            it, v, ae, mve, rsd, sdi, sda, sdnb, sn, st, dev, om, nm = r
-            print(f"    it={it} v={v:<4} ae={ae:.2f} mve={mve:.2f} rsd={rsd:+.2f} sdi={sdi:+.2f}->sda={sda:+.2f} (sdnb={sdnb:+.2f}) sn={sn:+.2f} st={st:.2f} dev={dev:.2f} |out|={om:.2f} |nb|={nm:.2f}")
-
-        # Show what sliders differ between d_h9b and d_c3m and which vertices changed!
-        for pk in ("PlusOnBaphomet", "SSBBW3"):
+        print(f"\n=== {label} (v={len(sg.verts)}, ae_med={np.median(sg.topo['avg_edge_len']):.2f}) ===")
+        d_h9b = _run_shape(eng, sg, init_deltas, to_synth, to_upgrade, stress_poses, _make_smoother("h9b"))
+        d_c3m = _run_shape(eng, sg, init_deltas, to_synth, to_upgrade, stress_poses, _make_smoother("c3m_06_norm"))
+        for pk in ("BustierXL", "PlusOnBaphomet", "SSBBW3"):
             pw = eval_poses[pk]
             p_h9b = sg.verts + ME.stack_weighted_deltas(d_h9b, pw, sg.verts)
             p_c3m = sg.verts + ME.stack_weighted_deltas(d_c3m, pw, sg.verts)
-            sc_h9b, _ = Metrics.score_shape_across_poses(sg.verts, sg.tris, {pk: p_h9b}, rest_surf, {pk: body_surfs[pk]}, eps=Metrics.DEFAULT_VISIBILITY_EPS, exclude_overhang=True)
-            sc_c3m, _ = Metrics.score_shape_across_poses(sg.verts, sg.tris, {pk: p_c3m}, rest_surf, {pk: body_surfs[pk]}, eps=Metrics.DEFAULT_VISIBILITY_EPS, exclude_overhang=True)
-            sp_h9b = Metrics.compute_spikes(sg.verts, p_h9b, tris=sg.tris, eu=sg.topo["edges_u"], ev=sg.topo["edges_v"])
-            sp_c3m = Metrics.compute_spikes(sg.verts, p_c3m, tris=sg.tris, eu=sg.topo["edges_u"], ev=sg.topo["edges_v"])
-            new_spk = np.where(sp_c3m["spike_mask"] & (~sp_h9b["spike_mask"]))[0]
-            gone_spk = np.where(sp_h9b["spike_mask"] & (~sp_c3m["spike_mask"]))[0]
-            print(f"  [{pk}] h9b={sc_h9b[0].pen_confirmed}/{sc_h9b[0].body_poke}/{sc_h9b[0].spike_verts}/{sc_h9b[0].crush}/{sc_h9b[0].fold_tris} vs c3m={sc_c3m[0].pen_confirmed}/{sc_c3m[0].body_poke}/{sc_c3m[0].spike_verts}/{sc_c3m[0].crush}/{sc_c3m[0].fold_tris}")
-            if len(new_spk) > 0:
-                print(f"    NEW spikes ({len(new_spk)}): {new_spk[:15].tolist()}")
-                for v in new_spk[:5]:
-                    contribs = []
-                    for s, w in pw.items():
-                        diff = np.linalg.norm(d_c3m.get(s, np.zeros_like(sg.verts))[v] - d_h9b.get(s, np.zeros_like(sg.verts))[v]) * abs(w)
-                        if diff > 0.05:
-                            contribs.append((s, w, diff))
-                    contribs.sort(key=lambda x: -x[2])
-                    print(f"      v={v} dev_h9b={sp_h9b['vert_dev'][v]:.2f}->c3m={sp_c3m['vert_dev'][v]:.2f} contribs={[(s, round(w,2), round(df,2)) for s,w,df in contribs[:5]]}")
-            if len(gone_spk) > 0:
-                print(f"    GONE spikes ({len(gone_spk)}): {gone_spk[:15].tolist()}")
+            s_h9b, _ = Metrics.score_shape_across_poses(sg.verts, sg.tris, {pk: p_h9b}, rest_surf, {pk: body_surfs[pk]}, eps=Metrics.DEFAULT_VISIBILITY_EPS, exclude_overhang=True)
+            s_c3m, _ = Metrics.score_shape_across_poses(sg.verts, sg.tris, {pk: p_c3m}, rest_surf, {pk: body_surfs[pk]}, eps=Metrics.DEFAULT_VISIBILITY_EPS, exclude_overhang=True)
+            print(f"  {pk:<15} h9b={s_h9b[0].pen_confirmed}/{s_h9b[0].body_poke}/{s_h9b[0].spike_verts}/{s_h9b[0].crush}/{s_h9b[0].fold_tris}/{s_h9b[0].pen_max:.2f}  c3m={s_c3m[0].pen_confirmed}/{s_c3m[0].body_poke}/{s_c3m[0].spike_verts}/{s_c3m[0].crush}/{s_c3m[0].fold_tris}/{s_c3m[0].pen_max:.2f}")
+
+        if "Tas 1 back" in label:
+            v_check = [18, 19, 148] if len(sg.verts) > 150 else [18, 19]
+            _inspect_vertex_neighbors(eng, sg, "SSBBW3 body", v_check, ssbbw3_surf)
+        elif "Tas 2" in label:
+            _inspect_vertex_neighbors(eng, sg, "SSBBW3 body", [490, 487, 485], ssbbw3_surf)
+        elif "T1-strap" in label:
+            _inspect_vertex_neighbors(eng, sg, "SSBBW3 body", [21, 60, 13], ssbbw3_surf)
 
 
 if __name__ == "__main__":
