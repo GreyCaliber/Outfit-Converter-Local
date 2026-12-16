@@ -1,0 +1,240 @@
+"""WS5 P5a shadow-only local linear program. No production writes.
+
+Use an exact reduced pose-span parameterization, hard linearized guards and
+bounded clearance gains, then let the probe's nonlinear judge decide rollback.
+A failed LP/trial does NOT establish nonlinear or global infeasibility.
+"""
+import time
+
+import numpy as np
+from scipy import sparse
+from scipy.optimize import linprog
+
+
+def regional_scope(tris, rows, kept, tucked, baseline, model, pose_weights):
+    """Choose one deterministic residual core and a 2-ring zone + 1-ring collar.
+
+    Work on the seam/tube quotient graph. Include every member of any selected
+    group; group caps already include all inherited protections. A large
+    connected residual component is deliberately not repaired all at once.
+    """
+    group, cap, _ = model
+    n = len(group)
+    energy = np.zeros(n)
+    for (idx, bary, _, _), keep, tuck, base, weight in zip(
+            rows, kept, tucked, baseline, pose_weights):
+        ok = keep & ~tuck & base["confirmed"]
+        if not np.any(ok):
+            continue
+        # Average per-pose contribution; endpoint weights favor clean @100%.
+        depth = np.maximum(-base["sd"][ok], 0.)
+        mass = bary[ok] * depth[:, None] * weight / max(1, int(ok.sum()))
+        np.add.at(energy, group[idx[ok]].ravel(), mass.ravel())
+    energy[cap <= 0.] = 0.
+    if not np.any(energy > 0.):
+        return None
+    seed = int(np.argmax(energy))
+    adj = [set() for _ in range(n)]
+    for a, b, c in group[np.asarray(tris)]:
+        for u, v in ((a,b),(a,c),(b,c)):
+            if u != v:
+                adj[u].add(int(v))
+                adj[v].add(int(u))
+    def expand(nodes):
+        return nodes | {v for u in nodes for v in adj[u] if cap[v] > 0.}
+    core = {seed} | {v for v in adj[seed] if energy[v] > 0.}
+    zone = expand(expand(core))
+    patch = expand(zone)
+    roots = np.array(sorted(patch), dtype=np.int32)
+    active = np.isin(group, roots)
+    patch_cap = cap.copy()
+    patch_cap[~active] = 0.
+    collar = np.isin(group, list(patch-zone))
+    patch_cap[collar] *= .5
+    return roots, np.array(sorted(core)), active, patch_cap, dict(
+        seed_group=seed, core_groups=len(core), active_zone_groups=len(zone),
+        collar_groups=len(patch-zone), moving_groups=len(roots),
+        moving_vertices=int(active.sum()), residual_groups=int((energy > 0.).sum()),
+        total_movable_groups=int(np.sum((cap > 0.) & (group == np.arange(n)))))
+
+
+def local_trial(verts, tris, rows, weights, model, kept, tucked, baseline, midline,
+                *, pose_weights, max_seconds=45.):
+    """Hard tangent LP in one patch. Return candidate and auditable status.
+
+    For touched exterior samples preserve their H9b deficit or target floor.
+    Excluded exterior samples retain the no-new-negative-distance floor.
+    Tucked groups are already fixed by the caller. Rank reduction excludes
+    nullspace drift. Per-slider component boxes imply the original vector caps.
+    """
+    start = time.perf_counter()
+    group, cap, _ = model
+    n = len(verts)
+    zero = np.zeros((weights.shape[1], n, 3))
+    scope = regional_scope(tris, rows, kept, tucked, baseline, model, pose_weights)
+    if scope is None:
+        return zero, dict(status="no_movable_residual", seconds=0.)
+    roots, core, moving, limits, audit = scope
+    _, _, vt = np.linalg.svd(weights, full_matrices=False)
+    rank = int(np.linalg.matrix_rank(weights))
+    if rank == 0:
+        return zero, dict(audit, status="zero_pose_rank", seconds=0.)
+    basis = vt[:rank].T
+    coefficients = weights @ basis
+    g = len(roots)
+    dim = 3*g*rank
+    lookup = np.full(n, -1, dtype=np.int32)
+    lookup[roots] = np.arange(g)
+    lookup = lookup[group]
+    blocks, bounds, gains, gain_caps, gain_weights = [], [], [], [], []
+    categories = {}
+    touched_count = screened_count = 0
+
+    def spatial(ids, gradient):
+        """Sparse dot-product of vertex vectors, merging shared group columns."""
+        ix = lookup[np.asarray(ids)]
+        grad = np.asarray(gradient, dtype=float)
+        m = len(ix)
+        valid = np.broadcast_to(ix[:,:,None] >= 0, grad.shape) & (grad != 0.)
+        rr = np.broadcast_to(np.arange(m)[:,None,None], grad.shape)[valid]
+        cc = np.broadcast_to(3*ix[:,:,None]+np.arange(3), grad.shape)[valid]
+        return sparse.coo_matrix((grad[valid], (rr, cc)), shape=(m,3*g)).tocsr()
+
+    def lift(mat, coeff):
+        return sparse.hstack([mat*value for value in coeff], format="csr")
+
+    def band(mat, lo, hi, key):
+        lo = np.broadcast_to(lo, (mat.shape[0],))
+        hi = np.broadcast_to(hi, (mat.shape[0],))
+        for sign, v in ((1.,hi),(-1.,-lo)):
+            valid = np.isfinite(v)
+            if np.any(valid):
+                blocks.append(sign*mat[valid])
+                bounds.append(v[valid])
+                categories[key] = categories.get(key,0)+int(valid.sum())
+
+    # One row per component; box halfwidth cap/sqrt(3) is conservative.
+    eye = sparse.eye(3*g, format="csr")
+    for s, coeff in enumerate(basis):
+        mat = lift(eye, coeff)
+        box = np.repeat(limits[roots]/np.sqrt(3.),3)
+        band(mat, -box, box, "slider_cap")
+        lo, hi = midline["slider"]
+        band(mat[::3], lo[s,roots], hi[s,roots], "slider_midline")
+
+    tris = np.asarray(tris, dtype=np.int32)
+    tri = tris
+    edge = np.unique(np.sort(np.concatenate((tri[:,[0,1]],tri[:,[1,2]],tri[:,[2,0]])),axis=1),axis=0)
+    edge = edge[np.any(moving[edge],axis=1)]
+    tri = tri[np.any(moving[tri],axis=1)]
+    rest_len = np.linalg.norm(verts[edge[:,1]]-verts[edge[:,0]],axis=1)
+    # First-order Laplacian bounds on correction, including stationary neighbors.
+    all_edges = np.unique(np.sort(np.concatenate((tris[:,[0,1]],tris[:,[1,2]],tris[:,[2,0]])),axis=1),axis=0)
+    adj = sparse.coo_matrix((np.ones(2*len(all_edges)),
+        (np.concatenate((all_edges[:,0],all_edges[:,1])),np.concatenate((all_edges[:,1],all_edges[:,0])))),
+        shape=(n,n)).tocsr()
+    degree = np.asarray(adj.sum(axis=1)).ravel()
+    lap = sparse.diags((degree>0).astype(float))-sparse.diags(1./np.maximum(degree,1.))@adj
+    member = sparse.coo_matrix((np.ones(int(moving.sum())),
+        (np.flatnonzero(moving),lookup[moving])),shape=(n,g)).tocsr()
+    affected = moving | (np.asarray(adj@moving.astype(float)).ravel()>0.)
+    lap_xyz = sparse.kron((lap@member)[affected],sparse.eye(3),format="csr")
+
+    for i, ((idx, bary, normal, gap), coeff, base, keep, tuck, importance) in enumerate(
+            zip(rows, coefficients, baseline, kept, tucked, pose_weights)):
+        touched = np.any(moving[idx] & (bary > 0.),axis=1)
+        if np.any(touched & tuck):
+            raise ValueError("tucked support not frozen")
+        sel = np.flatnonzero(touched)
+        if len(sel):
+            mat = lift(spatial(idx[sel],bary[sel,:,None]*normal[sel,None,:]),coeff)
+            sd = base["sd"][sel]
+            floor = np.where(keep[sel], np.minimum(gap[sel],0.), np.minimum(-sd,0.))
+            # Omit only provably redundant far-clear rows under the hard
+            # posed component trust box. This is not a heuristic subsample.
+            support = (bary[sel]*moving[idx[sel]]).sum(axis=1)
+            worst_inward = .75*np.abs(normal[sel]).sum(axis=1)*support
+            relevant = floor > -worst_inward-1e-9
+            touched_count += len(sel)
+            screened_count += int((~relevant).sum())
+            band(mat[relevant],floor[relevant],np.inf,"clearance_floor")
+            # Limited deterministic set of deep, confirmed core samples.
+            # Progress auxiliaries are capped at reaching the skin, not
+            # rewarded for unlimited outward movement.
+            target = keep[sel] & base["confirmed"][sel] & np.any(
+                np.isin(group[idx[sel]],core) & (bary[sel]>0.),axis=1)
+            pick = np.flatnonzero(target & (sd < -1e-3))
+            pick = pick[np.argsort(sd[pick],kind="stable")[:32]]
+            if len(pick):
+                gains.append(mat[pick])
+                gain_caps.extend((-sd[pick]+.001).tolist())
+                gain_weights.extend([importance/len(pick)]*len(pick))
+        mat = lift(eye,coeff)
+        # Keep one tangent step local (not a new per-slider cap).
+        band(mat,-.75,.75,"pose_trust_box")
+        lo, hi = midline["pose"]
+        band(mat[::3],lo[i,roots],hi[i,roots],"pose_midline")
+        band(lift(lap_xyz,coeff),-.15,.15,"laplacian_box")
+        posed = base["posed"]
+        e = posed[edge[:,1]]-posed[edge[:,0]]
+        length = np.linalg.norm(e,axis=1)
+        good = length > 1e-6
+        u = e[good]/length[good,None]
+        mat = lift(spatial(edge[good],np.stack((-u,u),axis=1)),coeff)
+        # No increase of already overstretched edges; permit short edges up
+        # to the judge threshold. First-order length only, not vector change.
+        threshold = np.maximum(4.,3.*np.maximum(rest_len[good],.25))
+        upper = np.maximum(0.,threshold-length[good])
+        upper = np.minimum(upper,.2*length[good])
+        band(mat,-.2*length[good],upper,"edge_length")
+        e1 = posed[tri[:,1]]-posed[tri[:,0]]
+        e2 = posed[tri[:,2]]-posed[tri[:,0]]
+        cross = np.cross(e1,e2)
+        area = np.linalg.norm(cross,axis=1)
+        good = area > 1e-6
+        norm = cross[good]/area[good,None]
+        a = np.cross(e2[good],norm)
+        b = np.cross(norm,e1[good])
+        mat = lift(spatial(tri[good],np.stack((-a-b,a,b),axis=1)),coeff)
+        band(mat,-.25*area[good],np.inf,"signed_area")
+
+    if not gains:
+        return zero, dict(audit,status="no_target_rows",seconds=time.perf_counter()-start)
+    # Maximize bounded progress on selected core samples. Add small L1 cost
+    # on reduced coordinates as a deterministic preference for smaller edits.
+    a = sparse.vstack(blocks,format="csr")
+    rhs = np.concatenate(bounds)
+    gain = sparse.vstack(gains,format="csr")
+    k = len(gain_caps)
+    z = sparse.csr_matrix
+    ident = sparse.eye(dim,format="csr")
+    aub = sparse.vstack((
+        sparse.hstack((a,z((a.shape[0],k+dim)))),
+        sparse.hstack((-gain,sparse.eye(k),z((k,dim)))),
+        sparse.hstack(( ident,z((dim,k)),-ident)),
+        sparse.hstack((-ident,z((dim,k)),-ident))),format="csr")
+    bub = np.concatenate((rhs,np.zeros(k+2*dim)))
+    objective = np.concatenate((np.zeros(dim),-np.asarray(gain_weights),np.full(dim,.002)))
+    if not np.isfinite(aub.data).all() or not np.isfinite(bub).all():
+        raise ValueError("nonfinite regional constraint")
+    result = linprog(objective,A_ub=aub,b_ub=bub,
+        bounds=[(None,None)]*dim+[(0.,float(v)) for v in gain_caps]+[(0.,None)]*dim,
+        method="highs",options={"time_limit":max_seconds})
+    audit.update(rank=rank,variables=dim,gain_rows=k,inequalities=aub.shape[0],
+                 nonzeros=aub.nnz,constraints=categories,touched_rows=touched_count,
+                 redundant_clearance_rows=screened_count,lp_status=int(result.status),
+                 message=str(result.message),seconds=time.perf_counter()-start)
+    if not result.success or result.x is None:
+        return zero, dict(audit,status="lp_not_solved")
+    err = float(np.maximum(aub@result.x-bub,0.).max(initial=0.))
+    x = result.x[:dim].reshape(rank,g,3)
+    candidate = zero.copy()
+    candidate[:,roots,:] = np.einsum("sr,rgc->sgc",basis,x)
+    candidate = candidate[:,group,:]
+    max_cap = float(np.maximum(np.linalg.norm(candidate,axis=2)-limits[None,:],0.).max(initial=0.))
+    audit.update(max_linear_violation=err,cap_violation=max_cap,
+        progress=float(np.dot(gain_weights,result.x[dim:dim+k])),
+        max_delta=float(np.linalg.norm(candidate,axis=2).max(initial=0.)))
+    if err > 1e-6 or max_cap > 1e-6 or not np.isfinite(candidate).all():
+        return zero,dict(audit,status="linear_audit_failed")
+    return candidate,dict(audit,status="candidate" if audit["max_delta"]>1e-7 else "no_progress")
