@@ -93,6 +93,59 @@ def audit_bounds(masks, ids, bary, edge_cap, weight_sum, gap, sd, rest_sd, confi
                 beyond_even_without_locks=int(np.sum(gap > raw.sum(axis=1) + 1e-5)))
 
 
+def movement_groups(engine, sg, masks):
+    """Shared correction vectors preserve seam and tube offsets transitively."""
+    n = len(sg.verts)
+    parent = np.arange(n)
+    def root(i):
+        while parent[i] != i:
+            i = parent[i]
+        return i
+    def join(a, b):
+        a, b = root(a), root(b)
+        parent[max(a,b)] = min(a,b)
+    t = sg.topo
+    if t["seam_flat_idx"] is not None:
+        first = {}
+        for i, key in zip(t["seam_flat_idx"], t["seam_group_id"]):
+            join(i, first.setdefault(key, i))
+    pair = engine._get_tube_couples(sg.verts, t, sg.binding, sg.normals)
+    if pair is not None:
+        for i, j in zip(*pair):
+            join(i,j)
+    group = np.array([root(i) for i in range(n)])
+    fixed = np.logical_or.reduce([v for k,v in masks.items()
+                                  if k not in ("front_chest", "seam", "tube")])
+    cap = np.where(fixed, 0., np.minimum(2., .5*t["avg_edge_len"]))
+    np.minimum.at(cap, group, cap.copy())
+    yz = masks["front_chest"].copy()
+    np.logical_or.at(yz, group, yz.copy())
+    return group, cap[group], yz[group]
+
+
+def movement_screen(ids, bary, normals, gap, weight_sum, edge, masks, model, confirmed, rest_sd):
+    group, cap, yz = model
+    # Support of a vector ball restricted to Y/Z. No additional X displacement
+    # is possible, including for any seam/tube partner of a chest vertex.
+    factor = np.linalg.norm(normals[:, 1:], axis=1)[:, None]
+    def blocked(limits, restrict):
+        support = np.where(restrict[ids], factor, 1.)
+        available = (bary * limits[ids] * support).sum(axis=1) * weight_sum
+        return gap > available + 1e-5
+    other = np.logical_or.reduce([v for k,v in masks.items() if k != "front_chest"])
+    chest = blocked(np.where(other, 0., edge), masks["front_chest"])
+    combined = blocked(cap, yz)
+    fixed = combined & ((bary * cap[ids]).sum(axis=1) == 0)
+    worst = np.flatnonzero(combined)
+    worst = worst[np.argsort(-gap[worst], kind="stable")[:3]]
+    return dict(chest_yz_blocked=int(chest.sum()), coupled_blocked=int(combined.sum()),
+                coupled_fixed=int(fixed.sum()),
+                coupled_exterior_confirmed=int((combined & confirmed & (rest_sd >= -.05)).sum()),
+                coupled_worst=[dict(ids=ids[i].tolist(), groups=group[ids[i]].tolist(),
+                    bary=bary[i].tolist(), gap=float(gap[i]), caps=cap[ids[i]].tolist(),
+                    yz=yz[ids[i]].tolist()) for i in worst])
+
+
 def select_sliders(fields, editable, stress, schedule):
     excluded = {"BVoreL", "BVoreR", "Giant belly (coldsteelj)", "SSBBW WGBelly", "Vore prey belly"}
     for pose in stress:
@@ -112,6 +165,8 @@ def probe(engine, sg, fields, editable, stress, schedule):
     if not names:
         return dict(stats, reason="no_active_sliders")
     masks = lock_masks(engine, sg)
+    model = movement_groups(engine, sg, masks)
+    stats["movement_groups"] = int(len(np.unique(model[0])))
     locked = np.logical_or.reduce(list(masks.values()))
     stats["lock_counts_overlapping"] = {k: int(v.sum()) for k,v in masks.items()}
     stats["lock_combinations"] = {}
@@ -151,6 +206,8 @@ def probe(engine, sg, fields, editable, stress, schedule):
             vertex_deficits=int(bad[:nv].sum()), face_deficits=int(bad[nv:].sum()),
             locked_deficits=int((bad & (capacity == 0)).sum()), beyond_bounds=int(impossible.sum()),
             worst_gap=round(float(gap.max(initial=0)), 5),
+            **movement_screen(ids, bary, normals, gap, np.abs(weights[i]).sum(),
+                              np.minimum(2., .5*sg.topo["avg_edge_len"]), masks, model, confirmed, rest_sd),
             **audit_bounds(masks, ids, bary, np.minimum(2., 0.5*sg.topo["avg_edge_len"]),
                            np.abs(weights[i]).sum(), gap, sd, rest_sd, confirmed)))
         total += len(ids)
@@ -225,9 +282,9 @@ def main():
         report = Path(directory)/"probe.json"
         report.write_text(json.dumps(summary, indent=2), encoding="utf-8")
         Report.append_experiment(os.path.join(Bench.BENCH_DIR, "experiments.jsonl"), run,
-            "Attribute zero-capacity rows to overlapping restrictions on Breastplate (Bouncy)",
+            "Screen YZ chest motion and shared seam/tube offsets against frozen controls",
             "tools/ws5_probe.py, SolverV2.py, Converter.py", fp, fp, summary,
-            verdict, author="agent", task="WS5:A2-lock-audit", notes=" ".join(sys.argv))
+            verdict, author="agent", task="WS5:A2-coupled", notes=" ".join(sys.argv))
         print("WS5 report", report)
         for key, data in results.items():
             print(key, data["reason"], "beyond bounds", data.get("beyond_bounds"))
