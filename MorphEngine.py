@@ -1921,16 +1921,187 @@ class MorphConformEngine:
         if len(eu) == 0:
             return set()
         n = len(armor_verts)
-        l0 = np.linalg.norm(armor_verts[eu] - armor_verts[ev], axis=1)
-        l_lim = np.maximum(4.0, 3.0 * np.maximum(l0, 0.25))
+        rest64 = np.asarray(armor_verts, dtype=np.float64)
+        l0 = np.linalg.norm(rest64[eu] - rest64[ev], axis=1)
+        den_topo = np.maximum(l0, 0.25)
         deg = np.bincount(eu, minlength=n) + np.bincount(ev, minlength=n)
         has_nbr = deg > 0
-        inv_deg = (1.0 / np.maximum(deg, 1).astype(np.float32))[:, None]
+        inv_deg = (1.0 / np.maximum(deg, 1).astype(np.float64))[:, None]
         knot_mask = self._get_cleav_knot_mask(armor_verts, topo)
         excluded = np.zeros(n, dtype=bool)
         modified = set()
         clip_state = None
         can_clip_guard = (armor_normals is not None) and (armor_tris is not None)
+
+        has_tris = False
+        tris_arr = None
+        if armor_tris is not None and len(armor_tris) > 0:
+            tris_arr = np.asarray(armor_tris, dtype=np.int32)
+            e_raw = np.vstack((tris_arr[:, [0, 1]], tris_arr[:, [1, 2]], tris_arr[:, [2, 0]]))
+            e_raw = e_raw[e_raw[:, 0] != e_raw[:, 1]]
+            if len(e_raw) > 0:
+                e_raw.sort(axis=1)
+                tri_u = np.unique(e_raw, axis=0)
+                tri_eu, tri_ev = tri_u[:, 0].astype(np.int32), tri_u[:, 1].astype(np.int32)
+                l0_tri = np.linalg.norm(rest64[tri_eu] - rest64[tri_ev], axis=1)
+                den_tri = np.maximum(l0_tri, 0.25)
+                deg_tri = np.bincount(tri_eu, minlength=n) + np.bincount(tri_ev, minlength=n)
+                has_nbr_tri = deg_tri > 0
+                inv_deg_tri = (1.0 / np.maximum(deg_tri, 1).astype(np.float64))[:, None]
+
+                e1_0 = rest64[tris_arr[:, 1]] - rest64[tris_arr[:, 0]]
+                e2_0 = rest64[tris_arr[:, 2]] - rest64[tris_arr[:, 0]]
+                cross0 = np.cross(e1_0, e2_0)
+                norm0 = np.linalg.norm(cross0, axis=1)
+                ok_tri = (0.5 * norm0) > 0.02
+                a0 = np.maximum(np.linalg.norm(e1_0, axis=1), 1e-9)
+                u0 = e1_0 / a0[:, None]
+                b0 = np.einsum("ij,ij->i", e2_0, u0)
+                c0 = np.maximum(np.linalg.norm(e2_0 - b0[:, None] * u0, axis=1), 1e-9)
+                fn0 = np.divide(cross0, norm0[:, None], out=np.zeros_like(cross0), where=norm0[:, None] > 1e-12)
+
+                m_tris = len(tris_arr)
+                ta = tb = np.zeros(0, dtype=np.int32)
+                smooth_pair = np.zeros(0, dtype=bool)
+                if m_tris >= 2:
+                    pe = np.vstack((tris_arr[:, [0, 1]], tris_arr[:, [1, 2]], tris_arr[:, [2, 0]]))
+                    pt = np.tile(np.arange(m_tris, dtype=np.int32), 3)
+                    pkeep = pe[:, 0] != pe[:, 1]
+                    pe, pt = pe[pkeep], pt[pkeep]
+                    if len(pe) >= 2:
+                        pe.sort(axis=1)
+                        pord = np.lexsort((pt, pe[:, 1], pe[:, 0]))
+                        pes, pts = pe[pord], pt[pord]
+                        psame = (pes[:-1, 0] == pes[1:, 0]) & (pes[:-1, 1] == pes[1:, 1]) & (pts[:-1] != pts[1:])
+                        ta, tb = pts[:-1][psame], pts[1:][psame]
+                        d0_pair = np.clip(np.einsum("ij,ij->i", fn0[ta], fn0[tb]), -1.0, 1.0)
+                        smooth_pair = ok_tri[ta] & ok_tri[tb] & (d0_pair > 0.35)
+                has_tris = True
+
+        def _mark_seam_groups(mask):
+            flat_idx = topo.get("seam_flat_idx")
+            if flat_idx is None or not np.any(mask[flat_idx]):
+                return mask
+            grp_id = topo["seam_group_id"]
+            bad_grps = np.zeros(len(topo["seam_counts"]), dtype=bool)
+            bad_grps[grp_id[mask[flat_idx]]] = True
+            mask[flat_idx[bad_grps[grp_id]]] = True
+            return mask
+
+        def _measure_edge_spikes(disp64, cur64, e_u, e_v, l0_e, den_e, h_nbr_e, i_deg_e):
+            l1 = np.linalg.norm(cur64[e_u] - cur64[e_v], axis=1)
+            bad = (l1 > 4.0) & (l1 > 3.0 * den_e)
+            bad_cnt = (
+                np.bincount(e_u[bad], minlength=n) + np.bincount(e_v[bad], minlength=n)
+                if np.any(bad) else np.zeros(n, dtype=np.int32)
+            )
+            ratios = l1 / den_e
+            bad_corner = (l1 >= 2.5) & (ratios >= 6.0)
+            max_r = np.zeros(n, dtype=np.float64)
+            max_l1 = np.zeros(n, dtype=np.float64)
+            if np.any(bad_corner):
+                np.maximum.at(max_r, e_u[bad_corner], ratios[bad_corner])
+                np.maximum.at(max_r, e_v[bad_corner], ratios[bad_corner])
+                np.maximum.at(max_l1, e_u[bad_corner], l1[bad_corner])
+                np.maximum.at(max_l1, e_v[bad_corner], l1[bad_corner])
+            nb_sum = np.zeros((n, 3), dtype=np.float64)
+            np.add.at(nb_sum, e_u, disp64[e_v])
+            np.add.at(nb_sum, e_v, disp64[e_u])
+            nb_avg = nb_sum * i_deg_e
+            vert_dev = np.where(h_nbr_e, np.linalg.norm(disp64 - nb_avg, axis=1), 0.0)
+            sp_m = h_nbr_e & (
+                ((vert_dev >= 3.0) & (bad_cnt >= 2))
+                | ((vert_dev >= 2.5) & (max_r >= 6.0) & (max_l1 >= 2.5))
+            )
+            edge_ext = np.where(bad, l1 - l0_e, 0.0)
+            worst_e = float(edge_ext.max()) if np.any(bad) else 0.0
+            return sp_m, vert_dev, nb_avg.astype(np.float32), edge_ext, worst_e
+
+        def _measure_distortion(posed_arr):
+            disp64 = np.asarray(posed_arr, dtype=np.float64)
+            cur64 = rest64 + disp64
+            sp_topo_m, vdev_topo, nb_topo, ext_topo, worst_e_topo = _measure_edge_spikes(
+                disp64, cur64, eu, ev, l0, den_topo, has_nbr, inv_deg,
+            )
+            if not has_tris:
+                return {
+                    "sp_topo_m": sp_topo_m,
+                    "sp_tri_m": sp_topo_m,
+                    "sp_topo_cnt": int(np.count_nonzero(sp_topo_m)),
+                    "sp_tri_cnt": int(np.count_nonzero(sp_topo_m)),
+                    "crush_m": np.zeros(0, dtype=bool),
+                    "crush_cnt": 0,
+                    "fold_m": np.zeros(0, dtype=bool),
+                    "fold_cnt": 0,
+                    "edge_ext": ext_topo,
+                    "worst_edge": worst_e_topo,
+                    "max_sp_dev": float(vdev_topo[sp_topo_m].max()) if np.any(sp_topo_m) else 0.0,
+                    "vert_dev": vdev_topo.astype(np.float32),
+                    "nb_avg": nb_topo,
+                }
+
+            sp_tri_m, vdev_tri, nb_tri, ext_tri, worst_e_tri = _measure_edge_spikes(
+                disp64, cur64, tri_eu, tri_ev, l0_tri, den_tri, has_nbr_tri, inv_deg_tri,
+            )
+            e1_1 = cur64[tris_arr[:, 1]] - cur64[tris_arr[:, 0]]
+            e2_1 = cur64[tris_arr[:, 2]] - cur64[tris_arr[:, 0]]
+            a1 = np.maximum(np.linalg.norm(e1_1, axis=1), 1e-9)
+            u1 = e1_1 / a1[:, None]
+            b1 = np.einsum("ij,ij->i", e2_1, u1)
+            c1 = np.linalg.norm(e2_1 - b1[:, None] * u1, axis=1)
+            f00 = a1 / a0
+            f01 = (b1 - f00 * b0) / c0
+            f11 = c1 / c0
+            s1 = f00 * f00 + f01 * f01 + f11 * f11
+            s2 = np.sqrt((f00 * f00 + f01 * f01 - f11 * f11) ** 2 + 4.0 * (f01 * f11) ** 2)
+            s_min = np.sqrt(np.maximum((s1 - s2) * 0.5, 0.0))
+            crush_m = ok_tri & (s_min < 0.2)
+
+            cross1 = np.cross(e1_1, e2_1)
+            norm1 = np.linalg.norm(cross1, axis=1)
+            valid_t = ok_tri & ((0.5 * norm1) > 1e-4)
+            fn1 = np.divide(cross1, norm1[:, None], out=np.zeros_like(cross1), where=norm1[:, None] > 1e-12)
+            tri_dev = np.max(vdev_tri[tris_arr], axis=1)
+            m_tris = len(tris_arr)
+            fold_m = np.zeros(m_tris, dtype=bool)
+            has_kink = np.zeros(m_tris, dtype=bool)
+            if len(ta) > 0:
+                valid_e = valid_t[ta] & valid_t[tb]
+                if np.any(valid_e):
+                    ta_v, tb_v = ta[valid_e], tb[valid_e]
+                    d1 = np.clip(np.einsum("ij,ij->i", fn1[ta_v], fn1[tb_v]), -1.0, 1.0)
+                    edge_dev = np.maximum(tri_dev[ta_v], tri_dev[tb_v])
+                    new_crease = smooth_pair[valid_e] & (edge_dev >= 0.75) & (d1 < -0.1736)
+                    if np.any(new_crease):
+                        fold_m[ta_v[new_crease]] = True
+                        fold_m[tb_v[new_crease]] = True
+                    kink = d1 < 0.0
+                    if np.any(kink):
+                        has_kink[ta_v[kink]] = True
+                        has_kink[tb_v[kink]] = True
+            flip_rest = np.einsum("ij,ij->i", fn0, fn1) < -0.1736
+            fold_m |= (valid_t & (tri_dev >= 0.75) & flip_rest & has_kink)
+
+            use_tri_nb = sp_tri_m & has_nbr_tri
+            nb_use = np.where(use_tri_nb[:, None], nb_tri, nb_topo)
+            vdev_use = np.where(use_tri_nb, vdev_tri, vdev_topo).astype(np.float32)
+            comb_m = sp_topo_m | sp_tri_m
+            vdev_comb = np.maximum(vdev_tri, vdev_topo)
+            return {
+                "sp_topo_m": sp_topo_m,
+                "sp_tri_m": sp_tri_m,
+                "sp_topo_cnt": int(np.count_nonzero(sp_topo_m)),
+                "sp_tri_cnt": int(np.count_nonzero(sp_tri_m)),
+                "crush_m": crush_m,
+                "crush_cnt": int(np.count_nonzero(crush_m)),
+                "fold_m": fold_m,
+                "fold_cnt": int(np.count_nonzero(fold_m)),
+                "edge_ext": ext_tri,
+                "worst_edge": worst_e_tri,
+                "max_sp_dev": float(vdev_comb[comb_m].max()) if np.any(comb_m) else 0.0,
+                "vert_dev": vdev_use,
+                "nb_avg": nb_use,
+            }
 
         def _measure_clip():
             st = stack_weighted_deltas(shape_deltas_dict, pose_weights, armor_verts)
@@ -1941,31 +2112,31 @@ class MorphConformEngine:
             )
             return pu, int(cnt)
 
+        base_worst_edge = None
+        base_c_lim = 2
+        base_w_lim = 0.20
+
         for _ in range(iters):
             posed = stack_weighted_deltas(shape_deltas_dict, pose_weights, armor_verts)
             cur = armor_verts + posed
-            l1 = np.linalg.norm(cur[eu] - cur[ev], axis=1)
-            bad = l1 > l_lim
-            if not np.any(bad):
-                break
-            bad_cnt = np.bincount(eu[bad], minlength=n) + np.bincount(ev[bad], minlength=n)
-            nb_sum = np.zeros_like(posed)
-            np.add.at(nb_sum, eu, posed[ev])
-            np.add.at(nb_sum, ev, posed[eu])
-            nb_avg = nb_sum * inv_deg
-            vert_dev = np.where(has_nbr, np.linalg.norm(posed - nb_avg, axis=1), 0.0)
-            spike_mask = (bad_cnt >= 2) & (vert_dev >= 3.0) & has_nbr & (~excluded)
+            dist_prev = _measure_distortion(posed)
+            if base_worst_edge is None:
+                base_worst_edge = dist_prev["worst_edge"]
+
+            spike_mask = (dist_prev["sp_topo_m"] | dist_prev["sp_tri_m"]) & (~excluded)
             if knot_mask is not None:
                 spike_mask &= (~knot_mask)
             if not np.any(spike_mask):
                 break
 
+            nb_avg = dist_prev["nb_avg"]
+            vert_dev = dist_prev["vert_dev"]
             sp_idx = np.where(spike_mask)[0]
             sd_p = self._query_body_signed_dist_pts(cur[sp_idx], body_surf)
             sd_nb = self._query_body_signed_dist_pts(armor_verts[sp_idx] + nb_avg[sp_idx], body_surf)
             out_pull = (sd_p > min_clear) & (sd_p > sd_nb + 0.50)
             in_pull = (sd_p < min_clear) & (sd_nb > sd_p + 0.50)
-            tan_pull = (vert_dev[sp_idx] >= 3.5) & (sd_nb >= min_clear)
+            tan_pull = (vert_dev[sp_idx] >= 2.5) & (sd_nb >= min_clear)
             frac = np.where(
                 in_pull | tan_pull, 1.0,
                 np.where(
@@ -1991,7 +2162,7 @@ class MorphConformEngine:
                 nb_k = np.zeros_like(wd)
                 np.add.at(nb_k, eu, wd[ev])
                 np.add.at(nb_k, ev, wd[eu])
-                proj_k = np.einsum("ij,ij->i", wd - nb_k * inv_deg, spike_dir)
+                proj_k = np.einsum("ij,ij->i", wd - nb_k * inv_deg.astype(np.float32), spike_dir)
                 scores.append(np.where(proj_k > 0.25, proj_k, 0.0).astype(np.float32))
 
             smat = np.column_stack(scores)
@@ -2032,59 +2203,121 @@ class MorphConformEngine:
                         mods.add(s)
                 return mods
 
-            if not can_clip_guard:
-                modified |= _apply_hs(hs_ok)
-                continue
-
-            if clip_state is None:
-                clip_state = _measure_clip()
-                base_pu, base_c = clip_state
-                base_w = float(np.linalg.norm(base_pu, axis=1).max()) if len(base_pu) else 0.0
-                base_c_lim = max(base_c + 8, int(1.10 * base_c))
-                base_w_lim = max(base_w + 0.45, 0.70)
-            pu_prev, c_prev = clip_state
-            mag_prev = np.linalg.norm(pu_prev, axis=1)
-            w_prev = float(mag_prev.max()) if len(mag_prev) else 0.0
+            if can_clip_guard:
+                if clip_state is None:
+                    clip_state = _measure_clip()
+                    base_pu, base_c = clip_state
+                    base_w = float(np.linalg.norm(base_pu, axis=1).max()) if len(base_pu) else 0.0
+                    base_c_lim = base_c + 2
+                    base_w_lim = base_w + 0.20
+                pu_prev, c_prev = clip_state
+                mag_prev = np.linalg.norm(pu_prev, axis=1)
+                w_prev = float(mag_prev.max()) if len(mag_prev) else 0.0
+                c_lim = min(c_prev + 2, base_c_lim)
+                w_lim = min(w_prev + 0.20, base_w_lim)
 
             saved = {s: shape_deltas_dict[s].copy() for s in eligible}
-            step_mods = _apply_hs(hs_ok)
-            pu_new, c_new = _measure_clip()
-            mag_new = np.linalg.norm(pu_new, axis=1)
-            w_new = float(mag_new.max()) if len(mag_new) else 0.0
+            hs_cur = hs_ok
+            step_ok = False
+            step_mods = set()
+            pu_new = c_new = None
+            edge_cap = max(dist_prev["worst_edge"], base_worst_edge) + 0.25
 
-            c_lim = min(max(c_prev + 8, int(1.10 * c_prev)), base_c_lim)
-            w_lim = min(max(w_prev + 0.45, 0.70), base_w_lim)
-            if c_new > c_lim or w_new > w_lim:
-                step_ok = False
-                for _guard_try in range(3):
-                    regressed_v = (
-                        (mag_new > np.maximum(mag_prev + 0.50, 0.75))
-                        | ((mag_prev <= 1e-4) & (mag_new > 0.45))
-                    )
-                    if not np.any(regressed_v):
-                        regressed_v = mag_new > mag_prev + 0.15
-                    if not np.any(regressed_v):
-                        regressed_v = mag_new > mag_prev + 1e-4
-                    bad_ring = adjusted_ring(regressed_v, topo, hops=1) if np.any(regressed_v) else np.ones(n, dtype=bool)
-                    excluded |= bad_ring
-                    hs_safe = hs_ok[~excluded[hs_ok]]
-                    for s, prev_d in saved.items():
-                        shape_deltas_dict[s] = prev_d.copy()
-                    if len(hs_safe) == 0:
-                        break
-                    step_mods = _apply_hs(hs_safe)
+            for _guard_try in range(4):
+                step_mods = _apply_hs(hs_cur)
+                if not step_mods:
+                    break
+                posed_new = stack_weighted_deltas(shape_deltas_dict, pose_weights, armor_verts)
+                dist_new = _measure_distortion(posed_new)
+
+                new_sp_tri = dist_new["sp_tri_m"] & (~dist_prev["sp_tri_m"])
+                new_sp_topo = dist_new["sp_topo_m"] & (~dist_prev["sp_topo_m"])
+                sp_tri_reg = (dist_new["sp_tri_cnt"] > dist_prev["sp_tri_cnt"]) or np.any(new_sp_tri)
+                sp_topo_reg = (dist_new["sp_topo_cnt"] > dist_prev["sp_topo_cnt"]) or np.any(new_sp_topo)
+
+                new_crush = (
+                    (dist_new["crush_m"] & (~dist_prev["crush_m"]))
+                    if len(dist_new["crush_m"]) else np.zeros(0, dtype=bool)
+                )
+                crush_reg = (dist_new["crush_cnt"] > dist_prev["crush_cnt"]) or np.any(new_crush)
+
+                new_fold = (
+                    (dist_new["fold_m"] & (~dist_prev["fold_m"]))
+                    if len(dist_new["fold_m"]) else np.zeros(0, dtype=bool)
+                )
+                fold_reg = (dist_new["fold_cnt"] > dist_prev["fold_cnt"]) or np.any(new_fold)
+
+                edge_reg = (dist_new["worst_edge"] >= 5.5) and (dist_new["worst_edge"] > edge_cap)
+                made_progress = (
+                    (dist_new["sp_tri_cnt"] < dist_prev["sp_tri_cnt"])
+                    or (dist_new["sp_topo_cnt"] < dist_prev["sp_topo_cnt"])
+                    or (float(dist_new["vert_dev"][hs_cur].sum()) < float(dist_prev["vert_dev"][hs_cur].sum()) - 0.05)
+                    or (dist_new["worst_edge"] < dist_prev["worst_edge"] - 0.05)
+                )
+
+                dist_ok = (not (sp_tri_reg or sp_topo_reg or crush_reg or fold_reg or edge_reg)) and made_progress
+                clip_ok = True
+                if dist_ok and can_clip_guard:
                     pu_new, c_new = _measure_clip()
                     mag_new = np.linalg.norm(pu_new, axis=1)
                     w_new = float(mag_new.max()) if len(mag_new) else 0.0
-                    if c_new <= c_lim and w_new <= w_lim:
-                        step_ok = True
-                        break
-                if not step_ok:
-                    for s, prev_d in saved.items():
-                        shape_deltas_dict[s] = prev_d
+                    clip_ok = (c_new <= c_lim) and (w_new <= w_lim)
+
+                if dist_ok and clip_ok:
+                    step_ok = True
                     break
 
-            clip_state = (pu_new, c_new)
+                if _guard_try >= 3:
+                    break
+
+                exclude_add = np.zeros(n, dtype=bool)
+                if sp_tri_reg or sp_topo_reg:
+                    new_sp = new_sp_tri | new_sp_topo
+                    if np.any(new_sp):
+                        exclude_add |= adjusted_ring(new_sp, topo, hops=1)
+                if crush_reg and has_tris and np.any(new_crush):
+                    exclude_add[tris_arr[new_crush].ravel()] = True
+                if fold_reg and has_tris and np.any(new_fold):
+                    exclude_add[tris_arr[new_fold].ravel()] = True
+                if edge_reg:
+                    e_u, e_v = (tri_eu, tri_ev) if has_tris else (eu, ev)
+                    bad_ext = dist_new["edge_ext"] > edge_cap
+                    if np.any(bad_ext):
+                        bad_ev_m = np.zeros(n, dtype=bool)
+                        bad_ev_m[e_u[bad_ext]] = True
+                        bad_ev_m[e_v[bad_ext]] = True
+                        exclude_add |= adjusted_ring(bad_ev_m, topo, hops=1)
+                if dist_ok and (not clip_ok):
+                    regressed_v = (
+                        (mag_new > np.maximum(mag_prev + 0.18, 0.35))
+                        | ((mag_prev <= 1e-4) & (mag_new > 0.20))
+                    )
+                    if not np.any(regressed_v):
+                        regressed_v = mag_new > mag_prev + 0.05
+                    if not np.any(regressed_v):
+                        regressed_v = mag_new > mag_prev + 1e-4
+                    if np.any(regressed_v):
+                        exclude_add |= adjusted_ring(regressed_v, topo, hops=1)
+                    else:
+                        exclude_add[:] = True
+
+                _mark_seam_groups(exclude_add)
+                excluded |= exclude_add
+                hs_next = hs_ok[~excluded[hs_ok]]
+                for s, prev_d in saved.items():
+                    shape_deltas_dict[s] = prev_d.copy()
+                if len(hs_next) == 0 or (len(hs_next) == len(hs_cur) and np.array_equal(hs_next, hs_cur)):
+                    step_mods = set()
+                    break
+                hs_cur = hs_next
+
+            if not step_ok:
+                for s, prev_d in saved.items():
+                    shape_deltas_dict[s] = prev_d
+                break
+
+            if can_clip_guard:
+                clip_state = (pu_new, c_new)
             modified |= step_mods
 
         return modified
