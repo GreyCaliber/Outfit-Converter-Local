@@ -78,7 +78,9 @@ When providing code changes, always give exact `Replace:` / `With:` blocks ancho
   3. **H13 (Collar Rim Smoothing — DEFERRED):** Smooth the hard `can_push=False` cutoff at `z > z_max - 5.0` / `NECK` rim for `Imperial Medium / Gorget` & `Blades / G1`.
 - **Acceptance:** Each accepted H improves targets without regressing passing controls or lowering any sweep first-failure `t` against H9b baseline (`ws4_h9b_cord_z_guard_20261215_132621_777_p13416`).
 
-### WS5. Constrained-Solve Prototype (`SolverV2.py`, `SOLVER_V2 = False`)
+### WS5. Constrained-Solve Prototype (`SolverV2.py`, planned `SOLVER_V2 = False`) (IN PROGRESS)
+- **Stage A1 (implemented, isolated):** `SolverV2.py` projects existing per-slider, per-vertex XYZ corrections jointly across linearized vertex and barycentric sample constraints. Signed pose weights remain unchanged; explicit editable masks, local vector-norm caps ≤2u, tucked target rule and per-row feasibility checks; deterministic bounded iterations return no adjustment on failure. 11 synthetic tests pass; total suite 56 passes with native NIF import stub. Synthetic 22-pose / 12-slider / 256-vertex run: 5,632 rows, 1 sweep, 0.190s, linearized residual ≈2.22e-16. This is not measured asset runtime or geometry acceptance.
+- **Next Stage A2:** Build the shape adapter using existing binding/topology, Bench sweep schedule, adaptive face samples and protected masks. Validate true geometry, individual sliders and frozen Tier 3. Add the disabled-by-default flag, preserve the legacy fallback, and prove the disabled path is golden-identical before any Breastplate canary. No converter integration or OSD writes exist yet.
 **Goal:** Test whether a joint multi-pose constrained optimization outperforms the sequential pass cascade.
 - **Design & Safeguards:**
   - Flag-gated in `Converter.py` (`Config.SOLVER_V2 = False` default; zero impact when off). Reuses `MorphEngine` binding, transport, topology, charms, knots, and seam sync; writes through existing `osd_ops` path; falls back per-shape on failure/regression.
