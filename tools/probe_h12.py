@@ -499,12 +499,12 @@ def trace_pushout_detailed(
                     f"T={np.linalg.norm(pt_v[wv]):.2f} C={np.linalg.norm(pc_v[wv]):.2f}{fmt_vec(pc_v[wv])} "
                     f"D={np.linalg.norm(pd_v[wv]):.2f} | tot={np.linalg.norm(total_push[wv]):.2f}{fmt_vec(total_push[wv])}"
                 )
-                for rec in pass_c_details.get(wv, [])[:6]:
+                hits_sorted = sorted(pass_c_details.get(wv, []), key=lambda r: -r[9])
+                for rec in hits_sorted[:3]:
                     kind, blk, ti, tri_tup, me, mbd, azs, btz, bdisp, dep, hdot, hn, fn, pt = rec
                     print(
-                        f"      PassC({kind},blk={blk}) tri#{ti}{tri_tup} max_e={me:.2f} min_bndot={mbd:.2f} "
-                        f"az={azs}->btz={btz}(disp={bdisp:.2f}) dep={dep:.2f} hn·bn={hdot:+.2f} "
-                        f"hn={fmt_vec(hn)} fn={fmt_vec(fn)} pt={fmt_vec(pt)}"
+                        f"      PassC({kind},b={blk}) t#{ti}{tri_tup} me={me:.2f} mbd={mbd:.2f} "
+                        f"az={azs}->btz={btz}(d={bdisp:.1f}) dep={dep:.2f} hn·bn={hdot:+.2f} hn={fmt_vec(hn)} fn={fmt_vec(fn)}"
                     )
 
         if np.max(np.abs(iter_push)) < 1e-4:
@@ -630,21 +630,26 @@ def main():
     MorphConformEngine.calibrate_stacked_stress_pose = wrapped_cal
     MorphConformEngine._limit_pose_spikes = wrapped_lps
 
+    import contextlib, io
     pack = Bench.load_test_pack()
     with tempfile.TemporaryDirectory(prefix="dv_h12_") as tmp_root:
         tmp_out = os.path.join(tmp_root, "out")
         print("[+] Running isolated Converter on Steel Pauldron...", flush=True)
-        had_err = Converter.main(
-            mods=[osp_path],
-            explicit_out_arg=tmp_out,
-            force_fresh=True,
-            no_mo2=True,
-            only_sliderset=[sset_name],
-        )
+        conv_buf = io.StringIO()
+        with contextlib.redirect_stdout(conv_buf):
+            had_err = Converter.main(
+                mods=[osp_path],
+                explicit_out_arg=tmp_out,
+                force_fresh=True,
+                no_mo2=True,
+                only_sliderset=[sset_name],
+            )
+        for ln in conv_buf.getvalue().splitlines():
+            if any(k in ln for k in ("[spike]", "FinalCheck", "[_limit_pose_spikes]")):
+                print(" ", ln.strip())
         if had_err:
             raise RuntimeError("Converter.main reported errors!")
 
-        # Score using Bench.score_sweep_list
         all_entries = Bench.normalize_test_entries(pack)
         ent = [e for e in all_entries if "Bikini Rep-Steel P Armor(3BA).osp".lower() in e["rel_osp"].lower()][0]
         osp_item = [{
@@ -657,14 +662,14 @@ def main():
             "slidersets": {sset_name},
         }]
         base_defs = Bench._resolve_sweep_bases("BustierXL,PlusOnBaphomet")
-        records, fp = Bench.score_sweep_list(osp_item, pack, base_defs, step=0.25)
+        with contextlib.redirect_stdout(io.StringIO()):
+            records, fp = Bench.score_sweep_list(osp_item, pack, base_defs, step=0.25)
 
         print("\n=== SWEEP SUMMARY (step=0.25) ===")
         for r in records:
             sh = r.get("shape", "?")
-            print(f"  {sh:<22} worst_pose={r.get('pose_key'):<22} Conf={r.get('pen_confirmed'):>3} Poke={r.get('body_poke'):>3} Spk={r.get('spike_verts'):>3} Crsh={r.get('crush'):>3} Fld={r.get('fold_tris'):>3} MaxD={r.get('pen_max'):.2f} wEdg={r.get('worst_edge_stretch'):.2f}")
+            print(f"  {sh:<22} worst={r.get('pose_key'):<22} Conf={r.get('pen_confirmed'):>3} Poke={r.get('body_poke'):>3} Spk={r.get('spike_verts'):>3} Crsh={r.get('crush'):>3} Fld={r.get('fold_tris'):>3} MaxD={r.get('pen_max'):.2f} wEdg={r.get('worst_edge_stretch'):.2f}")
 
-        # Detailed geometry + spike inspection on Breastplate
         ref_lib = MorphEngine.ReferenceSliderLibrary(
             Converter.resolve_existing_osp(Config.REF_BODY_OSP_PATH), Config.REF_SLIDERSET_NAME,
         )
@@ -681,13 +686,6 @@ def main():
         nif_path = os.path.join(osp_item[0]["conv_shapedata"], df, sf)
         shape_map = {s.name: s for s in MorphEngine.pynifly.NifFile(nif_path).shapes}
         t2s = {sh.get("target"): sh.text for sh in sset_xml.findall("Shape")}
-        print("\n=== SHAPES IN SLIDERSET ===")
-        for t_n, s_n in t2s.items():
-            if s_n in shape_map:
-                vv, _, tt, _ = MorphEngine.extract_shape_data(shape_map[s_n], ref_tree=ref_lib.base_tree)
-                print(f"  target={t_n!r} shape={s_n!r} verts={len(vv)} tris={len(tt)}")
-
-        # Find Breastplate
         bp_target, bp_shape = next(((t, s) for t, s in t2s.items() if "breastplate" in (t or "").lower() or "breastplate" in (s or "").lower()), (None, None))
         if bp_shape is None:
             print("[!] Could not find Breastplate shape!")
@@ -698,18 +696,17 @@ def main():
         osd_cache = {}
         conv_deltas = Bench._read_osp_shape_deltas(sset_xml, osp_item[0]["conv_shapedata"], df, bp_target, len(verts), applied_xf, None, osd_cache)
 
-        # Inspect spikes on PlusOnBaphomet(0.75 stress preset) & PlusOnBaphomet@0.75 & @1.0 & BustierXL@1.0
         stress_poses = {p["name"]: p for p in Converter.resolve_stress_poses(Config.STRESS_PRESETS, input_mod_path=ent["orig_mod"])}
         _, sched = Bench.build_sweep_schedule(base_defs, step=0.25)
         sched_map = {e["pose_key"]: e["weights"] for e in sched}
 
         watch = {437, 535}
         print("\n=== FINAL SPIKE BREAKDOWN FOR BREASTPLATE ===")
-        for label, pw in [
-            ("Stress:PlusOnBaphomet", stress_poses["PlusOnBaphomet"]["weights"]),
-            ("Sweep:PlusOnBaphomet@0.75", sched_map["PlusOnBaphomet@0.75"]),
-            ("Sweep:PlusOnBaphomet@1", sched_map["PlusOnBaphomet@1"]),
-            ("Sweep:BustierXL@1", sched_map["BustierXL@1"]),
+        for label, pw, detail in [
+            ("Stress:PlusOnBaphomet", stress_poses["PlusOnBaphomet"]["weights"], True),
+            ("Sweep:PlusOnBaphomet@0.75", sched_map["PlusOnBaphomet@0.75"], False),
+            ("Sweep:PlusOnBaphomet@1", sched_map["PlusOnBaphomet@1"], True),
+            ("Sweep:BustierXL@1", sched_map["BustierXL@1"], False),
         ]:
             posed_d = stack_weighted_deltas(conv_deltas, pw, verts)
             cur = verts + posed_d
@@ -719,60 +716,55 @@ def main():
             ratios = l1 / np.maximum(l0, Metrics.SPIKE_REST_FLOOR)
             bad = (l1 > Metrics.SPIKE_MIN_LEN) & (ratios > Metrics.SPIKE_MIN_RATIO)
             sp_idx = np.where(sp["spike_mask"])[0]
-            print(f"\n[{label}] spike_verts={sp['spike_verts']} max_dev={sp['spike_max_dev']:.2f} verts={sp_idx.tolist()}")
-            # Print v437, central tie spikes (|x|<3), and top spikes
+            print(f"[{label}] spike_verts={sp['spike_verts']} max_dev={sp['spike_max_dev']:.2f} verts={sp_idx.tolist()}")
             ranked = sorted(sp_idx.tolist(), key=lambda v: -sp["vert_dev"][v])
             show_list = []
-            for v in [437, 535] + [x for x in ranked if abs(verts[x, 0]) < 3.0] + ranked[:10]:
+            for v in [437, 535] + [x for x in ranked if abs(verts[x, 0]) < 3.0][:3] + ranked[:3]:
                 if v not in show_list:
                     show_list.append(v)
-            for v in show_list[:14]:
-                watch.add(v)
+                    watch.add(v)
+            if not detail:
+                continue
+            for v in show_list[:6]:
                 inc = np.where((eu == v) | (ev == v))[0]
                 nbrs = [int(ev[e] if eu[e] == v else eu[e]) for e in inc]
                 bad_cnt = int(np.sum(bad[inc]))
                 max_r = float(np.max(ratios[inc])) if len(inc) else 0.0
-                nb_avg = posed_d[nbrs].mean(axis=0) if nbrs else np.zeros(3)
                 contribs = []
                 for sn, w in pw.items():
                     if sn in conv_deltas and nbrs:
                         dv = float(w) * (conv_deltas[sn][v] - conv_deltas[sn][nbrs].mean(axis=0))
                         contribs.append((float(np.linalg.norm(dv)), sn, float(w), dv))
                 contribs.sort(reverse=True)
-                top_c = ", ".join(f"{sn}(w={w:.2f}):{m:.2f}{fmt_vec(dv)}" for m, sn, w, dv in contribs[:4])
-                edge_str = ", ".join(
-                    f"v{ev[e] if eu[e]==v else eu[e]}:{l0[e]:.2f}->{l1[e]:.2f}({ratios[e]:.1f}x)"
-                    for e in inc
-                )
+                top_c = ", ".join(f"{sn}(w={w:.2f}):{m:.2f}{fmt_vec(dv)}" for m, sn, w, dv in contribs[:3])
                 print(
-                    f"  v{v:<3} rest={fmt_vec(verts[v])} posed={fmt_vec(cur[v])} disp={np.linalg.norm(posed_d[v]):.2f} "
-                    f"dev={sp['vert_dev'][v]:.2f} bad={bad_cnt}/{len(inc)} maxR={max_r:.1f} spk={bool(sp['spike_mask'][v])}"
+                    f"  v{v:<3} rest={fmt_vec(verts[v])} disp={np.linalg.norm(posed_d[v]):.2f} "
+                    f"dev={sp['vert_dev'][v]:.2f} bad={bad_cnt}/{len(inc)} maxR={max_r:.1f} spk={bool(sp['spike_mask'][v])} | top=[{top_c}]"
                 )
-                print(f"    edges=[{edge_str}]")
-                print(f"    top_contrib=[{top_c}]")
 
-        # Trace captured PlusOnBaphomet snapshots through trace_pushout_detailed
-        print(f"\n=== CAPTURED CALIBRATE CALLS FOR BREASTPLATE (total={len(captured)}) ===")
+        watch_core = sorted(v for v in watch)[:6]
+        print(f"\n=== CAPTURED CALIBRATE CALLS FOR BREASTPLATE (total={len(captured)}, watch={watch_core}) ===")
+        traced_plus = False
         for idx_c, snap in enumerate(captured):
             if "PlusOnBaphomet" not in snap["pose_key"] and "WinterOnBustier" not in snap["pose_key"]:
                 continue
-            print(f"\n--- Call #{idx_c}: pose={snap['pose_key']} moved={snap['moved']} rem={snap['rem']} mods={snap['modified_sliders']} ---")
-            if "PlusOnBaphomet" in snap["pose_key"]:
+            print(f"--- Call #{idx_c}: pose={snap['pose_key']} moved={snap['moved']} rem={snap['rem']} mods={snap['modified_sliders']} ---")
+            if "PlusOnBaphomet" in snap["pose_key"] and not traced_plus:
+                traced_plus = True
                 body_surf = engine._get_stress_pose_body(snap["pose_key"], snap["pose_weights"])
                 pre_stack = stack_weighted_deltas(snap["pre_deltas"], snap["pose_weights"], snap["armor_verts"])
                 trace_pushout_detailed(
                     engine, snap["armor_verts"], snap["armor_normals"], snap["armor_tris"],
                     snap["topo"], snap["binding"], body_surf,
-                    snap["armor_verts"] + pre_stack, sorted(watch),
+                    snap["armor_verts"] + pre_stack, watch_core,
                     max_push=12.0, max_step=4.0, num_iters=4, full_edge_sampling=True,
                     smooth_outliers=True,
                 )
                 post_stack = stack_weighted_deltas(snap["post_deltas"], snap["pose_weights"], snap["armor_verts"])
-                print("  [Calibrate net delta on watch_verts]:")
-                for wv in sorted(watch):
+                print("  [Calibrate net delta on watch]:")
+                for wv in watch_core:
                     net = post_stack[wv] - pre_stack[wv]
-                    if np.linalg.norm(net) > 0.1 or wv in (437, 535):
-                        print(f"    v{wv}: pre={fmt_vec(pre_stack[wv])} -> post={fmt_vec(post_stack[wv])} net={np.linalg.norm(net):.2f}{fmt_vec(net)}")
+                    print(f"    v{wv}: pre={fmt_vec(pre_stack[wv])} -> post={fmt_vec(post_stack[wv])} net={np.linalg.norm(net):.2f}{fmt_vec(net)}")
     return 0
 
 
