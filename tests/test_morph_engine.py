@@ -185,7 +185,7 @@ class TestMorphEngine(unittest.TestCase):
         v_spike = 12
         delta = np.zeros_like(armor_verts)
         delta[:, 2] = -1.2  # neighbors sit at z=1.8 (sd = +0.8u, safely above skin)
-        delta[v_spike, 2] = 0.5  # v_spike sits at z=3.5 (sd = +2.5u > base_signed=2.0u)
+        delta[v_spike, 2] = 1.5  # v_spike sits at z=4.5 (sd = +3.5u, dev = 2.7u > thresh 1.8u)
 
         out = eng._smooth_delta_outliers(
             delta, topo, iters=2, armor_verts=armor_verts, binding=binding, body_surf=body_surf,
