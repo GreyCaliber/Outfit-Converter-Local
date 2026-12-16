@@ -159,7 +159,7 @@ def select_sliders(fields, editable, stress, schedule):
     return sorted((s for s in scores if scores[s] > 0), key=lambda s: (-scores[s], s))[:15]
 
 
-def joint_trial(rows, weights, model, iterations=24):
+def joint_trial(rows, weights, model, iterations=24, *, snapshots=None):
     """Diagnostic projected least squares. No residual is waived for acceptance."""
     group, cap, yz = model
     n = len(group)
@@ -170,7 +170,7 @@ def joint_trial(rows, weights, model, iterations=24):
     for w, (idx, b, normal, gap) in zip(weights, rows):
         mass = np.bincount(group[idx].ravel(), weights=b.ravel(), minlength=n)
         denom += np.outer(np.abs(w)*np.abs(w).sum(), mass)
-    for _ in range(iterations):
+    for step in range(1, iterations+1):
         grad = np.zeros_like(x)
         for w, (idx, b, normal, gap) in zip(weights, rows):
             u = group[idx]
@@ -183,57 +183,92 @@ def joint_trial(rows, weights, model, iterations=24):
         x += grad / np.maximum(denom[:,:,None], 1e-12)
         x[:,yz,0] = 0.
         x *= np.minimum(1., cap[None,:]/np.maximum(np.linalg.norm(x,axis=2), 1e-12))[:,:,None]
+        if snapshots is not None and step in snapshots:
+            if not np.isfinite(x).all():
+                raise ValueError("invalid joint trial checkpoint")
+            snapshots[step] = x[:,group,:].copy()
     if not np.isfinite(x).all():
         raise ValueError("invalid joint trial")
     return x[:,group,:]
 
 
-def check_trial(rows, weights, model, stats, engine, sg, schedule, legacy):
+def residual_summary(gap):
+    """Report positive hinge residuals in mesh units, including zero rows."""
+    residual = np.maximum(gap, 0.)
+    if not np.isfinite(residual).all():
+        raise ValueError("invalid residual")
+    positive = residual[residual > 1e-5]
+    return dict(rows=len(residual), deficits=len(positive),
+                mean=float(residual.mean()) if len(residual) else 0.,
+                rms=float(np.sqrt(np.mean(residual**2))) if len(residual) else 0.,
+                max=float(residual.max(initial=0.)),
+                p50_p95_p99=np.percentile(residual, [50, 95, 99]).tolist()
+                    if len(residual) else [0., 0., 0.],
+                positive_p50_p95_p99=np.percentile(positive, [50, 95, 99]).tolist()
+                    if len(positive) else [0., 0., 0.])
+
+
+def check_trial(rows, weights, model, stats, engine, sg, schedule, legacy, *, convergence=False):
     start = time.perf_counter()
-    x = joint_trial(rows, weights, model)
+    # Run exactly the same trajectory for the first 24 steps. The optional
+    # longer checkpoint tests iteration count alone, not a new objective.
+    snapshots = {24: None, 192: None} if convergence else {24: None}
+    joint_trial(rows, weights, model, iterations=max(snapshots), snapshots=snapshots)
     stats["projection_seconds"] = round(time.perf_counter()-start, 3)
-    stats["max_added_delta"] = float(np.linalg.norm(x,axis=2).max())
+    stats["max_added_delta"] = float(np.linalg.norm(snapshots[24],axis=2).max())
+    if convergence:
+        stats["convergence"] = dict(checkpoints=list(snapshots),
+            max_added_delta={str(k): float(np.linalg.norm(x,axis=2).max())
+                             for k,x in snapshots.items()},
+            scope="same_linearization_and_objective")
     ref = engine.ref
+    def distortion(mesh):
+        values = Metrics.compute_distortion(sg.verts, mesh, sg.tris)
+        return {k: float(values[k]) for k in ("spike_verts", "fold_tris", "crush",
+                "smear", "worst_edge_stretch", "stretch_edges")}
     for pose, w, row, metrics in zip(schedule, weights, rows, stats["poses"]):
         idx, b, normal, gap = row
-        displacement = np.einsum("s,svc->vc", w, x)
-        moved = np.einsum("ij,ijc->ic", b, displacement[idx])
-        linear = gap - np.einsum("ij,ij->i", normal, moved)
         runtime = pose["weights"]
         body = ref.base_verts + MorphEngine.stack_weighted_deltas(ref.body_eval_deltas, runtime, ref.base_verts)
         surface = Metrics.prepare_body_surface(body, ref.base_tri_arr)
         posed = sg.verts + MorphEngine.stack_weighted_deltas(legacy, runtime, sg.verts)
         pts = np.einsum("ij,ijk->ik", b, posed[idx])
         before = Metrics.query_signed_distance(pts, surface)
-        after = Metrics.query_signed_distance(pts+moved, surface)
-        actual = gap + before["signed_dist"] - after["signed_dist"]
-        if not np.isfinite(actual).all():
-            raise ValueError("invalid trial clearance")
-        baseline, h9, hgap = posed, before, gap
-        if not np.isfinite(hgap).all():
-            raise ValueError("invalid H9b clearance")
-        def distortion(mesh):
-            values = Metrics.compute_distortion(sg.verts, mesh, sg.tris)
-            return {k: float(values[k]) for k in ("spike_verts", "fold_tris", "crush",
-                    "smear", "worst_edge_stretch", "stretch_edges")}
-        metrics["vs_h9b"] = dict(
-            h9b_confirmed=int(h9["confirmed"].sum()),
-            h9b_deficits=int((hgap > 1e-5).sum()),
-            h9b_worst_gap=float(hgap.max(initial=0)),
-            introduced=int((after["confirmed"] & ~h9["confirmed"]).sum()),
-            resolved=int((~after["confirmed"] & h9["confirmed"]).sum()),
-            new_clearance_deficits=int(((hgap <= 1e-5) & (actual > 1e-5)).sum()),
-            h9b_geometry=distortion(baseline), trial_geometry=distortion(posed+displacement))
-        metrics["trial"] = dict(linear_deficits=int((linear>1e-5).sum()),
-            measured_deficits=int((actual>1e-5).sum()),
-            newly_below_target=int(((gap<=1e-5)&(actual>1e-5)).sum()),
-            confirmed_before=int(before["confirmed"].sum()), confirmed_after=int(after["confirmed"].sum()),
-            new_confirmed=int((~before["confirmed"] & after["confirmed"]).sum()),
-            worst_gap_after=float(actual.max(initial=0)))
+        base_geometry = distortion(posed)
+        if convergence:
+            metrics["convergence"] = {"baseline": residual_summary(gap), "checkpoints": {}}
+        for step, x in snapshots.items():
+            displacement = np.einsum("s,svc->vc", w, x)
+            moved = np.einsum("ij,ijc->ic", b, displacement[idx])
+            linear = gap - np.einsum("ij,ij->i", normal, moved)
+            after = Metrics.query_signed_distance(pts+moved, surface)
+            actual = gap + before["signed_dist"] - after["signed_dist"]
+            if not np.isfinite(actual).all():
+                raise ValueError("invalid trial clearance")
+            comparison = dict(
+                h9b_confirmed=int(before["confirmed"].sum()),
+                h9b_deficits=int((gap > 1e-5).sum()),
+                h9b_worst_gap=float(gap.max(initial=0)),
+                introduced=int((after["confirmed"] & ~before["confirmed"]).sum()),
+                resolved=int((~after["confirmed"] & before["confirmed"]).sum()),
+                new_clearance_deficits=int(((gap <= 1e-5) & (actual > 1e-5)).sum()),
+                h9b_geometry=base_geometry, trial_geometry=distortion(posed+displacement))
+            trial = dict(linear_deficits=int((linear>1e-5).sum()),
+                measured_deficits=int((actual>1e-5).sum()),
+                newly_below_target=int(((gap<=1e-5)&(actual>1e-5)).sum()),
+                confirmed_before=int(before["confirmed"].sum()), confirmed_after=int(after["confirmed"].sum()),
+                new_confirmed=int((~before["confirmed"] & after["confirmed"]).sum()),
+                worst_gap_after=float(actual.max(initial=0)))
+            if step == 24:
+                metrics["vs_h9b"] = comparison
+                metrics["trial"] = trial
+            if convergence:
+                metrics["convergence"]["checkpoints"][str(step)] = dict(
+                    linear=residual_summary(linear), measured=residual_summary(actual),
+                    trial=trial, vs_h9b=comparison)
     stats["trial_seconds"] = round(time.perf_counter()-start, 3)
 
-
-def probe(engine, sg, fields, editable, stress, schedule, *, trial=False, legacy=None):
+def probe(engine, sg, fields, editable, stress, schedule, *, trial=False, legacy=None, convergence=False):
     names = select_sliders(fields, editable, stress, schedule)
     stats = dict(active=names, poses=[], output="H9b", mode="shadow", spacing=1.5)
     if not names:
@@ -249,6 +284,9 @@ def probe(engine, sg, fields, editable, stress, schedule, *, trial=False, legacy
         stats["lock_combinations"][key] = stats["lock_combinations"].get(key, 0) + 1
     stats["locked_vertices"] = int(locked.sum())
     weights = np.array([[p["weights"].get(s, 0.) for s in names] for p in schedule])
+    singular = np.linalg.svd(weights, compute_uv=False)
+    stats["weight_matrix"] = dict(shape=list(weights.shape), rank=int(np.linalg.matrix_rank(weights)),
+        singular_values=singular.tolist())
     ref = engine.ref
     rest = Metrics.prepare_body_surface(ref.base_verts, ref.base_tri_arr, ref.base_normals)
     # Conservative local cap for the feasibility screen. Each slider is
@@ -299,7 +337,7 @@ def probe(engine, sg, fields, editable, stress, schedule, *, trial=False, legacy
         rows.append((ids.astype(np.int32), bary, normals, gap))
     stats.update(rows=total, beyond_bounds=blocked)
     if trial:
-        check_trial(rows, weights, model, stats, engine, sg, schedule, legacy)
+        check_trial(rows, weights, model, stats, engine, sg, schedule, legacy, convergence=convergence)
         return dict(stats, reason="shadow_trial_only", iterations=24)
     # The original feasibility-only mode retains its independent rejection gates.
     if blocked:
@@ -319,6 +357,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--expect-anchor", choices=["post_stress_h9b"])
     parser.add_argument("--expect-engine", required=True)
+    parser.add_argument("--convergence-check", action="store_true",
+                        help="Remeasure the same bounded trial at 24 and 192 iterations")
     args = parser.parse_args()
     fp = Report.build_fingerprint()
     if fp["engine_hash"][:6] != args.expect_engine:
@@ -346,7 +386,7 @@ def main():
                 return
             key = target + " / " + shape
             print("WS5 sampling", key, flush=True)
-            results[key] = probe(engine, sg, fields, editable, stress, schedule, trial=True, legacy=legacy)
+            results[key] = probe(engine, sg, fields, editable, stress, schedule, trial=True, legacy=legacy, convergence=args.convergence_check)
         Converter.PARALLEL_WORKERS = 1
         Converter.WS5_OBSERVER = observe
         with tempfile.TemporaryDirectory(dir=directory) as out:
@@ -371,9 +411,11 @@ def main():
         report = Path(directory)/"probe.json"
         report.write_text(json.dumps(summary, indent=2), encoding="utf-8")
         Report.append_experiment(os.path.join(Bench.BENCH_DIR, "experiments.jsonl"), run,
-            "Test a bounded joint residual after H9b on the unchanged pre-stress grid",
+            ("Compare 24 and 192 iterations of the same bounded residual after H9b"
+             if args.convergence_check else
+             "Test a bounded joint residual after H9b on the unchanged pre-stress grid"),
             "tools/ws5_probe.py, SolverV2.py, Converter.py", fp, fp, summary,
-            verdict, author="agent", task="WS5:A2-residual", notes=" ".join(sys.argv))
+            verdict, author="agent", task="WS5:A2-residual-P1" if args.convergence_check else "WS5:A2-residual", notes=" ".join(sys.argv))
         print("WS5 report", report)
         for key, data in results.items():
             print(key, data["reason"], "beyond bounds", data.get("beyond_bounds"))
