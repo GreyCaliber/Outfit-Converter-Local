@@ -205,8 +205,44 @@ def fold_guard_rows(rest, posed, tris, moving, lap):
         yield ids,-grad,np.array([min(0.,dev[v]-.735)]),"fold_local_dev"
 
 
+def solve_guarded_lp(objective, matrix, rhs, bounds, initial, seconds):
+    """Generate violated constraints against the complete original LP.
+
+    Full objective and variable bounds are always present. No partial
+    candidate is returned on timeout or an incomplete full-matrix audit.
+    """
+    active = np.asarray(initial,dtype=bool).copy()
+    if active.shape != rhs.shape:
+        raise ValueError("incorrect initial LP guard mask")
+    deadline = time.perf_counter()+seconds
+    rounds = []
+    result = None
+    dual = np.zeros(len(rhs))
+    for _ in range(8):
+        left = deadline-time.perf_counter()
+        if left<=0.:
+            break
+        result = linprog(objective,A_ub=matrix[active],b_ub=rhs[active],
+            bounds=bounds,method="highs-ipm",options={"time_limit":left})
+        info = dict(rows=int(active.sum()),status=int(result.status),
+                    elapsed_s=round(seconds-(deadline-time.perf_counter()),3))
+        rounds.append(info)
+        if not result.success or result.x is None:
+            break
+        violation = matrix@result.x-rhs
+        if not np.isfinite(violation).all():
+            raise ValueError("nonfinite regional LP residual")
+        missing = (~active) & (violation>1e-7)
+        info.update(added=int(missing.sum()),worst=float(violation.max(initial=0.)))
+        if not np.any(missing):
+            dual[active] = result.ineqlin.marginals
+            return result,dual,rounds,True
+        active |= missing
+    return result,dual,rounds,False
+
+
 def local_trial(verts, tris, rows, weights, model, kept, tucked, baseline, midline,
-                *, pose_weights, max_seconds=45., fold_guard=False, seed_group=None, vertex_objective=False):
+                *, pose_weights, max_seconds=45., fold_guard=False, seed_group=None, vertex_objective=False, anchors=None):
     """Hard tangent LP in one patch. Return candidate and auditable status.
 
     For touched exterior samples preserve their H9b deficit or target floor.
@@ -236,6 +272,10 @@ def local_trial(verts, tris, rows, weights, model, kept, tucked, baseline, midli
     blocks, bounds, gains, gain_caps, gain_weights = [], [], [], [], []
     categories = {}
     category_blocks = []
+    initial_blocks = []
+    anchor = True
+    if anchors is not None and (len(anchors)!=len(rows) or not any(anchors)):
+        raise ValueError("invalid anchor schedule")
     touched_count = screened_count = vertex_gain_count = 0
 
     def spatial(ids, gradient):
@@ -259,6 +299,12 @@ def local_trial(verts, tris, rows, weights, model, kept, tucked, baseline, midli
             if np.any(valid):
                 blocks.append(sign*mat[valid])
                 bounds.append(v[valid])
+                if anchors is not None:
+                    # Slider guards, all pose movement bounds and all gain
+                    # rows remain. Start clearance with near-active anchors.
+                    use = anchor or key in ("pose_midline","pose_trust_box")
+                    initial_blocks.append((v[valid] <= .25) & use if key=="clearance_floor"
+                                          else np.full(int(valid.sum()),use,dtype=bool))
                 category_blocks.append((key,int(valid.sum())))
                 categories[key] = categories.get(key,0)+int(valid.sum())
 
@@ -291,6 +337,7 @@ def local_trial(verts, tris, rows, weights, model, kept, tucked, baseline, midli
 
     for i, ((idx, bary, normal, gap), coeff, base, keep, tuck, importance) in enumerate(
             zip(rows, coefficients, baseline, kept, tucked, pose_weights)):
+        anchor = anchors is None or bool(anchors[i])
         touched = np.any(moving[idx] & (bary > 0.),axis=1)
         if np.any(touched & tuck):
             raise ValueError("tucked support not frozen")
@@ -386,9 +433,21 @@ def local_trial(verts, tris, rows, weights, model, kept, tucked, baseline, midli
     objective = np.concatenate((np.zeros(dim),-np.asarray(gain_weights),np.full(dim,.002)))
     if not np.isfinite(aub.data).all() or not np.isfinite(bub).all():
         raise ValueError("nonfinite regional constraint")
-    result = linprog(objective,A_ub=aub,b_ub=bub,
-        bounds=[(None,None)]*dim+[(0.,float(v)) for v in gain_caps]+[(0.,None)]*dim,
-        method="highs",options={"time_limit":max_seconds})
+    variable_bounds = [(None,None)]*dim+[(0.,float(v)) for v in gain_caps]+[(0.,None)]*dim
+    complete = True
+    if anchors is None:
+        result = linprog(objective,A_ub=aub,b_ub=bub,bounds=variable_bounds,
+                         method="highs",options={"time_limit":max_seconds})
+        if result.success:
+            marginals = result.ineqlin.marginals
+    else:
+        initial = np.concatenate(initial_blocks+[np.ones(k+2*dim,dtype=bool)])
+        result,marginals,rounds,complete = solve_guarded_lp(
+            objective,aub,bub,variable_bounds,initial,max_seconds)
+        audit.update(method="highs-ipm",constraint_rounds=rounds,
+                     all_guards_checked=complete,initial_rows=int(initial.sum()))
+        if result is None:
+            return zero,dict(audit,status="lp_no_time",seconds=time.perf_counter()-start)
     audit.update(rank=rank,variables=dim,gain_rows=k,inequalities=aub.shape[0],
                  nonzeros=aub.nnz,constraints=categories,touched_rows=touched_count,
                  redundant_clearance_rows=screened_count,lp_status=int(result.status),
@@ -396,6 +455,8 @@ def local_trial(verts, tris, rows, weights, model, kept, tucked, baseline, midli
                  vertex_objective=bool(vertex_objective),vertex_gain_rows=vertex_gain_count)
     if not result.success or result.x is None:
         return zero, dict(audit,status="lp_not_solved")
+    if not complete:
+        return zero,dict(audit,status="constraint_generation_incomplete")
     residual = bub-aub@result.x
     err = float(np.maximum(-residual,0.).max(initial=0.))
     # Dual magnitudes use different units across categories and can be
@@ -404,7 +465,7 @@ def local_trial(verts, tris, rows, weights, model, kept, tucked, baseline, midli
     offset = 0
     for key,count in category_blocks:
         sl = residual[offset:offset+count]
-        dual = np.abs(result.ineqlin.marginals[offset:offset+count])
+        dual = np.abs(marginals[offset:offset+count])
         info = diagnostics.setdefault(key,dict(rows=0,tight=0,nonzero_duals=0,abs_dual_sum=0.))
         info["rows"] += count
         info["tight"] += int((sl<=1e-6).sum())

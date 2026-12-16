@@ -870,7 +870,7 @@ def check_trial(rows, weights, model, stats, engine, sg, schedule, legacy, *,
     stats["trial_seconds"] = round(time.perf_counter()-start, 3)
 
 def check_regional(rows, weights, model, stats, sg, schedule, legacy, *, names,
-                   row_masks, tucked_masks, baseline, rest, oracle, scoring, midline, fold_guard=False, repair_search=False, include_original=False):
+                   row_masks, tucked_masks, baseline, rest, oracle, scoring, midline, fold_guard=False, repair_search=False, include_original=False, adaptive=False, masks=None):
     """P5a: one hard-guarded patch, full nonlinear verification; never write."""
     import ws5_regional
     start = time.perf_counter()
@@ -881,6 +881,27 @@ def check_regional(rows, weights, model, stats, sg, schedule, legacy, *, names,
         "single_patch_all_22_poses_shadow", scales={}, selected="h9b",
         fold_guard=bool(fold_guard),repair_search=bool(repair_search),
         individual_slider_clearance="not_tested")
+    anchors = None
+    if adaptive:
+        anchors = [float(p["t"]) in (0.,.5,.7,1.) for p in schedule]
+        report["anchor_poses"] = [p["pose_key"] for p,a in zip(schedule,anchors) if a]
+        if len(schedule)!=22 or sum(anchors)!=8:
+            raise ValueError("Expected eight anchors in a 22-pose sweep")
+        group,old_cap,_ = model
+        n = len(group)
+        audit = {}
+        for p,base,keep,tuck in zip(schedule,baseline,row_masks,tucked_masks):
+            eligible = keep[:n] & ~tuck[:n] & base["confirmed"][:n]
+            fixed = eligible & (old_cap<=0.)
+            frozen = eligible & (old_cap>0.) & (protected[1]<=0.)
+            direct = {k:int(np.sum(fixed & v)) for k,v in masks.items()
+                      if k not in ("front_chest","tube","seam")}
+            audit[p["pose_key"]] = dict(eligible=int(eligible.sum()),
+                fixed_before_tuck=int(fixed.sum()),tuck_support_only=int(frozen.sum()),
+                movable=int(np.sum(eligible & (protected[1]>0.))),
+                overlapping_direct_masks=direct,
+                fixed_vertex_ids=np.flatnonzero(fixed | frozen).tolist())
+        report["vertex_access"] = audit
     for i, (p, base, entry) in enumerate(zip(schedule,baseline,stats["poses"])):
         entry["shape_judge"] = dict(h9b=judge_snapshot(sg,base["posed"],base["surface"],
             rest,oracle,scoring,p["pose_key"]),scope="shape_only_no_zap_context")
@@ -973,7 +994,7 @@ def check_regional(rows, weights, model, stats, sg, schedule, legacy, *, names,
         print("WS5 regional solve",prefix,flush=True)
         x, solver = ws5_regional.local_trial(sg.verts,sg.tris,rows,weights,
             protected,row_masks,tucked_masks,baseline,midline,pose_weights=importance,
-            fold_guard=fold_guard,seed_group=seed,vertex_objective=repair_search)
+            fold_guard=fold_guard,seed_group=seed,vertex_objective=repair_search,anchors=anchors)
         if repair_search:
             report["solvers"][prefix] = solver
         else:
@@ -995,7 +1016,7 @@ def check_regional(rows, weights, model, stats, sg, schedule, legacy, *, names,
 
 
 def probe(engine, sg, fields, editable, stress, schedule, *, trial=False, legacy=None,
-          convergence=False, filter_rows=False, scoring=None, midline_inequality=False, outer=False, regularize=False, reg_convergence=False, hard_limits=False, hard_tucked=False, local_finish=False, regional=False, fold_guard=False, repair_search=False, include_original=False, row_budget=650000):
+          convergence=False, filter_rows=False, scoring=None, midline_inequality=False, outer=False, regularize=False, reg_convergence=False, hard_limits=False, hard_tucked=False, local_finish=False, regional=False, fold_guard=False, repair_search=False, include_original=False, row_budget=650000, adaptive=False):
     names = select_sliders(fields, editable, stress, schedule)
     stats = dict(active=names, poses=[], output="H9b", mode="shadow", spacing=1.5)
     if not names:
@@ -1113,7 +1134,7 @@ def probe(engine, sg, fields, editable, stress, schedule, *, trial=False, legacy
     if regional:
         check_regional(rows,weights,model,stats,sg,schedule,legacy,names=names,
             row_masks=row_masks,tucked_masks=tucked_masks,baseline=baseline,
-            rest=rest,oracle=oracle,scoring=scoring,midline=midline,fold_guard=fold_guard,repair_search=repair_search,include_original=include_original)
+            rest=rest,oracle=oracle,scoring=scoring,midline=midline,fold_guard=fold_guard,repair_search=repair_search,include_original=include_original,adaptive=adaptive,masks=masks)
         return dict(stats,reason="regional_shadow_only")
     if trial:
         check_trial(rows, weights, model, stats, engine, sg, schedule, legacy,
@@ -1232,7 +1253,11 @@ def main():
                         help="Pick a configured fixable shape from ceiling_latest.json")
     parser.add_argument("--probe-row-budget",type=int,default=650000,
                         help="Maximum retained sample rows across poses; does not change spacing")
+    parser.add_argument("--adaptive-guards",action="store_true",
+                        help="P6a: eight initial guard poses, full sweep constraint generation and lock audit")
     args = parser.parse_args()
+    if args.adaptive_guards:
+        args.regional_repair_search = True
     if args.probe_row_budget<=0:
         parser.error("Probe row budget must be positive")
     explicit_target = bool(args.probe_osp or args.probe_shape or args.probe_sliderset or args.ws3_fixable)
@@ -1300,7 +1325,7 @@ def main():
     run, directory = Bench._create_unique_run_dir(prefix="ws5_probe_")
     start = time.perf_counter()
     results = {}
-    experiment = "P5d_cross_outfit" if explicit_target else "P5c_regional_repair_search" if args.regional_repair_search else "P5b_regional_fold_guard" if args.regional_fold_guard else "P5a_regional_hard_lp" if args.regional_hard_lp else "P4d_tucked_local" if args.tucked_local_comparison else (
+    experiment = "P6a_adaptive_guards" if args.adaptive_guards else "P5d_cross_outfit" if explicit_target else "P5c_regional_repair_search" if args.regional_repair_search else "P5b_regional_fold_guard" if args.regional_fold_guard else "P5a_regional_hard_lp" if args.regional_hard_lp else "P4d_tucked_local" if args.tucked_local_comparison else (
         "P4d_tucked" if args.hard_tucked else "P4c_edges" if args.hard_edge_limits else "other")
     print("WS5 experiment", experiment, flush=True)
     summary = dict(run=run, shapes=results, experiment=experiment, options=vars(args),
@@ -1333,7 +1358,7 @@ def main():
                                    ", ".join([*results,key]))
             print("WS5 sampling", key, flush=True)
             results[key] = probe(engine, sg, fields, editable, stress, schedule, trial=True, legacy=legacy, convergence=args.convergence_check,
-                filter_rows=args.eligible_rows, scoring=pack.get("scoring", {}), midline_inequality=args.midline_inequality, outer=args.outer_relinearize, regularize=args.spatial_regularization, reg_convergence=args.regularized_convergence, hard_limits=args.hard_edge_limits, hard_tucked=args.hard_tucked, local_finish=args.tucked_local_comparison, regional=args.regional_hard_lp, fold_guard=args.regional_fold_guard, repair_search=args.regional_repair_search, include_original=explicit_target, row_budget=args.probe_row_budget)
+                filter_rows=args.eligible_rows, scoring=pack.get("scoring", {}), midline_inequality=args.midline_inequality, outer=args.outer_relinearize, regularize=args.spatial_regularization, reg_convergence=args.regularized_convergence, hard_limits=args.hard_edge_limits, hard_tucked=args.hard_tucked, local_finish=args.tucked_local_comparison, regional=args.regional_hard_lp, fold_guard=args.regional_fold_guard, repair_search=args.regional_repair_search, include_original=explicit_target, row_budget=args.probe_row_budget, adaptive=args.adaptive_guards)
         Converter.PARALLEL_WORKERS = 1
         Converter.WS5_OBSERVER = observe
         with tempfile.TemporaryDirectory(dir=directory) as out:
@@ -1368,7 +1393,8 @@ def main():
         report = Path(directory)/"probe.json"
         report.write_text(json.dumps(summary, indent=2), encoding="utf-8")
         Report.append_experiment(os.path.join(Bench.BENCH_DIR, "experiments.jsonl"), run,
-            ("Compare the guarded regional solver on another configured outfit/shape"
+            ("Test anchor constraint generation with full LP audit and HiGHS IPM" if args.adaptive_guards else
+             "Compare the guarded regional solver on another configured outfit/shape"
              if explicit_target else
              "Test shallow vertex-focused alternative regional repairs under the same hard guards"
              if args.regional_repair_search else
@@ -1397,7 +1423,7 @@ def main():
              "Test a bounded joint residual after H9b on the unchanged pre-stress grid"),
             "tools/ws5_probe.py, tools/ws5_regional.py" if args.regional_hard_lp else
             "tools/ws5_probe.py, SolverV2.py, Converter.py", fp, fp, summary,
-            verdict, author="agent", task=("WS5:A2-residual-P5d-cross-outfit" if explicit_target else "WS5:A2-residual-P5c-repair-search" if args.regional_repair_search else "WS5:A2-residual-P5b-fold-guard" if args.regional_fold_guard else "WS5:A2-residual-P5a-local-hard-lp" if args.regional_hard_lp else "WS5:A2-residual-P4d-local" if args.tucked_local_comparison else
+            verdict, author="agent", task=("WS5:A2-P6a-adaptive" if args.adaptive_guards else "WS5:A2-residual-P5d-cross-outfit" if explicit_target else "WS5:A2-residual-P5c-repair-search" if args.regional_repair_search else "WS5:A2-residual-P5b-fold-guard" if args.regional_fold_guard else "WS5:A2-residual-P5a-local-hard-lp" if args.regional_hard_lp else "WS5:A2-residual-P4d-local" if args.tucked_local_comparison else
                 "WS5:A2-residual-P4d-hard-tucked" if args.hard_tucked else
                 "WS5:A2-residual-P4c-hard-edges" if args.hard_edge_limits else
                 "WS5:A2-residual-P4b-reg-convergence" if args.regularized_convergence else

@@ -139,5 +139,32 @@ class TestRegional(unittest.TestCase):
         self.assertEqual(seeds,[info["original_seed"]])
         self.assertTrue(info["choices"][0]["original"])
 
+    def test_generated_rows_restore_missing_bound(self):
+        from tools.ws5_regional import solve_guarded_lp
+        from scipy import sparse
+        result,dual,rounds,complete = solve_guarded_lp(
+            np.array([-1.]),sparse.csr_matrix([[1.],[1.]]),np.array([2.,.3]),
+            [(0.,None)],[True,False],5.)
+        self.assertTrue(complete)
+        self.assertEqual([r["added"] for r in rounds],[1,0])
+        self.assertAlmostEqual(result.x[0],.3)
+        self.assertEqual(len(dual),2)
+
+    def test_adaptive_full_matrix_audit(self):
+        args=self.fixture()
+        x,a=local_trial(*args,pose_weights=np.ones(3),fold_guard=True,
+            vertex_objective=True,anchors=[True,False,True])
+        self.assertEqual(a["status"],"candidate")
+        self.assertTrue(a["all_guards_checked"])
+        self.assertLess(a["initial_rows"],a["inequalities"])
+        self.assertLessEqual(a["max_linear_violation"],1e-6)
+        self.assertFalse(np.any(x[:,2:]))
+
+    def test_no_budget_no_candidate(self):
+        x,a=local_trial(*self.fixture(),pose_weights=np.ones(3),max_seconds=0.,
+                        anchors=[True,False,True])
+        self.assertEqual(a["status"],"lp_no_time")
+        self.assertFalse(np.any(x))
+
 if __name__ == "__main__":
     unittest.main()
