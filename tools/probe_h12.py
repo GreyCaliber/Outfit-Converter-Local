@@ -631,14 +631,18 @@ def main():
     MorphConformEngine._limit_pose_spikes = wrapped_lps
 
     pack = Bench.load_test_pack()
-    with tempfile.TemporaryDirectory(prefix="dv_h12_") as tmp_out:
+    with tempfile.TemporaryDirectory(prefix="dv_h12_") as tmp_root:
+        tmp_out = os.path.join(tmp_root, "out")
         print("[+] Running isolated Converter on Steel Pauldron...", flush=True)
-        Converter.main(
+        had_err = Converter.main(
             mods=[osp_path],
             explicit_out_arg=tmp_out,
+            force_fresh=True,
             no_mo2=True,
             only_sliderset=[sset_name],
         )
+        if had_err:
+            raise RuntimeError("Converter.main reported errors!")
 
         # Score using Bench.score_sweep_list
         all_entries = Bench.normalize_test_entries(pack)
