@@ -1128,11 +1128,8 @@ class MorphConformEngine:
             is_midline_pull = float(np.mean(inward_x)) > 0.20 and mean_norm_dot < 0.25
         return is_inward, is_midline_pull
 
-    def _smooth_delta_outliers(
-        self, delta, topo, knot_mask=None, iters=2,
-        armor_verts=None, binding=None, body_surf=None,
-    ):
-        """Relaxes isolated 1-ring single-vertex jumps without pulling curved coarse vertices inward into skin."""
+    def _smooth_delta_outliers(self, delta, topo, knot_mask=None, iters=2):
+        """Relaxes isolated 1-ring single-vertex jumps in transported base deltas."""
         if topo is None or topo.get("adj_norm") is None or len(delta) == 0:
             return delta
         A = topo["adj_norm"]
@@ -1142,27 +1139,6 @@ class MorphConformEngine:
         avg_e = topo["avg_edge_len"]
         thresh = np.maximum(0.60, np.minimum(1.80, 0.80 * avg_e))
         out = delta.copy()
-
-        bound_pts = bound_norms = sd_floor = None
-        if armor_verts is not None and binding is not None:
-            rest_n = binding["bound_rest_norm"]
-            if body_surf is not None:
-                bound_pts = np.einsum("nk,nkj->nj", binding["tri_bary"], body_surf[0][binding["tri_vert_idx"]])
-                bound_norms = normalize_rows(np.einsum("nk,nkj->nj", binding["tri_bary"], body_surf[1][binding["tri_vert_idx"]]))
-                inv_n = (
-                    (np.einsum("ij,ij->i", bound_norms, rest_n) < 0.20)
-                    | (((rest_n @ self.ref.fwd_dir) > 0.20) & ((bound_norms @ self.ref.fwd_dir) < -0.20))
-                )
-                if np.any(inv_n):
-                    bound_norms[inv_n] = rest_n[inv_n]
-            else:
-                bound_pts = binding["bound_base_pt"]
-                bound_norms = rest_n
-            sd_orig = np.einsum("ij,ij->i", armor_verts + out - bound_pts, bound_norms)
-            bs = binding["base_signed"]
-            skin_clear = np.where(bs >= 0.0, np.minimum(bs, binding["single_clearance"]), bs)
-            sd_floor = np.minimum(sd_orig, skin_clear)
-
         for _ in range(iters):
             nb_mean = A @ out
             dev = np.linalg.norm(out - nb_mean, axis=1)
@@ -1171,17 +1147,7 @@ class MorphConformEngine:
                 mask &= (~knot_mask)
             if not np.any(mask):
                 break
-            cand = 0.5 * out[mask] + 0.5 * nb_mean[mask]
-            if sd_floor is not None:
-                sd_cur = np.einsum("ij,ij->i", armor_verts[mask] + out[mask] - bound_pts[mask], bound_norms[mask])
-                sd_cand = np.einsum("ij,ij->i", armor_verts[mask] + cand - bound_pts[mask], bound_norms[mask])
-                inward_drop = sd_cand < sd_floor[mask]
-                if np.any(inward_drop):
-                    frac = np.ones(len(cand), dtype=np.float32)
-                    den = np.maximum(sd_cur[inward_drop] - sd_cand[inward_drop], 1e-5)
-                    frac[inward_drop] = np.clip((sd_cur[inward_drop] - sd_floor[mask][inward_drop]) / den, 0.0, 1.0)
-                    cand = out[mask] + frac[:, None] * (cand - out[mask])
-            out[mask] = cand.astype(out.dtype, copy=False)
+            out[mask] = 0.5 * out[mask] + 0.5 * nb_mean[mask]
         return out
 
     def _get_cleav_knot_mask(self, armor_verts, topo):
@@ -1956,19 +1922,30 @@ class MorphConformEngine:
             return set()
         n = len(armor_verts)
         l0 = np.linalg.norm(armor_verts[eu] - armor_verts[ev], axis=1)
-        den = np.maximum(l0, 0.25)
+        l_lim = np.maximum(4.0, 3.0 * np.maximum(l0, 0.25))
         deg = np.bincount(eu, minlength=n) + np.bincount(ev, minlength=n)
         has_nbr = deg > 0
         inv_deg = (1.0 / np.maximum(deg, 1).astype(np.float32))[:, None]
         knot_mask = self._get_cleav_knot_mask(armor_verts, topo)
+        excluded = np.zeros(n, dtype=bool)
         modified = set()
+        clip_state = None
         can_clip_guard = (armor_normals is not None) and (armor_tris is not None)
+
+        def _measure_clip():
+            st = stack_weighted_deltas(shape_deltas_dict, pose_weights, armor_verts)
+            pu, cnt = self._compute_pushout_vector(
+                armor_verts, armor_normals, armor_tris, topo, binding,
+                body_surf, armor_verts + st, max_push=12.0, max_step=4.0,
+                num_iters=1, full_edge_sampling=True,
+            )
+            return pu, int(cnt)
 
         for _ in range(iters):
             posed = stack_weighted_deltas(shape_deltas_dict, pose_weights, armor_verts)
             cur = armor_verts + posed
             l1 = np.linalg.norm(cur[eu] - cur[ev], axis=1)
-            bad = (l1 > 4.0) & (l1 > 3.0 * den)
+            bad = l1 > l_lim
             if not np.any(bad):
                 break
             bad_cnt = np.bincount(eu[bad], minlength=n) + np.bincount(ev[bad], minlength=n)
@@ -1977,7 +1954,7 @@ class MorphConformEngine:
             np.add.at(nb_sum, ev, posed[eu])
             nb_avg = nb_sum * inv_deg
             vert_dev = np.where(has_nbr, np.linalg.norm(posed - nb_avg, axis=1), 0.0)
-            spike_mask = has_nbr & (vert_dev >= 3.0) & (bad_cnt >= 2)
+            spike_mask = (bad_cnt >= 2) & (vert_dev >= 3.0) & has_nbr & (~excluded)
             if knot_mask is not None:
                 spike_mask &= (~knot_mask)
             if not np.any(spike_mask):
@@ -2040,45 +2017,60 @@ class MorphConformEngine:
             if len(hs_ok) == 0:
                 break
 
-            if can_clip_guard:
-                pu_prev, c_prev = self._compute_pushout_vector(
-                    armor_verts, armor_normals, armor_tris, topo, binding,
-                    body_surf, cur, max_push=12.0, max_step=4.0,
-                    num_iters=1, full_edge_sampling=True,
-                )
-                w_prev = float(np.linalg.norm(pu_prev, axis=1).max()) if len(pu_prev) else 0.0
-                c_lim = int(c_prev) + max(12, int(0.15 * int(c_prev)))
-                w_lim = w_prev + 0.75
+            def _apply_hs(target_hs):
+                mods = set()
+                denom_t = np.maximum(ssum[target_hs], vert_dev[target_hs])
+                for k, s in enumerate(eligible):
+                    w = float(pose_weights[s])
+                    if abs(w) < 1e-5:
+                        continue
+                    add = np.zeros_like(posed)
+                    add[target_hs] = (need[target_hs] * (smat[target_hs, k] / denom_t / w)[:, None]).astype(np.float32)
+                    if np.max(np.abs(add)) > 1e-5:
+                        d_new = shape_deltas_dict[s] + add
+                        shape_deltas_dict[s] = sync_seam_deltas(rigidify_deltas(d_new, topo, binding=binding), topo)
+                        mods.add(s)
+                return mods
 
-            saved = {s: shape_deltas_dict[s].copy() for s in eligible} if can_clip_guard else None
-            denom_t = np.maximum(ssum[hs_ok], vert_dev[hs_ok])
-            step_mods = set()
-            for k, s in enumerate(eligible):
-                w = float(pose_weights[s])
-                if abs(w) < 1e-5:
-                    continue
-                add = np.zeros_like(posed)
-                add[hs_ok] = (need[hs_ok] * (smat[hs_ok, k] / denom_t / w)[:, None]).astype(np.float32)
-                if np.max(np.abs(add)) > 1e-5:
-                    d_new = shape_deltas_dict[s] + add
-                    shape_deltas_dict[s] = sync_seam_deltas(rigidify_deltas(d_new, topo, binding=binding), topo)
-                    step_mods.add(s)
-            if not step_mods:
-                break
+            if not can_clip_guard:
+                modified |= _apply_hs(hs_ok)
+                continue
 
-            if can_clip_guard:
-                new_stack = stack_weighted_deltas(shape_deltas_dict, pose_weights, armor_verts)
-                pu_new, c_new = self._compute_pushout_vector(
-                    armor_verts, armor_normals, armor_tris, topo, binding,
-                    body_surf, armor_verts + new_stack, max_push=12.0, max_step=4.0,
-                    num_iters=1, full_edge_sampling=True,
-                )
-                w_new = float(np.linalg.norm(pu_new, axis=1).max()) if len(pu_new) else 0.0
-                if int(c_new) > c_lim or w_new > w_lim:
+            if clip_state is None:
+                clip_state = _measure_clip()
+            pu_prev, c_prev = clip_state
+            mag_prev = np.linalg.norm(pu_prev, axis=1)
+            w_prev = float(mag_prev.max()) if len(mag_prev) else 0.0
+
+            saved = {s: shape_deltas_dict[s].copy() for s in eligible}
+            step_mods = _apply_hs(hs_ok)
+            pu_new, c_new = _measure_clip()
+            mag_new = np.linalg.norm(pu_new, axis=1)
+            w_new = float(mag_new.max()) if len(mag_new) else 0.0
+
+            c_lim = max(c_prev + 12, int(1.15 * c_prev))
+            w_lim = max(w_prev + 0.75, 0.90)
+            if c_new > c_lim or w_new > w_lim:
+                regressed_v = (mag_new > np.maximum(mag_prev + 0.50, 0.75)) | ((mag_prev <= 1e-4) & (mag_new > 0.45))
+                if not np.any(regressed_v):
+                    regressed_v = mag_new > mag_prev + 1e-4
+                bad_ring = adjusted_ring(regressed_v, topo, hops=1) if np.any(regressed_v) else np.ones(n, dtype=bool)
+                excluded |= bad_ring
+                hs_safe = hs_ok[~bad_ring[hs_ok]]
+                for s, prev_d in saved.items():
+                    shape_deltas_dict[s] = prev_d
+                if len(hs_safe) == 0:
+                    break
+                step_mods = _apply_hs(hs_safe)
+                pu_new, c_new = _measure_clip()
+                mag_new = np.linalg.norm(pu_new, axis=1)
+                w_new = float(mag_new.max()) if len(mag_new) else 0.0
+                if c_new > c_lim or w_new > w_lim:
                     for s, prev_d in saved.items():
                         shape_deltas_dict[s] = prev_d
                     break
 
+            clip_state = (pu_new, c_new)
             modified |= step_mods
 
         return modified
@@ -2590,10 +2582,7 @@ class MorphConformEngine:
                     base_delta = smooth_deltas_cohesive(base_delta, topo, mask=floating_moved, iterations=2, factor=0.45)
             if not is_body and topo is not None:
                 knot_m = self._get_cleav_knot_mask(armor_verts, topo)
-                base_delta = self._smooth_delta_outliers(
-                    base_delta, topo, knot_mask=knot_m,
-                    armor_verts=armor_verts, binding=binding, body_surf=body_surf,
-                )
+                base_delta = self._smooth_delta_outliers(base_delta, topo, knot_mask=knot_m)
             max_push, max_step = 2.5, 1.5
         else:
             self._ensure_active_charms(topo, binding)

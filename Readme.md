@@ -132,6 +132,6 @@
     - Coarse-mesh inward over-smoothing (`Tas 1 back v148` at `SSBBW3`): `_smooth_delta_outliers` pulls curved coarse vertices from `+1.19` outside into `-1.11` skin, triggering large pushback while `max_edge_len=3.0` blocks feathering.
 
 ### Next Goal & Rationale (WS4)
-- **Current Active Hypothesis (H11b):** In `MorphEngine._smooth_delta_outliers`, clamp the smoothing floor at `skin_clear = min(base_signed, single_clearance)` for exterior vertices (and `base_signed` for tucked). This prevents coarse curved vertices from collapsing into skin (`< single_clearance`) while allowing hovering armor plates to relax spikes down toward neighbors without the `base_signed` freeze. Test against H9b baseline (`ws4_h9b_cord_z_guard_20261215_132621_777_p13416`).
+- **H11b (rejected):** Isolated guard `8c48db2c3ecb` (engine `536d96`) reduced total spikes 466→377 but regressed 23/35 shapes (0 better). H9b restored on main with exact engine `ac79f3`. Isolated implementation and dedicated guard tests remain on `ws4/isolate-h11b-skin-floor`. Owner approved closing WS4 with H12/H13 unresolved and beginning WS5 on 2026-12-16. H9b remains the comparison baseline.
 - **Subsequent Target (Target 2):** `Steel Pauldron / Breastplate (Bouncy)` Pass C `v437` (`+4.1u`) spike on `PlusOnBaphomet` and central tie spike.
 - **Pending Geometric Targets (Targets 3 & 4):** `Imperial Medium / Gorget` & `Blades / G1` collar tears (`z > z_max - 5.0` neck rim boundary), and `Imperial Light / Skirt` butt-cheek pokes (`112/150` back pokes on dense `1.73u` tris).

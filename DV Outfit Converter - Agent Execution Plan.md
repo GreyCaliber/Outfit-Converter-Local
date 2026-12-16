@@ -57,7 +57,7 @@ When providing code changes, always give exact `Replace:` / `With:` blocks ancho
   4. Write `.dv_bench\ceiling_latest.txt`/`.json` and surface the proposed label in Bench summary (`fixable` is default; owner confirms Hard List `G3`).
 - **Acceptance:** Lives strictly outside `MorphEngine.py`; owner reviews and confirms labels on `>= 5` spot-checked shapes (`ws3_ceiling_20261213_194756`: `fixable=4 | mesh-limited=10 | needs-geometry=33`).
 
-### WS4. Phase 4 Completion (`MorphEngine.py`, Gate G6 — one hypothesis per run) (IN PROGRESS)
+### WS4. Phase 4 Completion (`MorphEngine.py`, Gate G6 — one hypothesis per run) (CLOSED WITH OPEN ISSUES — OWNER APPROVED DEFERRAL)
 **Goal:** Close remaining solver gaps (including `t = 1.0` sweep alignment and BodySlide-confirmed coarse/collar bugs).
 - **Landed & Verified (0 regressions):**
   - Removed duplicate unfiltered Pass C loop in `_compute_pushout_vector` (`ws4_h0`).
@@ -67,14 +67,15 @@ When providing code changes, always give exact `Replace:` / `With:` blocks ancho
 - **Evaluated & Reverted:**
   - H1–H5, H7, H9, and `ws4_h10_single_tube_smooth` (gating couples + un-restored push smoothing; 4 better, 26 regressions).
   - H11 (`ws4_h11_outlier_inward_guard_20261216_075518_538_p30336`): clamped smoothing floor at `base_signed` (`0.8..3.5u`), cutting global totals (`Conf -29`, `Poke -138`, `Spikes -47`, `Crush -2`), but regressed `Spk` on 15+ shapes (`Reg: 24`) because loose armor plates were blocked from relaxing transport outliers toward neighbors.
+  - **H11b (rejected):** isolated skin-clearance guard on exact H9b spike limiter, `ws4_h11b_isolated_verified_20261216_110321_779_p3572` (`fp=8c48db2c3ecb`, engine `536d96`), 23/35 regressed (21 mixed, 2 worse), 0 better; Conf 2132→2119, Poke 3335→3303, Spikes 466→377, Fold 2355→2362, Crush 247→244; 1/35 sweep-clean; conversion 499.9s, scoring 239.3s. Earlier `fc28b464f74a` runs changed the spike limiter too and are not isolated. Archive branch `ws4/isolate-h11b-skin-floor` retains the implementation and dedicated tests. Restored exact H9b engine (`ac79f3`) on main; do not repeat H11b variants.
   - H12/H12b/H12c (`ws4_h12b_lps_retry`, `ws4_h12c_guarded_lps`): post-stress `_limit_pose_spikes` retries in `calibrate_stacked_stress_pose`; mutating shared sliders inside one pose inevitably regressed other intermediate `t` steps and orthogonal poses (`Reg: 10..23`). Reverted cleanly to H9b.
 - **Active Diagnostic Insights:**
   - `Pass T` underside coupling investigation: `Pass T` hardcodes `0.03u` clearance on every single slider; 40–80 sliders constructively stack `1.0–2.5u` of artificial push onto inner walls (`B2` 61 spikes, `Abs 3 Upper` 36 spikes, `B4` 1.73u max depth). Gating Pass T off (`PT_OFF`) or using net penetration (`NET_ONLY`) cleans `S1L` (`3->0`) and slashes `B2`/`B4` distortion, but reveals latent `needs-geometry` pokes on sparse overhanging straps (`T1-strap`).
   - Pre-stress Cleavage Canyon Spikes: `Breastplate (Bouncy)` already has 151 spikes (`max=15.2u` at `v391`/`v389`) in `0_PreStress` before stress calibration even runs, because `Breasts`/`BreastsNewSH`/`BreastGravity2` pull the center sternum `-Y` into the cleavage canyon while the cups expand `+Y`.
 - **Current Active Hypothesis & Targeted Steps:**
-  1. **H11b (Coarse Inward Skin-Clearance Guard - IN PROGRESS):** In `MorphEngine._smooth_delta_outliers`, clamp the smoothing floor at `skin_clear = min(base_signed, single_clearance)` for exterior vertices (and `base_signed` for tucked). This prevents coarse curved vertices from collapsing into skin (`< single_clearance`) while allowing hovering armor plates to relax spikes down toward neighbors without the `base_signed` freeze.
-  2. **H12 (Cleavage Canyon Bridge & Breastplate Pass C Mitigation):** Address Case 3 cleavage bridge height limit (`cm_z.max() <= 98.0`) and Pass C `v437` (`+4.1u`) corner spike on `PlusOnBaphomet`.
-  3. **H13 (Collar Rim Smoothing):** Smooth the hard `can_push=False` cutoff at `z > z_max - 5.0` / `NECK` rim for `Imperial Medium / Gorget` & `Blades / G1`.
+  1. **H11b:** closed, rejected. H9b remains the working baseline. Owner approved deferring remaining H12/H13 targets to WS5 on 2026-12-16.
+  2. **H12 (Cleavage Canyon Bridge & Breastplate Pass C Mitigation — DEFERRED):** Address Case 3 cleavage bridge height limit (`cm_z.max() <= 98.0`) and Pass C `v437` (`+4.1u`) corner spike on `PlusOnBaphomet`.
+  3. **H13 (Collar Rim Smoothing — DEFERRED):** Smooth the hard `can_push=False` cutoff at `z > z_max - 5.0` / `NECK` rim for `Imperial Medium / Gorget` & `Blades / G1`.
 - **Acceptance:** Each accepted H improves targets without regressing passing controls or lowering any sweep first-failure `t` against H9b baseline (`ws4_h9b_cord_z_guard_20261215_132621_777_p13416`).
 
 ### WS5. Constrained-Solve Prototype (`SolverV2.py`, `SOLVER_V2 = False`)
