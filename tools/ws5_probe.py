@@ -450,7 +450,7 @@ def regularization_summary(poses, keys):
 
 
 def check_trial(rows, weights, model, stats, engine, sg, schedule, legacy, *,
-                convergence=False, row_masks=None, tucked_masks=None, rest=None, oracle=None, scoring=None, midline=None, targets=None, regularize=False):
+                convergence=False, row_masks=None, tucked_masks=None, rest=None, oracle=None, scoring=None, midline=None, targets=None, regularize=False, reg_convergence=False):
     start = time.perf_counter()
     # Run exactly the same trajectory for the first 24 steps. The optional
     # longer checkpoint tests iteration count alone, not a new objective.
@@ -458,21 +458,47 @@ def check_trial(rows, weights, model, stats, engine, sg, schedule, legacy, *,
     joint_trial(rows, weights, model, iterations=max(snapshots), snapshots=snapshots, row_masks=row_masks, midline=midline)
     stats["projection_seconds"] = round(time.perf_counter()-start, 3)
     if regularize:
-        if midline is None or row_masks is None or convergence or targets is not None or oracle is None:
+        if midline is None or row_masks is None or convergence or oracle is None or (targets is not None) != reg_convergence:
             raise ValueError("regularization requires filtered midline 24-step objective")
         reg_start = time.perf_counter()
         edge = edge_model(sg.verts,sg.tris,model[0])
         if not len(edge[0]):
             raise ValueError("regularization requires mesh edges between groups")
-        strengths = {"reg_025":.25,"reg_1":1.,"reg_4":4.}
-        for key,strength in strengths.items():
-            snapshots[key] = joint_trial(rows,weights,model,iterations=24,
-                row_masks=row_masks,midline=midline,edge=edge,strength=strength)
-        snapshots["damped_24_half"] = .5*snapshots[24]
+        if reg_convergence:
+            # Same 0.25 objective, same iterate path for both controls.
+            # Refresh only at step 96; compare equal total step budgets.
+            checkpoints = {24:None,96:None,192:None}
+            joint_trial(rows,weights,model,iterations=192,snapshots=checkpoints,
+                row_masks=row_masks,midline=midline,edge=edge,strength=.25)
+            snapshots["reg_025"] = checkpoints[24]
+            snapshots["reg_025_96"] = checkpoints[96]
+            snapshots["reg_025_192"] = checkpoints[192]
+            updated = relinearize_rows(rows,targets,weights,checkpoints[96],
+                                           engine,sg,schedule,legacy)
+            snapshots["reg_025_refresh_192"] = joint_trial(updated,weights,model,
+                iterations=96,row_masks=row_masks,midline=midline,edge=edge,
+                strength=.25,initial=checkpoints[96])
+            for w,row,metrics in zip(weights,updated,stats["poses"]):
+                idx,b,normal,intercept = row
+                metrics["refreshed_reg_linear_model"] = {}
+                for k in ("reg_025_96","reg_025_192","reg_025_refresh_192"):
+                    move = np.einsum("s,svc->vc",w,snapshots[k])
+                    residual = intercept-np.einsum("ij,ijc,ic->i",b,move[idx],normal)
+                    metrics["refreshed_reg_linear_model"][k] = residual_summary(residual)
+            del updated
+            strengths = {k:.25 for k in snapshots if k != 24}
+            reg_scope = "fixed_24_96_192_vs_96_plus_96_refreshed_same_lambda"
+        else:
+            strengths = {"reg_025":.25,"reg_1":1.,"reg_4":4.}
+            for key,strength in strengths.items():
+                snapshots[key] = joint_trial(rows,weights,model,iterations=24,
+                    row_masks=row_masks,midline=midline,edge=edge,strength=strength)
+            snapshots["damped_24_half"] = .5*snapshots[24]
+            reg_scope = "same_tangent_and_24_iterations_all_candidates"
         stats["regularization"] = dict(strengths=strengths,seconds=round(time.perf_counter()-reg_start,3),
             edge_count=len(edge[0]), edge_floor=.25,
             objective="pose_weighted_correction_edge_difference_inverse_rest_length_squared",
-            scope="same_tangent_and_24_iterations_all_candidates",
+            scope=reg_scope,
             max_added_delta={str(k):float(np.linalg.norm(x,axis=2).max()) for k,x in snapshots.items()},
             individual_slider_audits={str(k):midline_audit(sg.verts[:,0],midline["front"],
                 midline["slider_x"],midline["slider_x"]+x[:,:,0]) for k,x in snapshots.items()})
@@ -585,7 +611,7 @@ def check_trial(rows, weights, model, stats, engine, sg, schedule, legacy, *,
                     tucked_deficits_after=int((tucked & (actual > 1e-5)).sum()),
                     new_tucked_deficits=int((tucked & (gap <= 1e-5) & (actual > 1e-5)).sum()),
                     tucked_worsened=int((tucked & (actual > gap + 1e-5)).sum()))
-            if targets is not None:
+            if targets is not None and not regularize:
                 if step == 24:
                     first_confirmed, first_gap = after["confirmed"], actual
                 else:
@@ -606,7 +632,8 @@ def check_trial(rows, weights, model, stats, engine, sg, schedule, legacy, *,
                     metrics["shape_judge"]["trial"] = judge_snapshot(sg, posed+displacement,
                         surface, rest, oracle, scoring, pose["pose_key"])
             elif step in ("unfiltered_control", "x_freeze_control", "fixed_48_control", "outer_full", "outer_half",
-                           "reg_025", "reg_1", "reg_4", "damped_24_half"):
+                           "reg_025", "reg_1", "reg_4", "damped_24_half",
+                           "reg_025_96", "reg_025_192", "reg_025_refresh_192"):
                 metrics[step] = dict(trial=trial, vs_h9b=comparison,
                     shape_judge=judge_snapshot(sg, posed+displacement, surface,
                         rest, oracle, scoring, pose["pose_key"]))
@@ -615,15 +642,16 @@ def check_trial(rows, weights, model, stats, engine, sg, schedule, legacy, *,
                     linear=residual_summary(linear), measured=residual_summary(actual),
                     trial=trial, vs_h9b=comparison)
     if regularize:
-        stats["regularization"]["summary"] = regularization_summary(stats["poses"],
-            ("first_24","reg_025","reg_1","reg_4","damped_24_half"))
-    if targets is not None:
+        keys = (("first_24","reg_025","reg_025_96","reg_025_192","reg_025_refresh_192")
+                if reg_convergence else ("first_24","reg_025","reg_1","reg_4","damped_24_half"))
+        stats["regularization"]["summary"] = regularization_summary(stats["poses"],keys)
+    if targets is not None and not regularize:
         stats["outer"]["decision"] = outer_decision(stats["poses"],
             ("fixed_48_control", "outer_full", "outer_half"))
     stats["trial_seconds"] = round(time.perf_counter()-start, 3)
 
 def probe(engine, sg, fields, editable, stress, schedule, *, trial=False, legacy=None,
-          convergence=False, filter_rows=False, scoring=None, midline_inequality=False, outer=False, regularize=False):
+          convergence=False, filter_rows=False, scoring=None, midline_inequality=False, outer=False, regularize=False, reg_convergence=False):
     names = select_sliders(fields, editable, stress, schedule)
     stats = dict(active=names, poses=[], output="H9b", mode="shadow", spacing=1.5)
     if not names:
@@ -673,7 +701,7 @@ def probe(engine, sg, fields, editable, stress, schedule, *, trial=False, legacy
     # limited to half a local average edge and at most two units.
     cap = np.where(locked, 0., np.minimum(2., 0.5*sg.topo["avg_edge_len"]))
     rows = []
-    targets = [] if outer else None
+    targets = [] if outer or reg_convergence else None
     total = 0
     blocked = 0
     for i, pose in enumerate(schedule):
@@ -738,7 +766,7 @@ def probe(engine, sg, fields, editable, stress, schedule, *, trial=False, legacy
     if trial:
         check_trial(rows, weights, model, stats, engine, sg, schedule, legacy,
                     convergence=convergence, row_masks=row_masks, tucked_masks=tucked_masks,
-                    rest=rest, oracle=oracle, scoring=scoring, midline=midline, targets=targets, regularize=regularize)
+                    rest=rest, oracle=oracle, scoring=scoring, midline=midline, targets=targets, regularize=regularize, reg_convergence=reg_convergence)
         return dict(stats, reason="shadow_trial_only", iterations=24)
     # The original feasibility-only mode retains its independent rejection gates.
     if blocked:
@@ -768,7 +796,11 @@ def main():
                         help="Compare fixed vs refreshed tangent model, 24+24 iterations")
     parser.add_argument("--spatial-regularization", action="store_true",
                         help="Compare three edge regularization weights and damped control")
+    parser.add_argument("--regularized-convergence", action="store_true",
+                        help="At lambda=.25 compare 24/96/192 fixed vs 96+96 refreshed")
     args = parser.parse_args()
+    if args.regularized_convergence and not args.spatial_regularization:
+        parser.error("regularized convergence requires --spatial-regularization")
     if args.spatial_regularization and (not args.midline_inequality or args.outer_relinearize):
         parser.error("regularization requires --midline-inequality without --outer-relinearize")
     if args.outer_relinearize and not args.midline_inequality:
@@ -804,7 +836,7 @@ def main():
             key = target + " / " + shape
             print("WS5 sampling", key, flush=True)
             results[key] = probe(engine, sg, fields, editable, stress, schedule, trial=True, legacy=legacy, convergence=args.convergence_check,
-                filter_rows=args.eligible_rows, scoring=pack.get("scoring", {}), midline_inequality=args.midline_inequality, outer=args.outer_relinearize, regularize=args.spatial_regularization)
+                filter_rows=args.eligible_rows, scoring=pack.get("scoring", {}), midline_inequality=args.midline_inequality, outer=args.outer_relinearize, regularize=args.spatial_regularization, reg_convergence=args.regularized_convergence)
         Converter.PARALLEL_WORKERS = 1
         Converter.WS5_OBSERVER = observe
         with tempfile.TemporaryDirectory(dir=directory) as out:
@@ -829,7 +861,9 @@ def main():
         report = Path(directory)/"probe.json"
         report.write_text(json.dumps(summary, indent=2), encoding="utf-8")
         Report.append_experiment(os.path.join(Bench.BENCH_DIR, "experiments.jsonl"), run,
-            ("Compare topology edge regularization strengths against no regularization and half-step"
+            ("Compare lambda .25 fixed 24/96/192 and 96+96 refreshed with same total cap"
+             if args.regularized_convergence else
+             "Compare topology edge regularization strengths against no regularization and half-step"
              if args.spatial_regularization else
              "Compare fixed 48 steps vs 24+24 refreshed tangent and half-step after H9b"
              if args.outer_relinearize else
@@ -841,7 +875,8 @@ def main():
              if args.convergence_check else
              "Test a bounded joint residual after H9b on the unchanged pre-stress grid"),
             "tools/ws5_probe.py, SolverV2.py, Converter.py", fp, fp, summary,
-            verdict, author="agent", task=("WS5:A2-residual-P4-regularize" if args.spatial_regularization else
+            verdict, author="agent", task=("WS5:A2-residual-P4b-reg-convergence" if args.regularized_convergence else
+                "WS5:A2-residual-P4-regularize" if args.spatial_regularization else
                 "WS5:A2-residual-P3-relinearize" if args.outer_relinearize else
                 "WS5:A2-residual-P2-midline" if args.midline_inequality else
                 "WS5:A2-residual-P2-rows" if args.eligible_rows else
