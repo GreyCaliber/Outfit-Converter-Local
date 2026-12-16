@@ -18,9 +18,9 @@ if HAS_NUMPY:
     import MorphEngine
 
 
-def _make_grid_patch(nx=5, ny=5, spacing=1.5, z_val=10.0, y_shift=0.0):
-    xs = np.linspace(-(nx - 1) * spacing * 0.5, (nx - 1) * spacing * 0.5, nx, dtype=np.float32)
-    ys = np.linspace(-(ny - 1) * spacing * 0.5, (ny - 1) * spacing * 0.5, ny, dtype=np.float32) + y_shift
+def _make_grid_patch(nx=5, ny=5, spacing_x=1.5, spacing_y=1.5, z_val=10.0, y_shift=0.0):
+    xs = np.linspace(-(nx - 1) * spacing_x * 0.5, (nx - 1) * spacing_x * 0.5, nx, dtype=np.float32)
+    ys = np.linspace(-(ny - 1) * spacing_y * 0.5, (ny - 1) * spacing_y * 0.5, ny, dtype=np.float32) + y_shift
     verts = []
     for y in ys:
         for x in xs:
@@ -42,10 +42,14 @@ def _make_grid_patch(nx=5, ny=5, spacing=1.5, z_val=10.0, y_shift=0.0):
 
 def _make_synthetic_engine(body_base, body_morphed, body_tris):
     body_norms = MorphEngine.compute_mesh_normals(body_morphed, body_tris)
+    base_tri_centers = (
+        (body_base[body_tris[:, 0]] + body_base[body_tris[:, 1]] + body_base[body_tris[:, 2]]) / 3.0
+    ).astype(np.float32)
     ref = types.SimpleNamespace(
         base_verts=body_base.astype(np.float32),
         base_normals=MorphEngine.compute_mesh_normals(body_base, body_tris),
         base_tri_arr=body_tris.astype(np.int32),
+        base_tri_centers=base_tri_centers,
         fwd_dir=np.array([0.0, 0.0, 1.0], dtype=np.float32),
         chest_z_min=-100.0,
         chest_z_max=-90.0,
@@ -99,8 +103,6 @@ def _make_binding(armor_verts, armor_norms, armor_tris, body_base, body_tris):
     dists, idx = bt.query(armor_verts, k=3)
     inv = 1.0 / np.maximum(dists, 1e-4)
     w = (inv / inv.sum(axis=1, keepdims=True)).astype(np.float32)
-    tri_idx = np.zeros(n, dtype=np.int32)
-    # Match each armor vertex to closest body triangle center for simple planar/spherical binding
     b_centers = (body_base[body_tris[:, 0]] + body_base[body_tris[:, 1]] + body_base[body_tris[:, 2]]) / 3.0
     _, tri_idx = cKDTree(b_centers).query(armor_verts, k=1)
     bary = np.full((n, 3), 1.0 / 3.0, dtype=np.float32)
@@ -133,21 +135,20 @@ def _make_binding(armor_verts, armor_norms, armor_tris, body_base, body_tris):
 class TestMorphEngine(unittest.TestCase):
     def test_pass_c_skips_extreme_morphed_chord_and_keeps_valid_sag(self):
         # Convex spherical cap body morphed +4.0 in +Z at center, falling toward corners
-        body_base, _, body_tris = _make_grid_patch(nx=7, ny=7, spacing=3.0, z_val=0.0)
+        body_base, _, body_tris = _make_grid_patch(nx=7, ny=7, spacing_x=3.0, spacing_y=3.0, z_val=0.0)
         r2 = body_base[:, 0] ** 2 + body_base[:, 1] ** 2
         body_morphed = body_base.copy()
         body_morphed[:, 2] = 10.0 + np.maximum(0.0, 5.0 - 0.08 * r2)
         eng, body_surf = _make_synthetic_engine(body_base, body_morphed, body_tris)
 
-        # Armor: single fine rest tri (edges ~2.0) over swollen patch, vertices at z=15.6 (all outside body)
+        # Case 1: Extreme stretched chord across curved cap (cur_edge ~ 16u -> 8x rest) with vertices well outside
         armor_verts = np.array([[0.0, 0.0, 1.0], [2.0, 0.0, 1.0], [0.0, 2.0, 1.0]], dtype=np.float32)
         armor_tris = np.array([[0, 1, 2]], dtype=np.int32)
         armor_norms = MorphEngine.compute_mesh_normals(armor_verts, armor_tris)
         topo = MorphEngine.build_mesh_topology(armor_verts, armor_norms, armor_tris, detect_charms=False)
         binding = _make_binding(armor_verts, armor_norms, armor_tris, body_base, body_tris)
-        binding["tri_vert_idx"] = np.tile(np.array([24, 24, 24], dtype=np.int32), (3, 1))  # center body vertex (high disp)
+        binding["tri_vert_idx"] = np.tile(np.array([24, 24, 24], dtype=np.int32), (3, 1))
 
-        # Case 1: Extreme stretched chord across curved cap (cur_edge ~ 16u -> 8x rest) with vertices well outside
         morphed_chord = np.array([[-8.0, 0.0, 12.5], [8.0, 0.0, 12.5], [0.0, 2.0, 15.8]], dtype=np.float32)
         binding["bound_base_pt"] = morphed_chord - np.array([0.0, 0.0, 10.0], dtype=np.float32)
         _, _ = eng._compute_pushout_vector(
@@ -157,10 +158,9 @@ class TestMorphEngine(unittest.TestCase):
         self.assertEqual(eng.last_pass_counts[3], 0, "Pass C should ignore extreme stretched chord")
 
         # Case 2: Moderate-size valid triangle (edges ~6u) whose midpoint sags into the swollen bump
-        # Put vertices just outside (z=15.05 while bump center peaks at z=15.0, corners slightly lower)
         body_morphed2 = body_base.copy()
         body_morphed2[:, 2] = 14.9 - 0.01 * r2
-        body_morphed2[24, 2] = 15.2  # center peak at (0,0,15.2)
+        body_morphed2[24, 2] = 15.2
         eng2, body_surf2 = _make_synthetic_engine(body_base, body_morphed2, body_tris)
         armor_v2 = np.array([[-3.0, -1.5, 1.0], [3.0, -1.5, 1.0], [0.0, 3.0, 1.0]], dtype=np.float32)
         armor_n2 = MorphEngine.compute_mesh_normals(armor_v2, armor_tris)
@@ -168,7 +168,6 @@ class TestMorphEngine(unittest.TestCase):
         binding2 = _make_binding(armor_v2, armor_n2, armor_tris, body_base, body_tris)
         morphed_sag = np.array([[-3.0, -1.5, 15.5], [3.0, -1.5, 15.5], [0.0, 3.0, 15.5]], dtype=np.float32)
         binding2["bound_base_pt"] = np.array([[0.0, 0.0, 1.0]], dtype=np.float32).repeat(3, axis=0)
-        # Edge lengths ~6.0u (> 3.0 rest max_e = 6.7), all 3 verts above req_clear (15.5 > 14.9 + 0.46), center at (0,0,15.5) vs body center 15.2+0.44
         push2, _ = eng2._compute_pushout_vector(
             armor_v2, armor_n2, armor_tris, topo2, binding2,
             body_surf2, morphed_sag, max_push=12.0, max_step=4.0, num_iters=2, full_edge_sampling=True,
@@ -178,23 +177,20 @@ class TestMorphEngine(unittest.TestCase):
 
     def test_limit_pose_spikes_fixes_corner_spike_and_retries_clip_guard(self):
         # Flat body + flat morphed body at z=5.0
-        body_base, _, body_tris = _make_grid_patch(nx=6, ny=6, spacing=2.0, z_val=0.0)
+        body_base, _, body_tris = _make_grid_patch(nx=6, ny=6, spacing_x=2.0, spacing_y=2.0, z_val=0.0)
         body_morphed = body_base.copy()
         body_morphed[:, 2] = 5.0
         eng, body_surf = _make_synthetic_engine(body_base, body_morphed, body_tris)
 
-        # Armor 4x4 grid (rest edge=1.0 along corner, morphed uniformly to z=6.0 EXCEPT corner vertex v0 spiked +8.0 along +Z,+X)
-        armor_verts, armor_norms, armor_tris = _make_grid_patch(nx=4, ny=4, spacing=0.45, z_val=1.0)
+        # Anisotropic corner: edge(0,1)=0.45, edge(0,4)=1.5 so v0 can form a pure 1-edge corner spike
+        armor_verts, armor_norms, armor_tris = _make_grid_patch(nx=4, ny=4, spacing_x=0.45, spacing_y=1.5, z_val=1.0)
         topo = MorphEngine.build_mesh_topology(armor_verts, armor_norms, armor_tris, detect_charms=False)
         binding = _make_binding(armor_verts, armor_norms, armor_tris, body_base, body_tris)
 
-        # Corner vertex v0 only has 2 edges (or set v0 spiked via single extreme stretched edge by keeping neighbors close):
-        # Put delta on S1: uniform z+5.0 everywhere, PLUS v0 spiked (+7.5 in +Z -> l1/l0 > 15x, bad_cnt=2, OR corner spike test)
         d = np.zeros_like(armor_verts)
         d[:, 2] = 5.0
-        # Stretch edge (0, 1) cleanly > 6x while v0 connects to 1 and 4; move 4 partly up so only 1 edge reaches >6x if needed:
-        d[0] += np.array([-3.0, -3.0, 5.0], dtype=np.float32)
-        d[4] += np.array([-2.2, -2.2, 4.0], dtype=np.float32)  # makes edge(0,4) < l_lim so only edge(0,1) is >=6x corner!
+        # Stretch edge(0,1) to ~4.14 (ratio ~9.2 >= 6.0) while edge(0,4) stays ~4.10 (<= 3.0 * 1.5 = 4.5) -> bad_cnt == 1
+        d[0] += np.array([-2.6, 0.0, 2.8], dtype=np.float32)
         shape_deltas = {"S1": d.copy()}
         pose_weights = {"S1": 1.0}
 
@@ -205,7 +201,6 @@ class TestMorphEngine(unittest.TestCase):
         )
         self.assertIn("S1", mods)
         new_disp = shape_deltas["S1"]
-        # Spike corner v0 must be pulled down significantly closer to neighbor mean while staying well outside body (z >= 5.55)
         self.assertLess(np.linalg.norm(new_disp[0] - d[1]), np.linalg.norm(d[0] - d[1]) - 1.0)
         self.assertGreaterEqual(armor_verts[0, 2] + new_disp[0, 2], 5.55)
 
