@@ -170,13 +170,14 @@ class TestMorphEngine(unittest.TestCase):
         )
 
     def test_smooth_delta_outliers_relaxes_hovering_plate_spike_below_base_signed(self):
-        # Hovering armor plate sits at base_signed = 2.0u; outlier relaxes toward +0.8u neighbors without H11's base_signed lock.
+        # Hovering plate has 2.0u rest clearance; a single smoothing step
+        # must relax the spike below that clearance without crossing skin.
         body_base, _, body_tris = _make_grid_patch(nx=8, ny=8, spacing_x=2.0, spacing_y=2.0, z_val=0.0)
         body_morphed = body_base.copy()
         body_morphed[:, 2] = 1.0
         eng, body_surf = _make_synthetic_engine(body_base, body_morphed, body_tris)
 
-        armor_verts, armor_norms, armor_tris = _make_grid_patch(nx=5, ny=5, spacing_x=2.0, spacing_y=2.0, z_val=3.0)
+        armor_verts, armor_norms, armor_tris = _make_grid_patch(nx=5, ny=5, spacing_x=2.0, spacing_y=2.0, z_val=2.0)
         topo = MorphEngine.build_mesh_topology(armor_verts, armor_norms, armor_tris, detect_charms=False)
         binding = _make_binding(armor_verts, armor_norms, armor_tris, body_base, body_tris)
         binding["base_signed"][:] = 2.0
@@ -184,8 +185,10 @@ class TestMorphEngine(unittest.TestCase):
 
         v_spike = 12
         delta = np.zeros_like(armor_verts)
-        delta[:, 2] = -1.2  # neighbors sit at z=1.8 (sd = +0.8u, safely above skin)
-        delta[v_spike, 2] = 1.5  # v_spike sits at z=4.5 (sd = +3.5u, dev = 2.7u > thresh 1.8u)
+        delta[:, 2] = -0.2  # neighbors sit at z=1.8 (sd = +0.8u)
+        delta[v_spike, 2] = 1.8  # spike sd = +2.8u, deviation = 2.0u > threshold 1.8u
+        # One 50% smoothing step reaches sd = 1.8u (< base_signed - 0.1).
+        # The remaining deviation is 1.0u, so a second step is unnecessary.
 
         out = eng._smooth_delta_outliers(
             delta, topo, iters=2, armor_verts=armor_verts, binding=binding, body_surf=body_surf,
@@ -198,6 +201,10 @@ class TestMorphEngine(unittest.TestCase):
         self.assertLess(
             sd_after, float(binding["base_signed"][v_spike]) - 0.1,
             "Hovering plate outlier must relax below base_signed when safely above skin",
+        )
+        self.assertGreaterEqual(
+            sd_after, float(binding["single_clearance"][v_spike]) - 1e-4,
+            "Hovering plate outlier must retain skin clearance",
         )
 
     def test_smooth_delta_outliers_allows_outward_spike_relaxation(self):
