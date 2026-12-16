@@ -58,8 +58,83 @@ def regional_scope(tris, rows, kept, tucked, baseline, model, pose_weights):
         total_movable_groups=int(np.sum((cap > 0.) & (group == np.arange(n)))))
 
 
+def normal_dot_gradient(verts, tris, direction):
+    """Derivative of dot(unit triangle normal, fixed direction) by corner."""
+    e1 = verts[tris[:,1]]-verts[tris[:,0]]
+    e2 = verts[tris[:,2]]-verts[tris[:,0]]
+    cross = np.cross(e1,e2)
+    length = np.linalg.norm(cross,axis=1)
+    normal = cross/np.maximum(length[:,None],1e-12)
+    dot = np.einsum("ij,ij->i",normal,direction)
+    q = (direction-dot[:,None]*normal)/np.maximum(length[:,None],1e-12)
+    a,b = np.cross(e2,q),np.cross(q,e1)
+    return dot,np.stack((-a-b,a,b),axis=1)
+
+
+def fold_guard_rows(rest, posed, tris, moving, lap):
+    """Tangent bands on the actual angular/local-deviation fold triggers.
+
+    Baseline already violates many conditions. Use no-worse bounds there,
+    and retain a small guard margin when it is available. This does not
+    guarantee nonlinear fold preservation; full Metrics still decides.
+    """
+    from bench import Metrics
+    flip_dot = -.1736
+    cushion = .015
+    n0 = Metrics.compute_face_normals(rest,tris)
+    n1 = Metrics.compute_face_normals(posed,tris)
+    d = np.einsum("ij,ij->i",n0,n1)
+    valid = (Metrics.tri_areas(rest,tris)>Metrics.TRI_MIN_AREA) & (
+             Metrics.tri_areas(posed,tris)>1e-4)
+    touched = np.any(moving[tris],axis=1)
+    sel = np.flatnonzero(valid & touched)
+    dot, grad = normal_dot_gradient(posed,tris[sel],n0[sel])
+    yield tris[sel],grad,np.minimum(0.,flip_dot+cushion-dot), "fold_rest_normal"
+
+    a,b = Metrics._shared_tri_edge_pairs(tris)
+    ok = valid[a] & valid[b]
+    a,b = a[ok],b[ok]
+    smooth = np.einsum("ij,ij->i",n0[a],n0[b])>.35
+    pair_dot = np.einsum("ij,ij->i",n1[a],n1[b])
+    kink_risk = (d[a] < flip_dot+cushion) | (d[b] < flip_dot+cushion)
+    use = (smooth | kink_risk) & (touched[a] | touched[b])
+    aa,bb = a[use],b[use]
+    dot,grad_a = normal_dot_gradient(posed,tris[aa],n1[bb])
+    _,grad_b = normal_dot_gradient(posed,tris[bb],n1[aa])
+    floor = np.where(kink_risk[use],cushion,flip_dot+cushion)
+    yield (np.concatenate((tris[aa],tris[bb]),axis=1),
+           np.concatenate((grad_a,grad_b),axis=1),np.minimum(0.,floor-dot),
+           "fold_dihedral")
+
+    # A pre-existing bad angle can become a newly counted fold solely when
+    # its local vertex deviation crosses .75. Preserve this third trigger.
+    hazardous = np.zeros(len(tris),dtype=bool)
+    crease = smooth & (pair_dot < flip_dot+cushion)
+    hazardous[a[crease]] = True
+    hazardous[b[crease]] = True
+    kink = pair_dot < cushion
+    hazardous[a[kink & (d[a] < flip_dot+cushion)]] = True
+    hazardous[b[kink & (d[b] < flip_dot+cushion)]] = True
+    vec = lap@(posed-rest)
+    dev = np.linalg.norm(vec,axis=1)
+    # Face is currently below the local-dev gate. Only these can become
+    # newly counted folds solely due to changing local deviation.
+    at_risk = hazardous & valid & (dev[tris].max(axis=1)<.75)
+    vv = np.unique(tris[at_risk])
+    vv = vv[dev[vv]>1e-8]
+    # Restrict caller's Laplacian row (all neighbors, including fixed).
+    for v in vv:
+        r = lap.getrow(v)
+        if not np.any(moving[r.indices]):
+            continue
+        ids = r.indices[None,:]
+        grad = r.data[None,:,None]*(vec[v]/dev[v])[None,None,:]
+        # Upper bound represented as a lower bound with negated gradient.
+        yield ids,-grad,np.array([min(0.,dev[v]-.735)]),"fold_local_dev"
+
+
 def local_trial(verts, tris, rows, weights, model, kept, tucked, baseline, midline,
-                *, pose_weights, max_seconds=45.):
+                *, pose_weights, max_seconds=45., fold_guard=False):
     """Hard tangent LP in one patch. Return candidate and auditable status.
 
     For touched exterior samples preserve their H9b deficit or target floor.
@@ -88,6 +163,7 @@ def local_trial(verts, tris, rows, weights, model, kept, tucked, baseline, midli
     lookup = lookup[group]
     blocks, bounds, gains, gain_caps, gain_weights = [], [], [], [], []
     categories = {}
+    category_blocks = []
     touched_count = screened_count = 0
 
     def spatial(ids, gradient):
@@ -111,6 +187,7 @@ def local_trial(verts, tris, rows, weights, model, kept, tucked, baseline, midli
             if np.any(valid):
                 blocks.append(sign*mat[valid])
                 bounds.append(v[valid])
+                category_blocks.append((key,int(valid.sum())))
                 categories[key] = categories.get(key,0)+int(valid.sum())
 
     # One row per component; box halfwidth cap/sqrt(3) is conservative.
@@ -197,6 +274,10 @@ def local_trial(verts, tris, rows, weights, model, kept, tucked, baseline, midli
         b = np.cross(norm,e1[good])
         mat = lift(spatial(tri[good],np.stack((-a-b,a,b),axis=1)),coeff)
         band(mat,-.25*area[good],np.inf,"signed_area")
+        if fold_guard:
+            for ids,grad,lower,key in fold_guard_rows(verts,posed,tris,moving,lap):
+                if len(ids):
+                    band(lift(spatial(ids,grad),coeff),lower,np.inf,key)
 
     if not gains:
         return zero, dict(audit,status="no_target_rows",seconds=time.perf_counter()-start)
@@ -223,10 +304,27 @@ def local_trial(verts, tris, rows, weights, model, kept, tucked, baseline, midli
     audit.update(rank=rank,variables=dim,gain_rows=k,inequalities=aub.shape[0],
                  nonzeros=aub.nnz,constraints=categories,touched_rows=touched_count,
                  redundant_clearance_rows=screened_count,lp_status=int(result.status),
-                 message=str(result.message),seconds=time.perf_counter()-start)
+                 message=str(result.message),seconds=time.perf_counter()-start,fold_guard=bool(fold_guard))
     if not result.success or result.x is None:
         return zero, dict(audit,status="lp_not_solved")
-    err = float(np.maximum(aub@result.x-bub,0.).max(initial=0.))
+    residual = bub-aub@result.x
+    err = float(np.maximum(-residual,0.).max(initial=0.))
+    # Dual magnitudes use different units across categories and can be
+    # non-unique: diagnostic indications of active limits, not certificates.
+    diagnostics = {}
+    offset = 0
+    for key,count in category_blocks:
+        sl = residual[offset:offset+count]
+        dual = np.abs(result.ineqlin.marginals[offset:offset+count])
+        info = diagnostics.setdefault(key,dict(rows=0,tight=0,nonzero_duals=0,abs_dual_sum=0.))
+        info["rows"] += count
+        info["tight"] += int((sl<=1e-6).sum())
+        info["nonzero_duals"] += int((dual>1e-7).sum())
+        info["abs_dual_sum"] += float(dual.sum())
+        offset += count
+    audit["binding_diagnostics"] = diagnostics
+    audit["fold_guard"] = bool(fold_guard)
+    audit["weighted_gain_cap"] = float(np.dot(gain_weights,gain_caps))
     x = result.x[:dim].reshape(rank,g,3)
     candidate = zero.copy()
     candidate[:,roots,:] = np.einsum("sr,rgc->sgc",basis,x)

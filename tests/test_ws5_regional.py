@@ -1,7 +1,7 @@
 """Synthetic tests for the optional WS5 regional hard-tangent probe."""
 import unittest
 import numpy as np
-from tools.ws5_regional import local_trial
+from tools.ws5_regional import local_trial,normal_dot_gradient,fold_guard_rows
 
 
 class TestRegional(unittest.TestCase):
@@ -69,6 +69,42 @@ class TestRegional(unittest.TestCase):
         args[4][1][2]=1.
         with self.assertRaisesRegex(ValueError,"tucked support"):
             local_trial(*args,pose_weights=np.ones(3))
+
+    def test_normal_dot_gradient(self):
+        rng = np.random.default_rng(19)
+        for _ in range(12):
+            v = rng.normal(size=(4,3))
+            tri = np.array([[0,1,2],[1,2,3]])
+            dirs = rng.normal(size=(2,3))
+            step = rng.normal(size=v.shape)
+            _,grad = normal_dot_gradient(v,tri,dirs)
+            dp,_ = normal_dot_gradient(v+1e-6*step,tri,dirs)
+            dm,_ = normal_dot_gradient(v-1e-6*step,tri,dirs)
+            np.testing.assert_allclose((dp-dm)/2e-6,
+                np.einsum("ijk,ijk->i",grad,step[tri]),rtol=1e-5,atol=1e-7)
+
+    def test_fold_guard_retains_candidate_and_binding_audit(self):
+        args = self.fixture()
+        x,audit = local_trial(*args,pose_weights=np.ones(3),fold_guard=True)
+        self.assertEqual(audit["status"],"candidate")
+        self.assertTrue(audit["fold_guard"])
+        self.assertIn("fold_rest_normal",audit["binding_diagnostics"])
+        self.assertTrue(np.all(x[:,2:]==0.))
+
+    def test_fold_dihedral_gradient_includes_both_faces(self):
+        from scipy import sparse
+        rest = np.array([[0.,0.,0.],[1.,0.,0.],[0.,1.,0.],[1.,1.,0.]])
+        tris = np.array([[0,1,2],[1,3,2]])
+        posed = rest.copy()
+        posed[3,2] = 1.
+        moving = np.array([False,False,False,True])
+        rows = list(fold_guard_rows(rest,posed,tris,moving,sparse.eye(4,format="csr")))
+        ids,grad,floor,key = next(r for r in rows if r[-1]=="fold_dihedral")
+        self.assertEqual(len(ids),1)
+        self.assertEqual(ids.shape[1],6)
+        # Only the second face moves; derivative of the dot is nonzero.
+        self.assertGreater(np.linalg.norm(grad[ids==3]),.1)
+        self.assertLessEqual(floor[0],0.)
 
 if __name__ == "__main__":
     unittest.main()
