@@ -676,7 +676,7 @@ def diagnose_lps_step(engine, armor_verts, topo, binding, shape_deltas_dict,
         )
         mag_prev = np.linalg.norm(pu_prev, axis=1)
         w_prev = float(mag_prev.max()) if len(mag_prev) else 0.0
-        tmp = {s: shape_deltas_dict[s].copy() for s in eligible}
+        tmp = {s: (v.copy() if s in eligible else v) for s, v in shape_deltas_dict.items()}
         denom_t = np.maximum(ssum[hs_ok], vert_dev[hs_ok])
         for k, s in enumerate(eligible):
             w = float(pose_weights[s])
@@ -694,7 +694,7 @@ def diagnose_lps_step(engine, armor_verts, topo, binding, shape_deltas_dict,
         )
         pc_new = engine.last_pass_counts
         # Also test WITHOUT rigidify_deltas to isolate rigidify vs direct vertex move
-        tmp_no_rig = {s: shape_deltas_dict[s].copy() for s in eligible}
+        tmp_no_rig = {s: (v.copy() if s in eligible else v) for s, v in shape_deltas_dict.items()}
         for k, s in enumerate(eligible):
             w = float(pose_weights[s])
             if abs(w) < 1e-5:
