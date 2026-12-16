@@ -1,7 +1,7 @@
 """Synthetic tests for the optional WS5 regional hard-tangent probe."""
 import unittest
 import numpy as np
-from tools.ws5_regional import local_trial,normal_dot_gradient,fold_guard_rows,repair_seeds
+from tools.ws5_regional import local_trial,normal_dot_gradient,fold_guard_rows,repair_seeds,collect_body_poke_witnesses,reverse_gain_selection
 
 
 class TestRegional(unittest.TestCase):
@@ -157,6 +157,47 @@ class TestRegional(unittest.TestCase):
         self.assertEqual(a["status"],"candidate")
         self.assertTrue(a["all_guards_checked"])
         self.assertLess(a["initial_rows"],a["inequalities"])
+        self.assertLessEqual(a["max_linear_violation"],1e-6)
+        self.assertFalse(np.any(x[:,2:]))
+
+    def test_reverse_witness_parity_and_filters(self):
+        from types import SimpleNamespace
+        from bench import Metrics
+        cloth = np.array([[0.,0.,0.],[4.,0.,0.],[0.,4.,0.]])
+        tris = np.array([[0,1,2]])
+        verts = np.array([[1.,1.,.2],[1.,1.,.3],[1.,1.,.4],[1.,1.,.5],
+                          [0.,0.,.3],[1.,1.,-.3],[1.,1.,3.]])
+        norms = np.tile([0.,0.,1.],(len(verts),1))
+        norms[3] *= -1.
+        body = SimpleNamespace(verts=verts,vert_normals=norms,tri_centers=np.zeros((1,3)))
+        rest_body = SimpleNamespace(verts=verts.copy(),tri_centers=np.zeros((1,3)))
+        rest_body.verts[2,2] += 10.
+        oracle = dict(tri_ok=np.array([True]),rest_body_poke=np.array([False,True,False,False,False,False,False]))
+        witness = collect_body_poke_witnesses(body,cloth,tris,rest_body,cloth,oracle,{})
+        mask = Metrics._body_poke_mask(body,cloth,tris,eps=Metrics.DEFAULT_VISIBILITY_EPS,
+            rest_body_verts=rest_body.verts,rest_cloth_verts=cloth,overhang_dz=Metrics.DEFAULT_OVERHANG_DZ)
+        np.testing.assert_array_equal(np.unique(witness[4]),np.flatnonzero(mask & ~oracle["rest_body_poke"]))
+        np.testing.assert_array_equal(witness[4],[0])
+        np.testing.assert_allclose(witness[3],[.14])
+        np.testing.assert_allclose(witness[1].sum(axis=1),1.)
+        shifted = cloth+np.array([0.,0.,.05])
+        new = collect_body_poke_witnesses(body,shifted,tris,rest_body,cloth,oracle,{})
+        np.testing.assert_allclose(new[3],witness[3]-.05)
+        self.assertEqual(len(collect_body_poke_witnesses(body,cloth,tris,rest_body,cloth,
+            dict(oracle,tri_ok=np.array([False])),{})[4]),0)
+
+    def test_reverse_gain_rows_and_hard_guards(self):
+        args = self.fixture()
+        for base in args[7]:
+            base["reverse_witnesses"] = (np.array([[0,1,2],[3,4,5]]),
+                np.tile([.4,.4,.2],(2,1)),np.tile([0.,0.,1.],(2,1)),
+                np.array([.15,.2]),np.array([5,6]))
+        x,a = local_trial(*args,pose_weights=np.ones(3),vertex_objective=True,
+            anchors=[True,False,True],reverse_witnesses=True)
+        self.assertEqual(a["status"],"candidate")
+        self.assertEqual(a["reverse_gain_rows"],3)
+        self.assertGreater(a["reverse_weighted_gain"],0.)
+        self.assertTrue(a["all_guards_checked"])
         self.assertLessEqual(a["max_linear_violation"],1e-6)
         self.assertFalse(np.any(x[:,2:]))
 

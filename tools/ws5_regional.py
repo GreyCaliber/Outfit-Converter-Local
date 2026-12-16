@@ -11,6 +11,69 @@ from scipy import sparse
 from scipy.optimize import linprog
 
 
+def collect_body_poke_witnesses(body, posed, tris, rest_body, rest, oracle, scoring):
+    """Recover the interior body-to-cloth witnesses used by judge 1.4.
+
+    Keep all qualifying pairs for parity; selection of patch objective rows
+    happens separately. No change to the independent judge or its thresholds.
+    """
+    from bench import Metrics
+    from scipy.spatial import cKDTree
+    posed = np.asarray(posed, dtype=np.float64)
+    tris = np.asarray(tris, dtype=np.int32)[oracle["tri_ok"]]
+    max_dist = Metrics.DEFAULT_POKE_MAX_DIST
+    eps = float(scoring.get("eps", Metrics.DEFAULT_VISIBILITY_EPS))
+    overhang = bool(scoring.get("exclude_overhang", True)) and (
+        len(rest_body.tri_centers) == len(body.tri_centers))
+    parts = [[], [], [], [], []]
+    if len(tris) and len(posed):
+        used = posed[np.unique(tris)]
+        ids = np.flatnonzero(np.all((body.verts >= used.min(axis=0)-max_dist) &
+            (body.verts <= used.max(axis=0)+max_dist),axis=1) & ~oracle["rest_body_poke"])
+        centers = (posed[tris[:,0]]+posed[tris[:,1]]+posed[tris[:,2]])/3.
+        normals = Metrics.compute_face_normals(posed,tris)
+        tree = cKDTree(centers,balanced_tree=False)
+        k = min(8,len(tris))
+        step = Metrics.DEFAULT_QUERY_CHUNK_SIZE
+        for start in range(0,len(ids),step):
+            bid = ids[start:start+step]
+            pts = body.verts[bid]
+            _, cand = tree.query(pts,k=k)
+            if k == 1:
+                cand = cand[:,None]
+            ct = tris[cand]
+            cp, u,v,w = Metrics.closest_points_on_triangles(
+                pts,posed[ct[:,:,0]],posed[ct[:,:,1]],posed[ct[:,:,2]])
+            bary = np.stack((u,v,w),axis=-1)
+            diff = pts[:,None,:]-cp
+            cn = normals[cand]
+            sd = np.einsum("bkj,bkj->bk",diff,cn)
+            align = np.einsum("bj,bkj->bk",body.vert_normals[bid],cn)
+            valid = np.all(bary>.02,axis=2) & (align>.25) & (sd>eps) & (
+                np.linalg.norm(diff,axis=2)<max_dist)
+            if overhang:
+                z = rest[ct[:,:,0],2]*u+rest[ct[:,:,1],2]*v+rest[ct[:,:,2],2]*w
+                valid &= np.abs(rest_body.verts[bid,2,None]-z)<=float(
+                    scoring.get("overhang_dz",Metrics.DEFAULT_OVERHANG_DZ))
+            r,c = np.where(valid)
+            for part,values in zip(parts,(ct[r,c],bary[r,c],cn[r,c],sd[r,c]-eps,bid[r])):
+                part.append(values)
+    shapes = ((0,3),(0,3),(0,3),(0,),(0,))
+    return tuple(np.concatenate(part) if part else np.empty(shape,dtype=np.int32 if i in (0,4) else float)
+                 for i,(part,shape) in enumerate(zip(parts,shapes)))
+
+
+def reverse_gain_selection(witnesses, group, core, moving, limit=32):
+    """Choose one deepest eligible witness per body vertex, then shallow-first."""
+    ids,bary,normal,depth,body_ids = witnesses
+    eligible = np.flatnonzero(np.any(np.isin(group[ids],core) &
+        moving[ids] & (bary>0.),axis=1))
+    order = eligible[np.argsort(-depth[eligible],kind="stable")]
+    _, first = np.unique(body_ids[order],return_index=True)
+    unique = order[np.sort(first)]
+    return unique[np.argsort(depth[unique],kind="stable")[:limit]]
+
+
 def regional_scope(tris, rows, kept, tucked, baseline, model, pose_weights, *, seed_group=None):
     """Choose one deterministic residual core and a 2-ring zone + 1-ring collar.
 
@@ -242,7 +305,7 @@ def solve_guarded_lp(objective, matrix, rhs, bounds, initial, seconds):
 
 
 def local_trial(verts, tris, rows, weights, model, kept, tucked, baseline, midline,
-                *, pose_weights, max_seconds=45., fold_guard=False, seed_group=None, vertex_objective=False, anchors=None):
+                *, pose_weights, max_seconds=45., fold_guard=False, seed_group=None, vertex_objective=False, anchors=None, reverse_witnesses=False):
     """Hard tangent LP in one patch. Return candidate and auditable status.
 
     For touched exterior samples preserve their H9b deficit or target floor.
@@ -276,7 +339,8 @@ def local_trial(verts, tris, rows, weights, model, kept, tucked, baseline, midli
     anchor = True
     if anchors is not None and (len(anchors)!=len(rows) or not any(anchors)):
         raise ValueError("invalid anchor schedule")
-    touched_count = screened_count = vertex_gain_count = 0
+    touched_count = screened_count = vertex_gain_count = reverse_gain_count = 0
+    reverse_gain_indices = []
 
     def spatial(ids, gradient):
         """Sparse dot-product of vertex vectors, merging shared group columns."""
@@ -381,6 +445,19 @@ def local_trial(verts, tris, rows, weights, model, kept, tucked, baseline, midli
                     gains.append(mat[pick])
                     gain_caps.extend((-sd[pick]+.001).tolist())
                     gain_weights.extend([importance/len(pick)]*len(pick))
+        if reverse_witnesses:
+            witnesses = base["reverse_witnesses"]
+            rid,rb,rn,depth,_ = witnesses
+            pick = reverse_gain_selection(witnesses,group,core,moving)
+            if len(pick):
+                # For an interior closest point the signed plane distance
+                # derivative is -normal dot barycentric cloth displacement.
+                goal = depth[pick]+.001
+                reverse_gain_indices.extend(range(len(gain_caps),len(gain_caps)+len(pick)))
+                gains.append(lift(spatial(rid[pick],rb[pick,:,None]*rn[pick,None,:]),coeff))
+                gain_caps.extend(goal.tolist())
+                gain_weights.extend((importance*.5/len(pick)/np.maximum(goal,.05)).tolist())
+                reverse_gain_count += len(pick)
         mat = lift(eye,coeff)
         # Keep one tangent step local (not a new per-slider cap).
         band(mat,-.75,.75,"pose_trust_box")
@@ -452,7 +529,7 @@ def local_trial(verts, tris, rows, weights, model, kept, tucked, baseline, midli
                  nonzeros=aub.nnz,constraints=categories,touched_rows=touched_count,
                  redundant_clearance_rows=screened_count,lp_status=int(result.status),
                  message=str(result.message),seconds=time.perf_counter()-start,fold_guard=bool(fold_guard),
-                 vertex_objective=bool(vertex_objective),vertex_gain_rows=vertex_gain_count)
+                 vertex_objective=bool(vertex_objective),vertex_gain_rows=vertex_gain_count,reverse_gain_rows=reverse_gain_count)
     if not result.success or result.x is None:
         return zero, dict(audit,status="lp_not_solved")
     if not complete:
@@ -475,6 +552,10 @@ def local_trial(verts, tris, rows, weights, model, kept, tucked, baseline, midli
     audit["binding_diagnostics"] = diagnostics
     audit["fold_guard"] = bool(fold_guard)
     audit["weighted_gain_cap"] = float(np.dot(gain_weights,gain_caps))
+    if reverse_gain_indices:
+        ri = np.asarray(reverse_gain_indices)
+        audit["reverse_weighted_gain_cap"] = float(np.dot(np.asarray(gain_weights)[ri],np.asarray(gain_caps)[ri]))
+        audit["reverse_weighted_gain"] = float(np.dot(np.asarray(gain_weights)[ri],result.x[dim+ri]))
     x = result.x[:dim].reshape(rank,g,3)
     candidate = zero.copy()
     candidate[:,roots,:] = np.einsum("sr,rgc->sgc",basis,x)
