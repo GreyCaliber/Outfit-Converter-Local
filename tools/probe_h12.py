@@ -686,55 +686,56 @@ def diagnose_lps_step(engine, armor_verts, topo, binding, shape_deltas_dict,
             add[hs_ok] = (need_copy[hs_ok] * (smat[hs_ok, k] / denom_t / w)[:, None]).astype(np.float32)
             if np.max(np.abs(add)) > 1e-5:
                 tmp[s] = MorphEngine.sync_seam_deltas(MorphEngine.rigidify_deltas(tmp[s] + add, topo, binding=binding), topo)
+        st_prev = posed
         st_new = stack_weighted_deltas(tmp, pose_weights, armor_verts)
         pu_new, c_new = engine._compute_pushout_vector(
             armor_verts, armor_normals, armor_tris, topo, binding,
             body_surf, armor_verts + st_new, max_push=12.0, max_step=4.0, num_iters=1, full_edge_sampling=True,
         )
+        pc_new = engine.last_pass_counts
+        # Also test WITHOUT rigidify_deltas to isolate rigidify vs direct vertex move
+        tmp_no_rig = {s: shape_deltas_dict[s].copy() for s in eligible}
+        for k, s in enumerate(eligible):
+            w = float(pose_weights[s])
+            if abs(w) < 1e-5:
+                continue
+            add = np.zeros_like(posed)
+            add[hs_ok] = (need_copy[hs_ok] * (smat[hs_ok, k] / denom_t / w)[:, None]).astype(np.float32)
+            if np.max(np.abs(add)) > 1e-5:
+                tmp_no_rig[s] = MorphEngine.sync_seam_deltas(tmp_no_rig[s] + add, topo)
+        st_norig = stack_weighted_deltas(tmp_no_rig, pose_weights, armor_verts)
+        pu_norig, c_norig = engine._compute_pushout_vector(
+            armor_verts, armor_normals, armor_tris, topo, binding,
+            body_surf, armor_verts + st_norig, max_push=12.0, max_step=4.0, num_iters=1, full_edge_sampling=True,
+        )
+        pc_norig = engine.last_pass_counts
+
+        diff_rig = np.linalg.norm(st_new - st_prev, axis=1)
+        diff_norig = np.linalg.norm(st_norig - st_prev, axis=1)
         mag_new = np.linalg.norm(pu_new, axis=1)
         w_new = float(mag_new.max()) if len(mag_new) else 0.0
+        w_norig = float(np.linalg.norm(pu_norig, axis=1).max()) if len(pu_norig) else 0.0
         c_lim = max(c_prev + 12, int(1.15 * c_prev))
         w_lim = max(w_prev + 0.75, 0.90)
         reg = (mag_new > np.maximum(mag_prev + 0.50, 0.75)) | ((mag_prev <= 1e-4) & (mag_new > 0.45))
-        reg_idx = np.where(reg)[0].tolist()
-        guard_msg = f"c:{c_prev}->{c_new}(lim={c_lim}) w:{w_prev:.2f}->{w_new:.2f}(lim={w_lim:.2f}) trip={c_new > c_lim or w_new > w_lim} reg_v={reg_idx[:10]}"
-        for v in range(n):
-            if v in watch_set and (mag_prev[v] > 0.1 or mag_new[v] > 0.1):
-                reg_watch[v] = (float(mag_prev[v]), float(mag_new[v]))
-
-    print(
-        f"    [lps-diag] sp={len(sp_idx)} frac0={n_frac0} ssum0={n_ssum0} keep={len(hs)} "
-        f"bad_zero={n_bad_zero} hs_ok={len(hs_ok)} | guard: {guard_msg}"
-    )
-
-    sp_pos = {int(v): i for i, v in enumerate(sp_idx)}
-    hs_pos = {int(v): i for i, v in enumerate(hs)}
-    for v in sorted(watch_set):
-        in_sp = v in sp_pos
-        extra = ""
-        if in_sp:
-            i = sp_pos[v]
-            aft = f" after_sd={sd_after_init[hs_pos[v]]:.2f}" if v in hs_pos else ""
-            rg = f" pu={reg_watch[v][0]:.2f}->{reg_watch[v][1]:.2f}" if v in reg_watch else ""
-            extra = (
-                f" sd_p={sd_p[i]:.2f} sd_nb={sd_nb[i]:.2f} flags=({int(out_pull[i])},{int(in_pull[i])},{int(tan_pull[i])})"
-                f" frac={frac[i]:.2f} ssum={ssum[i]:.2f}/{ssum_all[i]:.2f}{aft} in_ok={v in set(hs_ok.tolist())}{rg}"
+        reg_idx = sorted(np.where(reg)[0].tolist(), key=lambda v: -mag_new[v])
+        guard_msg = (
+            f"c:{c_prev}->{c_new}(norig={c_norig},lim={c_lim}) w:{w_prev:.2f}->{w_new:.2f}(norig={w_norig:.2f},lim={w_lim:.2f}) "
+            f"passes_new={pc_new} passes_norig={pc_norig} moved_v={int(np.sum(diff_rig > 1e-4))}(norig={int(np.sum(diff_norig > 1e-4))})"
+        )
+        print(f"    [lps-diag] hs_ok={len(hs_ok)} | {guard_msg}")
+        hs_set = set(hs_ok.tolist())
+        sd_prev_all = engine._query_body_signed_dist_pts(armor_verts + st_prev, body_surf)
+        sd_new_all = engine._query_body_signed_dist_pts(armor_verts + st_new, body_surf)
+        for rv in reg_idx[:6]:
+            isl = int(topo["island_id"][rv])
+            isz = int(topo["island_size"][rv])
+            in_ch = any(rv in c for c in (binding.get("active_charms") or []))
+            print(
+                f"      reg v{rv:<3} in_hs={rv in hs_set} isl={isl}(sz={isz},charm={in_ch}) "
+                f"dst={diff_rig[rv]:.2f}(norig={diff_norig[rv]:.2f}) sd:{sd_prev_all[rv]:.2f}->{sd_new_all[rv]:.2f} "
+                f"pu:{mag_prev[rv]:.2f}->{mag_new[rv]:.2f}(norig={np.linalg.norm(pu_norig[rv]):.2f})"
             )
-        else:
-            sd_v = float(engine._query_body_signed_dist_pts(cur[v:v + 1], body_surf)[0])
-            extra = f" sd_p={sd_v:.2f} bad={int(bad_cnt[v])}/{int(deg[v])}"
-        print(f"      v{v:<3} dev={vert_dev[v]:.2f} lps_sp={in_sp}{extra}")
-
-
-def report_stage_spikes(label, armor_verts, eu, ev, deltas, poses_map, watch_verts):
-    parts = []
-    for pname in ("WinterOnBustier", "PlusOnBaphomet"):
-        pw = poses_map[pname]
-        cur = armor_verts + stack_weighted_deltas(deltas, pw, armor_verts)
-        sp = Metrics.compute_spikes(armor_verts, cur, eu=eu, ev=ev)
-        vinfo = " ".join(f"v{v}:{sp['vert_dev'][v]:.1f}{'*' if sp['spike_mask'][v] else ''}" for v in watch_verts)
-        parts.append(f"{pname}[spk={sp['spike_verts']} max={sp['spike_max_dev']:.1f} {vinfo}]")
-    print(f"  [stage] {label:<22} -> " + " | ".join(parts))
 
 
 def main():
@@ -742,82 +743,49 @@ def main():
     osp_path = r"D:\Modlists\JOJ\mods\TAWOBA Replacer (3BA)\CalienteTools\BodySlide\SliderSets\Bikini Rep-Steel P Armor(3BA).osp"
     sset_name = "Bikini Replacer - Steel Pauldron Armor (3BA)"
 
-    captured = []
     cal_seq = [0]
     first_shape_only = [True]
     orig_cal = MorphConformEngine.calibrate_stacked_stress_pose
     orig_lps = MorphConformEngine._limit_pose_spikes
-    orig_lps_stretch = MorphEngine.limit_pose_stretch
     watch_trace = {87, 389, 391, 435, 436, 437, 534, 535}
 
     def wrapped_cal(self, armor_verts, armor_normals, armor_tris, topo, binding,
                     shape_deltas_dict, pose_key, pose_weights, target_slider_names,
                     min_weight=Config.STRESS_TARGET_MIN_WEIGHT):
-        is_target_shape = (len(armor_verts) == 576) and first_shape_only[0]
-        cur_idx = cal_seq[0] if (len(armor_verts) == 576) else -1
         if len(armor_verts) == 576:
-            if cur_idx >= 20:
+            if cal_seq[0] >= 20:
                 first_shape_only[0] = False
-                is_target_shape = False
             cal_seq[0] += 1
-        snap = None
-        if is_target_shape:
-            snap = {
-                "idx": cur_idx,
-                "pose_key": pose_key,
-                "armor_verts": armor_verts,
-                "armor_normals": armor_normals,
-                "armor_tris": armor_tris,
-                "topo": topo,
-                "binding": binding,
-                "pose_weights": dict(pose_weights),
-                "target_slider_names": list(target_slider_names),
-                "pre_deltas": {k: v.copy() for k, v in shape_deltas_dict.items()},
-            }
-        res = orig_cal(
+        return orig_cal(
             self, armor_verts, armor_normals, armor_tris, topo, binding,
             shape_deltas_dict, pose_key, pose_weights, target_slider_names, min_weight=min_weight,
         )
-        if is_target_shape and snap is not None:
-            snap["moved"], snap["rem"] = res
-            snap["post_deltas"] = {k: v.copy() for k, v in shape_deltas_dict.items()}
-            snap["modified_sliders"] = sorted(self.last_modified_sliders)
-            captured.append(snap)
-        return res
 
     def wrapped_lps(self, armor_verts, topo, binding, shape_deltas_dict,
                     eligible, pose_weights, body_surf, min_clear=0.55, iters=3,
                     armor_normals=None, armor_tris=None):
         is_target = (len(armor_verts) == 576) and first_shape_only[0]
         cur_idx = cal_seq[0] - 1
-        if is_target and cur_idx in (0, 1, 2, 3, 12):
-            pre_stack = stack_weighted_deltas(shape_deltas_dict, pose_weights, armor_verts)
-            sp_pre = Metrics.compute_spikes(armor_verts, armor_verts + pre_stack, tris=armor_tris)
-            print(f"  [Call #{cur_idx} _limit_pose_spikes] pre_sp={sp_pre['spike_verts']} max={sp_pre['spike_max_dev']:.2f}")
+        if is_target and cur_idx in (0, 1, 2):
+            charms = binding.get("active_charms") or []
+            print(f"  [Call #{cur_idx}] active_charms={len(charms)} sizes={[len(c) for c in charms]}")
             diagnose_lps_step(
                 self, armor_verts, topo, binding, shape_deltas_dict,
                 eligible, pose_weights, body_surf, watch_trace, min_clear=min_clear,
                 armor_normals=armor_normals, armor_tris=armor_tris,
             )
-        mods = orig_lps(
+        return orig_lps(
             self, armor_verts, topo, binding, shape_deltas_dict,
             eligible, pose_weights, body_surf, min_clear=min_clear, iters=iters,
             armor_normals=armor_normals, armor_tris=armor_tris,
         )
-        if is_target and cur_idx in (0, 1, 2, 3, 12):
-            post_stack = stack_weighted_deltas(shape_deltas_dict, pose_weights, armor_verts)
-            sp_post = Metrics.compute_spikes(armor_verts, armor_verts + post_stack, tris=armor_tris)
-            print(f"    -> after _lps: mods={len(mods)}({sorted(mods)}) post_sp={sp_post['spike_verts']} max={sp_post['spike_max_dev']:.2f}")
-        return mods
 
     MorphConformEngine.calibrate_stacked_stress_pose = wrapped_cal
     MorphConformEngine._limit_pose_spikes = wrapped_lps
 
     import contextlib, io
-    pack = Bench.load_test_pack()
     with tempfile.TemporaryDirectory(prefix="dv_h12_") as tmp_root:
         tmp_out = os.path.join(tmp_root, "out")
-        print("[+] Running isolated Converter on Steel Pauldron...", flush=True)
         conv_buf = io.StringIO()
         with contextlib.redirect_stdout(conv_buf):
             had_err = Converter.main(
@@ -828,98 +796,10 @@ def main():
                 only_sliderset=[sset_name],
             )
         for ln in conv_buf.getvalue().splitlines():
-            if any(k in ln for k in ("[Call #", "[lps-diag]", "-> after _lps", "v437", "v391", "v389", "v87", "v535", "v534", "pose stretch limiter")):
+            if any(k in ln for k in ("[Call #", "[lps-diag]", "reg v")):
                 print(ln)
         if had_err:
             raise RuntimeError("Converter.main reported errors!")
-
-        all_entries = Bench.normalize_test_entries(pack)
-        ent = [e for e in all_entries if "Bikini Rep-Steel P Armor(3BA).osp".lower() in e["rel_osp"].lower()][0]
-        osp_item = [{
-            "mod_name": ent["mod_name"],
-            "rel_osp": ent["rel_osp"],
-            "conv_osp": Converter.bs_dir(tmp_out, "SliderSets", ent["rel_osp"]),
-            "conv_shapedata": Converter.bs_dir(tmp_out, "ShapeData"),
-            "orig_osp": ent["orig_osp"],
-            "orig_shapedata": Converter.bs_dir(ent["orig_mod"], "ShapeData"),
-            "slidersets": {sset_name},
-        }]
-        base_defs = Bench._resolve_sweep_bases("BustierXL,PlusOnBaphomet")
-        with contextlib.redirect_stdout(io.StringIO()):
-            records, _ = Bench.score_sweep_list(osp_item, pack, base_defs, step=0.25)
-
-        print("\n=== SWEEP SUMMARY (Breastplate shapes) ===")
-        for r in records:
-            sh = r.get("shape", "?")
-            if "breastplate" in sh.lower():
-                print(f"  {sh:<22} worst={r.get('pose_key'):<22} Conf={r.get('pen_confirmed'):>3} Poke={r.get('body_poke'):>3} Spk={r.get('spike_verts'):>3} Crsh={r.get('crush'):>3} Fld={r.get('fold_tris'):>3} MaxD={r.get('pen_max'):.2f} wEdg={r.get('worst_edge_stretch'):.2f}")
-
-        ref_lib = MorphEngine.ReferenceSliderLibrary(
-            Converter.resolve_existing_osp(Config.REF_BODY_OSP_PATH), Config.REF_SLIDERSET_NAME,
-        )
-        engine = MorphConformEngine(
-            ref_lib,
-            margin=Config.PENETRATION_MARGIN,
-            single_margin=Config.SINGLE_SLIDER_MARGIN,
-            normal_threshold=Config.NORMAL_ALIGNMENT_THRESHOLD,
-        )
-        stress_poses = {p["name"]: p["weights"] for p in Converter.resolve_stress_poses(Config.STRESS_PRESETS, input_mod_path=ent["orig_mod"])}
-
-        c0 = captured[0]
-        av, eu, ev = c0["armor_verts"], c0["topo"]["edges_u"], c0["topo"]["edges_v"]
-        undir = eu < ev
-        eu_u, ev_u = eu[undir], ev[undir]
-        watch_list = [437, 391, 389, 87, 535, 534]
-
-        print("\n=== STAGE-BY-STAGE SPIKE TIMELINE (First 576v Shape) ===")
-        report_stage_spikes("0_PreStress(Single)", av, eu_u, ev_u, c0["pre_deltas"], stress_poses, watch_list)
-        for ci, lbl in [(0, "1_After_Call0(Bust)"), (1, "2_After_Call1(Wint)"), (2, "3_After_Call2(Plus)"), (4, "4_After_R1(BVore)"), (9, "5_After_R2(BVore)"), (12, "6_After_LPS+Plus"), (19, "7_Final")]:
-            if ci < len(captured):
-                report_stage_spikes(lbl, av, eu_u, ev_u, captured[ci]["post_deltas"], stress_poses, watch_list)
-
-        print("\n=== PRE-STRESS TOP SLIDER CONTRIBUTORS ON WATCH VERTS ===")
-        pre_d = c0["pre_deltas"]
-        for v in [437, 391, 389, 87, 535]:
-            nbrs = [int(ev_u[e] if eu_u[e] == v else eu_u[e]) for e in np.where((eu_u == v) | (ev_u == v))[0]]
-            diffs = []
-            for sn, d in pre_d.items():
-                if len(nbrs):
-                    dv = d[v] - d[nbrs].mean(axis=0)
-                    w_pb = float(stress_poses["PlusOnBaphomet"].get(sn, 0.0))
-                    diffs.append((float(np.linalg.norm(w_pb * dv)), float(np.linalg.norm(dv)), sn, w_pb, dv))
-            diffs.sort(reverse=True)
-            top_s = ", ".join(f"{sn}(w={w:+.2f},raw={raw:.2f},w*dv={m:.2f}{fmt_vec(dv)})" for m, raw, sn, w, dv in diffs[:4])
-            print(f"  v{v:<3} rest={fmt_vec(av[v])} nbrs={nbrs} | {top_s}")
-
-        print("\n=== T#467(435,436,437) GEOMETRY AT CALL #1 (Winter) & CALL #2 (Plus) ===")
-        for ci in (1, 2):
-            snap = captured[ci]
-            st = stack_weighted_deltas(snap["pre_deltas"], snap["pose_weights"], av)
-            cur = av + st
-            print(f"  -- Call #{ci} ({snap['pose_key']}) --")
-            for v in (435, 436, 437):
-                nbrs = [int(ev_u[e] if eu_u[e] == v else eu_u[e]) for e in np.where((eu_u == v) | (ev_u == v))[0]]
-                nb_avg = st[nbrs].mean(axis=0)
-                print(
-                    f"    v{v}: rest={fmt_vec(av[v])} cur={fmt_vec(cur[v])} disp={np.linalg.norm(st[v]):.2f} "
-                    f"dev={np.linalg.norm(st[v]-nb_avg):.2f} bpt={fmt_vec(snap['binding']['bound_base_pt'][v])} "
-                    f"bdist={snap['binding']['base_dist'][v]:.2f}"
-                )
-            for a, b in ((435, 436), (436, 437), (437, 435)):
-                print(f"    edge({a}-{b}): rest_len={np.linalg.norm(av[a]-av[b]):.2f} -> cur_len={np.linalg.norm(cur[a]-cur[b]):.2f}")
-
-        for ci in (1, 2):
-            snap = captured[ci]
-            print(f"\n=== PUSHOUT TRACE Call #{ci} ({snap['pose_key']}) on [435,436,437,391,389,87] ===")
-            body_surf = engine._get_stress_pose_body(snap["pose_key"], snap["pose_weights"])
-            pre_stack = stack_weighted_deltas(snap["pre_deltas"], snap["pose_weights"], av)
-            trace_pushout_detailed(
-                engine, av, snap["armor_normals"], snap["armor_tris"],
-                snap["topo"], snap["binding"], body_surf,
-                av + pre_stack, [435, 436, 437, 391, 389, 87],
-                max_push=12.0, max_step=4.0, num_iters=4, full_edge_sampling=True,
-                smooth_outliers=True,
-            )
     return 0
 
 
