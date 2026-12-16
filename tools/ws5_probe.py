@@ -255,11 +255,16 @@ def midline_audit(rest_x, front, before, after):
                 max_worsening=float(np.maximum(candidate-prior,0.).max(initial=0.)))
 
 
-def joint_trial(rows, weights, model, iterations=24, *, snapshots=None, row_masks=None, midline=None):
+def joint_trial(rows, weights, model, iterations=24, *, snapshots=None, row_masks=None, midline=None, initial=None):
     """Diagnostic projected least squares. No residual is waived for acceptance."""
     group, cap, yz = model
     n = len(group)
     x = np.zeros((weights.shape[1], n, 3))
+    if initial is not None:
+        if initial.shape != x.shape or not np.isfinite(initial).all():
+            raise ValueError("invalid warm start")
+        roots = np.unique(group)
+        x[:,roots,:] = initial[:,roots,:]
     # Diagonal majorizer from Cauchy-Schwarz, using sum(bary) = 1
     # and unit normals. Same step scale on all axes of each vector.
     denom = np.zeros(x.shape[:2])
@@ -328,15 +333,102 @@ def judge_snapshot(sg, posed, surface, rest, oracle, scoring, pose_key):
             "stretch_edges", "worst_edge_stretch", "mid_cross", "float_n")}
 
 
+def relinearize_rows(rows, targets, weights, current, engine, sg, schedule, legacy):
+    """Build a new tangent model in TOTAL correction coordinates from H9b.
+
+    At current x0, the new hinge is target-sd(x0). Adding J_new*x0 to
+    the intercept permits a warm start at x0 without resetting its cap.
+    Reuse ids/bary and keep eligibility masks fixed for this experiment.
+    """
+    ref = engine.ref
+    updated = []
+    for pose, w, row, target in zip(schedule, weights, rows, targets):
+        idx, b, _, _ = row
+        runtime = pose["weights"]
+        body = ref.base_verts + MorphEngine.stack_weighted_deltas(ref.body_eval_deltas, runtime, ref.base_verts)
+        surface = Metrics.prepare_body_surface(body, ref.base_tri_arr)
+        posed = sg.verts + MorphEngine.stack_weighted_deltas(legacy, runtime, sg.verts)
+        displacement = np.einsum("s,svc->vc", w, current)
+        moved = np.einsum("ij,ijc->ic", b, displacement[idx])
+        pts = np.einsum("ij,ijk->ik", b, posed[idx]) + moved
+        sd, normal, _ = measure(pts, surface)
+        intercept = target - sd + np.einsum("ij,ij->i", normal, moved)
+        if not np.isfinite(intercept).all() or not np.isfinite(normal).all():
+            raise ValueError("invalid relinearized rows")
+        updated.append((idx, b, normal, intercept))
+    return updated
+
+
+def outer_decision(poses, candidates):
+    """Conservative diagnostic rollback against first trial, never adoption."""
+    raw_keys = ("confirmed_after", "new_confirmed", "new_tucked_deficits",
+                "tucked_worsened")
+    judge_keys = ("pen_confirmed", "pen_tris", "body_poke", "spike_verts",
+                  "fold_tris", "crush", "smear", "stretch_edges", "mid_cross",
+                  "worst_edge_stretch", "pen_max")
+    result = {}
+    for key in candidates:
+        regressions = {}
+        raw_total = 0
+        judge_total = 0
+        for pose in poses:
+            cand = pose[key]
+            raw_total += cand["trial"]["confirmed_after"]
+            judge_total += cand["shape_judge"]["pen_confirmed"]
+            for prefix, before, after, keys in (
+                    ("raw.", pose["trial"], cand["trial"], raw_keys),
+                    ("judge.", pose["shape_judge"]["trial"], cand["shape_judge"], judge_keys)):
+                for field in keys:
+                    if after[field] > before[field]+1e-6:
+                        regressions.setdefault(prefix+field, []).append(pose["pose"])
+        baseline = sum(p["shape_judge"]["trial"]["pen_confirmed"] for p in poses)
+        improved = judge_total < baseline
+        result[key] = dict(regressions=regressions, confirmed_rows=raw_total,
+                           judge_confirmed=judge_total, accepted=not regressions and improved)
+    eligible = [k for k,v in result.items() if v["accepted"] and k != "fixed_48_control"]
+    chosen = min(eligible, key=lambda k: (result[k]["judge_confirmed"],result[k]["confirmed_rows"],k)) if eligible else "first_24_rollback"
+    return dict(candidates=result, selected=chosen, scope="diagnostic_only_output_H9b")
+
+
 def check_trial(rows, weights, model, stats, engine, sg, schedule, legacy, *,
-                convergence=False, row_masks=None, tucked_masks=None, rest=None, oracle=None, scoring=None, midline=None):
+                convergence=False, row_masks=None, tucked_masks=None, rest=None, oracle=None, scoring=None, midline=None, targets=None):
     start = time.perf_counter()
     # Run exactly the same trajectory for the first 24 steps. The optional
     # longer checkpoint tests iteration count alone, not a new objective.
     snapshots = {24: None, 192: None} if convergence else {24: None}
     joint_trial(rows, weights, model, iterations=max(snapshots), snapshots=snapshots, row_masks=row_masks, midline=midline)
     stats["projection_seconds"] = round(time.perf_counter()-start, 3)
-    if row_masks is not None:
+    if targets is not None:
+        if midline is None or row_masks is None or convergence or oracle is None:
+            raise ValueError("outer trial requires fixed filtered midline objective")
+        outer_start = time.perf_counter()
+        initial = snapshots[24]
+        snapshots["fixed_48_control"] = joint_trial(rows, weights, model, iterations=24,
+            row_masks=row_masks, midline=midline, initial=initial)
+        updated = relinearize_rows(rows, targets, weights, initial, engine, sg, schedule, legacy)
+        updated_full = joint_trial(updated, weights, model, iterations=24,
+            row_masks=row_masks, midline=midline, initial=initial)
+        snapshots["outer_full"] = updated_full
+        snapshots["outer_half"] = initial + .5*(updated_full-initial)
+        for w, row, metrics in zip(weights, updated, stats["poses"]):
+            idx, b, normal, intercept = row
+            metrics["refreshed_linear_model"] = {}
+            for k in (24, "outer_full", "outer_half"):
+                move = np.einsum("s,svc->vc", w, snapshots[k])
+                residual = intercept - np.einsum("ij,ijc,ic->i", b, move[idx], normal)
+                metrics["refreshed_linear_model"][str(k)] = residual_summary(residual)
+        del updated
+        stats["outer"] = dict(seconds=round(time.perf_counter()-outer_start,3),
+            iterations=[24,24], same_total_H9b_cap=True, fixed_training_masks=True,
+            max_added_delta={k:float(np.linalg.norm(x,axis=2).max()) for k,x in snapshots.items()
+                             if k != 24})
+        stats["outer"]["individual_slider_audits"] = {
+            k: midline_audit(sg.verts[:,0], midline["front"], midline["slider_x"],
+                             midline["slider_x"]+x[:,:,0])
+            for k,x in snapshots.items() if k != 24}
+        if any(v["worsened"] for v in stats["outer"]["individual_slider_audits"].values()):
+            raise ValueError("outer midline slider audit failed")
+    elif row_masks is not None:
         control_start = time.perf_counter()
         control = joint_trial(rows, weights, model, iterations=24,
                               row_masks=row_masks if midline is not None else None)
@@ -375,6 +467,7 @@ def check_trial(rows, weights, model, stats, engine, sg, schedule, legacy, *,
                 rest, oracle, scoring, pose["pose_key"]), "scope": "shape_only_no_zap_context"}
         if convergence:
             metrics["convergence"] = {"baseline": residual_summary(gap), "checkpoints": {}}
+        first_confirmed = first_gap = None
         for step, x in snapshots.items():
             displacement = np.einsum("s,svc->vc", w, x)
             moved = np.einsum("ij,ijc->ic", b, displacement[idx])
@@ -403,10 +496,19 @@ def check_trial(rows, weights, model, stats, engine, sg, schedule, legacy, *,
                     tucked_deficits_after=int((tucked & (actual > 1e-5)).sum()),
                     new_tucked_deficits=int((tucked & (gap <= 1e-5) & (actual > 1e-5)).sum()),
                     tucked_worsened=int((tucked & (actual > gap + 1e-5)).sum()))
+            if targets is not None:
+                if step == 24:
+                    first_confirmed, first_gap = after["confirmed"], actual
+                else:
+                    trial["new_confirmed_vs_first"] = int((after["confirmed"] & ~first_confirmed).sum())
+                    trial["resolved_confirmed_vs_first"] = int((~after["confirmed"] & first_confirmed).sum())
+                    trial["new_tucked_vs_first"] = int((tucked_masks[i] & (first_gap <= 1e-5) & (actual > 1e-5)).sum())
+                    trial["first_anchor_linear_deficits"] = trial["linear_deficits"]
+                    # The old tangent's prediction is not the updated model.
             if midline is not None:
                 trial["midline_audit"] = midline_audit(sg.verts[:,0], midline["front"],
                     posed[:,0], posed[:,0]+displacement[:,0])
-                if step == 24 and trial["midline_audit"]["worsened"]:
+                if (step == 24 or targets is not None) and trial["midline_audit"]["worsened"]:
                     raise ValueError("midline posed audit failed")
             if step == 24:
                 metrics["vs_h9b"] = comparison
@@ -414,7 +516,7 @@ def check_trial(rows, weights, model, stats, engine, sg, schedule, legacy, *,
                 if oracle is not None:
                     metrics["shape_judge"]["trial"] = judge_snapshot(sg, posed+displacement,
                         surface, rest, oracle, scoring, pose["pose_key"])
-            elif step in ("unfiltered_control", "x_freeze_control"):
+            elif step in ("unfiltered_control", "x_freeze_control", "fixed_48_control", "outer_full", "outer_half"):
                 metrics[step] = dict(trial=trial, vs_h9b=comparison,
                     shape_judge=judge_snapshot(sg, posed+displacement, surface,
                         rest, oracle, scoring, pose["pose_key"]))
@@ -422,10 +524,13 @@ def check_trial(rows, weights, model, stats, engine, sg, schedule, legacy, *,
                 metrics["convergence"]["checkpoints"][str(step)] = dict(
                     linear=residual_summary(linear), measured=residual_summary(actual),
                     trial=trial, vs_h9b=comparison)
+    if targets is not None:
+        stats["outer"]["decision"] = outer_decision(stats["poses"],
+            ("fixed_48_control", "outer_full", "outer_half"))
     stats["trial_seconds"] = round(time.perf_counter()-start, 3)
 
 def probe(engine, sg, fields, editable, stress, schedule, *, trial=False, legacy=None,
-          convergence=False, filter_rows=False, scoring=None, midline_inequality=False):
+          convergence=False, filter_rows=False, scoring=None, midline_inequality=False, outer=False):
     names = select_sliders(fields, editable, stress, schedule)
     stats = dict(active=names, poses=[], output="H9b", mode="shadow", spacing=1.5)
     if not names:
@@ -475,6 +580,7 @@ def probe(engine, sg, fields, editable, stress, schedule, *, trial=False, legacy
     # limited to half a local average edge and at most two units.
     cap = np.where(locked, 0., np.minimum(2., 0.5*sg.topo["avg_edge_len"]))
     rows = []
+    targets = [] if outer else None
     total = 0
     blocked = 0
     for i, pose in enumerate(schedule):
@@ -533,11 +639,13 @@ def probe(engine, sg, fields, editable, stress, schedule, *, trial=False, legacy
         if total > 650000:
             return dict(stats, reason="trial_memory_guard", rows=total)
         rows.append((ids.astype(np.int32), bary, normals, gap))
+        if targets is not None:
+            targets.append(target)
     stats.update(rows=total, beyond_bounds=blocked)
     if trial:
         check_trial(rows, weights, model, stats, engine, sg, schedule, legacy,
                     convergence=convergence, row_masks=row_masks, tucked_masks=tucked_masks,
-                    rest=rest, oracle=oracle, scoring=scoring, midline=midline)
+                    rest=rest, oracle=oracle, scoring=scoring, midline=midline, targets=targets)
         return dict(stats, reason="shadow_trial_only", iterations=24)
     # The original feasibility-only mode retains its independent rejection gates.
     if blocked:
@@ -563,7 +671,11 @@ def main():
                         help="Filter objective rows using rest oracle and overhang; retain R7 tucked constraints")
     parser.add_argument("--midline-inequality", action="store_true",
                         help="Replace chest X-freeze with no-new/no-worse crossing inequality")
+    parser.add_argument("--outer-relinearize", action="store_true",
+                        help="Compare fixed vs refreshed tangent model, 24+24 iterations")
     args = parser.parse_args()
+    if args.outer_relinearize and not args.midline_inequality:
+        parser.error("outer experiment requires --midline-inequality and --eligible-rows")
     if args.midline_inequality and not args.eligible_rows:
         parser.error("midline experiment requires --eligible-rows")
     if args.eligible_rows and args.convergence_check:
@@ -595,7 +707,7 @@ def main():
             key = target + " / " + shape
             print("WS5 sampling", key, flush=True)
             results[key] = probe(engine, sg, fields, editable, stress, schedule, trial=True, legacy=legacy, convergence=args.convergence_check,
-                filter_rows=args.eligible_rows, scoring=pack.get("scoring", {}), midline_inequality=args.midline_inequality)
+                filter_rows=args.eligible_rows, scoring=pack.get("scoring", {}), midline_inequality=args.midline_inequality, outer=args.outer_relinearize)
         Converter.PARALLEL_WORKERS = 1
         Converter.WS5_OBSERVER = observe
         with tempfile.TemporaryDirectory(dir=directory) as out:
@@ -620,7 +732,9 @@ def main():
         report = Path(directory)/"probe.json"
         report.write_text(json.dumps(summary, indent=2), encoding="utf-8")
         Report.append_experiment(os.path.join(Bench.BENCH_DIR, "experiments.jsonl"), run,
-            ("Test one-sided midline inequality versus X-freeze at fixed filtered objective"
+            ("Compare fixed 48 steps vs 24+24 refreshed tangent and half-step after H9b"
+             if args.outer_relinearize else
+             "Test one-sided midline inequality versus X-freeze at fixed filtered objective"
              if args.midline_inequality else
              "Test oracle and overhang training-row filtering after H9b at 24 iterations"
              if args.eligible_rows else
@@ -628,7 +742,8 @@ def main():
              if args.convergence_check else
              "Test a bounded joint residual after H9b on the unchanged pre-stress grid"),
             "tools/ws5_probe.py, SolverV2.py, Converter.py", fp, fp, summary,
-            verdict, author="agent", task=("WS5:A2-residual-P2-midline" if args.midline_inequality else
+            verdict, author="agent", task=("WS5:A2-residual-P3-relinearize" if args.outer_relinearize else
+                "WS5:A2-residual-P2-midline" if args.midline_inequality else
                 "WS5:A2-residual-P2-rows" if args.eligible_rows else
                 "WS5:A2-residual-P1" if args.convergence_check else "WS5:A2-residual"), notes=" ".join(sys.argv))
         print("WS5 report", report)
