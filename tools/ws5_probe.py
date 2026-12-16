@@ -359,8 +359,43 @@ def finalize_edge_limits(x, hard):
                 max_ratio_after=after)
 
 
+def local_edge_finish(x, hard, group, max_sweeps=32):
+    """Shrink violating endpoints together, then recheck every adjacent edge.
+
+    One scalar per group across all sliders preserves signed pose cancellations,
+    caps and one-sided midline intervals containing zero. A final global
+    contraction is recorded separately if local sweeps leave any violation.
+    """
+    u,v = hard["pairs"].T
+    roots = np.unique(group)
+    active = roots[np.any(x[:,roots,:] != 0.,axis=(0,2))]
+    scales = np.ones(x.shape[1])
+    history = []
+    before = edge_limit_ratio(x,hard)
+    for _ in range(max_sweeps):
+        move = np.einsum("ps,svc->pvc",hard["weights"],x)
+        ratios = np.linalg.norm(move[:,u]-move[:,v],axis=2).max(axis=0)/hard["limits"]
+        if not np.isfinite(ratios).all():
+            raise ValueError("nonfinite edge ratio")
+        bad = ratios > 1.+1e-10
+        if not bad.any():
+            break
+        history.append(int(bad.sum()))
+        step = np.ones_like(scales)
+        factor = 1./ratios[bad]
+        np.minimum.at(step,u[bad],factor)
+        np.minimum.at(step,v[bad],factor)
+        x *= step[None,:,None]
+        scales *= step
+    audit = finalize_edge_limits(x,hard)
+    return dict(initial_max_ratio=before, violating_pairs_by_sweep=history,
+                active_groups=len(active), locally_reduced=int((scales[active]<1.).sum()),
+                local_median_scale=float(np.median(scales[active])) if len(active) else 1.,
+                global_cleanup_scale=audit["contraction"], final_ratio=audit["max_ratio_after"])
+
+
 def joint_trial(rows, weights, model, iterations=24, *, snapshots=None, row_masks=None,
-                midline=None, initial=None, edge=None, strength=0., hard_edges=None, edge_audit=None):
+                midline=None, initial=None, edge=None, strength=0., hard_edges=None, edge_audit=None, local_result=None):
     """Diagnostic projected least squares. No residual is waived for acceptance."""
     group, cap, yz = model
     n = len(group)
@@ -421,6 +456,10 @@ def joint_trial(rows, weights, model, iterations=24, *, snapshots=None, row_mask
     if not np.isfinite(x).all():
         raise ValueError("invalid joint trial")
     if hard_edges is not None:
+        if local_result is not None:
+            local = x.copy()
+            local_result["audit"] = local_edge_finish(local,hard_edges,group)
+            local_result["fields"] = local[:,group,:].copy()
         audit = finalize_edge_limits(x,hard_edges)
         if edge_audit is not None:
             edge_audit.update(audit)
@@ -561,7 +600,7 @@ def freeze_tucked_groups(rows, tucked_masks, model):
 
 
 def check_trial(rows, weights, model, stats, engine, sg, schedule, legacy, *,
-                convergence=False, row_masks=None, tucked_masks=None, rest=None, oracle=None, scoring=None, midline=None, targets=None, regularize=False, reg_convergence=False, hard_limits=False, hard_tucked=False):
+                convergence=False, row_masks=None, tucked_masks=None, rest=None, oracle=None, scoring=None, midline=None, targets=None, regularize=False, reg_convergence=False, hard_limits=False, hard_tucked=False, local_finish=False):
     start = time.perf_counter()
     # Run exactly the same trajectory for the first 24 steps. The optional
     # longer checkpoint tests iteration count alone, not a new objective.
@@ -587,9 +626,21 @@ def check_trial(rows, weights, model, stats, engine, sg, schedule, legacy, *,
             hard = build_edge_limits(sg.verts,sg.tris,protected[0],protected[1],weights,.5)
             audit = dict(fraction=.5,edge_groups=len(hard["pairs"]),
                          colors=len(hard["blocks"]),constraints=len(hard["weights"]))
+            paired = {} if local_finish else None
             snapshots["tucked_fixed_edge05"] = joint_trial(rows,weights,protected,iterations=96,
                 row_masks=row_masks,midline=midline,edge=edge,strength=.25,
-                hard_edges=hard,edge_audit=audit)
+                hard_edges=hard,edge_audit=audit,local_result=paired)
+            if paired is not None:
+                candidate = paired["fields"]
+                snapshots["tucked_local_edge05"] = candidate
+                audit_local = paired["audit"]
+                audit_local["returned_max_ratio"] = edge_limit_ratio(candidate,hard)
+                if (audit_local["returned_max_ratio"] > 1.+1e-8 or
+                        not np.isfinite(candidate).all() or np.any(candidate[:,fixed,:] != 0.) or
+                        not np.array_equal(candidate,candidate[:,model[0],:]) or
+                        np.any(np.linalg.norm(candidate,axis=2)>protected[1][None,:]+1e-8)):
+                    raise ValueError("local correction audit failed")
+                stats["hard_tucked"]["local_edge05_audit"] = audit_local
             audit["returned_max_ratio"] = edge_limit_ratio(snapshots["tucked_fixed_edge05"],hard)
             if audit["returned_max_ratio"] > 1.+1e-8:
                 raise ValueError("returned edge limit violated")
@@ -769,7 +820,7 @@ def check_trial(rows, weights, model, stats, engine, sg, schedule, legacy, *,
                     tucked_deficits_after=int((tucked & (actual > 1e-5)).sum()),
                     new_tucked_deficits=int((tucked & (gap <= 1e-5) & (actual > 1e-5)).sum()),
                     tucked_worsened=int((tucked & (actual > gap + 1e-5)).sum()))
-                if hard_tucked and step in ("tucked_fixed","tucked_fixed_edge05"):
+                if hard_tucked and step in ("tucked_fixed","tucked_fixed_edge05","tucked_local_edge05"):
                     trial["tucked_max_point_displacement"] = float(np.linalg.norm(moved[tucked],axis=1).max(initial=0.))
                     trial["tucked_max_sd_change"] = float(np.abs(after["signed_dist"][tucked]-before["signed_dist"][tucked]).max(initial=0.))
                     if (trial["tucked_max_point_displacement"] > 1e-9 or
@@ -797,7 +848,7 @@ def check_trial(rows, weights, model, stats, engine, sg, schedule, legacy, *,
                         surface, rest, oracle, scoring, pose["pose_key"])
             elif step in ("unfiltered_control", "x_freeze_control", "fixed_48_control", "outer_full", "outer_half",
                            "reg_025", "reg_1", "reg_4", "damped_24_half",
-                           "reg_025_96", "reg_025_192", "reg_025_refresh_192", "edge_cap_025", "edge_cap_05", "tucked_fixed", "tucked_fixed_edge05"):
+                           "reg_025_96", "reg_025_192", "reg_025_refresh_192", "edge_cap_025", "edge_cap_05", "tucked_fixed", "tucked_fixed_edge05", "tucked_local_edge05"):
                 metrics[step] = dict(trial=trial, vs_h9b=comparison,
                     shape_judge=judge_snapshot(sg, posed+displacement, surface,
                         rest, oracle, scoring, pose["pose_key"]))
@@ -810,6 +861,8 @@ def check_trial(rows, weights, model, stats, engine, sg, schedule, legacy, *,
                 else ("first_24","reg_025_96","edge_cap_025","edge_cap_05") if hard_limits
                 else ("first_24","reg_025","reg_025_96","reg_025_192","reg_025_refresh_192")
                 if reg_convergence else ("first_24","reg_025","reg_1","reg_4","damped_24_half"))
+        if local_finish:
+            keys += ("tucked_local_edge05",)
         stats["regularization"]["summary"] = regularization_summary(stats["poses"],keys)
     if targets is not None and not regularize:
         stats["outer"]["decision"] = outer_decision(stats["poses"],
@@ -817,7 +870,7 @@ def check_trial(rows, weights, model, stats, engine, sg, schedule, legacy, *,
     stats["trial_seconds"] = round(time.perf_counter()-start, 3)
 
 def probe(engine, sg, fields, editable, stress, schedule, *, trial=False, legacy=None,
-          convergence=False, filter_rows=False, scoring=None, midline_inequality=False, outer=False, regularize=False, reg_convergence=False, hard_limits=False, hard_tucked=False):
+          convergence=False, filter_rows=False, scoring=None, midline_inequality=False, outer=False, regularize=False, reg_convergence=False, hard_limits=False, hard_tucked=False, local_finish=False):
     names = select_sliders(fields, editable, stress, schedule)
     stats = dict(active=names, poses=[], output="H9b", mode="shadow", spacing=1.5)
     if not names:
@@ -932,7 +985,7 @@ def probe(engine, sg, fields, editable, stress, schedule, *, trial=False, legacy
     if trial:
         check_trial(rows, weights, model, stats, engine, sg, schedule, legacy,
                     convergence=convergence, row_masks=row_masks, tucked_masks=tucked_masks,
-                    rest=rest, oracle=oracle, scoring=scoring, midline=midline, targets=targets, regularize=regularize, reg_convergence=reg_convergence, hard_limits=hard_limits, hard_tucked=hard_tucked)
+                    rest=rest, oracle=oracle, scoring=scoring, midline=midline, targets=targets, regularize=regularize, reg_convergence=reg_convergence, hard_limits=hard_limits, hard_tucked=hard_tucked, local_finish=local_finish)
         return dict(stats, reason="shadow_trial_only", iterations=24)
     # The original feasibility-only mode retains its independent rejection gates.
     if blocked:
@@ -968,7 +1021,12 @@ def main():
                         help="Limit correction-edge vector change to .25 or .5 times rest edge")
     parser.add_argument("--hard-tucked", action="store_true",
                         help="Freeze every group contributing to initially tucked sample rows")
+    parser.add_argument("--tucked-local-comparison", action="store_true",
+                        help="Run tucked protection with matched global and local edge contraction")
     args = parser.parse_args()
+    if args.tucked_local_comparison:
+        args.eligible_rows = args.midline_inequality = True
+        args.spatial_regularization = args.hard_tucked = True
     if args.hard_tucked and (not args.spatial_regularization or args.hard_edge_limits or args.regularized_convergence):
         parser.error("hard tucked requires --spatial-regularization without other P4 variants")
     if args.hard_edge_limits and (not args.spatial_regularization or args.regularized_convergence):
@@ -997,7 +1055,11 @@ def main():
     run, directory = Bench._create_unique_run_dir(prefix="ws5_probe_")
     start = time.perf_counter()
     results = {}
-    summary = dict(run=run, shapes=results, source=Report.hash_file(__file__),
+    experiment = "P4d_tucked_local" if args.tucked_local_comparison else (
+        "P4d_tucked" if args.hard_tucked else "P4c_edges" if args.hard_edge_limits else "other")
+    print("WS5 experiment", experiment, flush=True)
+    summary = dict(run=run, shapes=results, experiment=experiment, options=vars(args),
+                   source=Report.hash_file(__file__),
                    solver=Report.hash_file(SolverV2.__file__), engine=fp["engine_hash"])
     verdict = "error"
     previous_workers = Converter.PARALLEL_WORKERS
@@ -1010,7 +1072,7 @@ def main():
             key = target + " / " + shape
             print("WS5 sampling", key, flush=True)
             results[key] = probe(engine, sg, fields, editable, stress, schedule, trial=True, legacy=legacy, convergence=args.convergence_check,
-                filter_rows=args.eligible_rows, scoring=pack.get("scoring", {}), midline_inequality=args.midline_inequality, outer=args.outer_relinearize, regularize=args.spatial_regularization, reg_convergence=args.regularized_convergence, hard_limits=args.hard_edge_limits, hard_tucked=args.hard_tucked)
+                filter_rows=args.eligible_rows, scoring=pack.get("scoring", {}), midline_inequality=args.midline_inequality, outer=args.outer_relinearize, regularize=args.spatial_regularization, reg_convergence=args.regularized_convergence, hard_limits=args.hard_edge_limits, hard_tucked=args.hard_tucked, local_finish=args.tucked_local_comparison)
         Converter.PARALLEL_WORKERS = 1
         Converter.WS5_OBSERVER = observe
         with tempfile.TemporaryDirectory(dir=directory) as out:
@@ -1019,6 +1081,9 @@ def main():
                 only_sliderset=sorted(entry["slidersets"] or ()))
         if failed or not results:
             raise RuntimeError("Conversion failed or no Breastplate matched")
+        if args.tucked_local_comparison and any(
+                "local_edge05_audit" not in data.get("hard_tucked",{}) for data in results.values()):
+            raise RuntimeError("Incomplete tucked/local experiment")
         verdict = "observed"
     finally:
         Converter.WS5_OBSERVER = None
@@ -1035,7 +1100,9 @@ def main():
         report = Path(directory)/"probe.json"
         report.write_text(json.dumps(summary, indent=2), encoding="utf-8")
         Report.append_experiment(os.path.join(Bench.BENCH_DIR, "experiments.jsonl"), run,
-            ("Compare frozen tucked support with and without edge .5 bound against lambda .25 96-step control"
+            ("Compare local and global edge contraction on identical frozen tucked supports"
+             if args.tucked_local_comparison else
+             "Compare frozen tucked support with and without edge .5 bound against lambda .25 96-step control"
              if args.hard_tucked else
              "Compare hard edge-vector bounds .25/.5 against lambda .25 96-step control"
              if args.hard_edge_limits else
@@ -1053,7 +1120,8 @@ def main():
              if args.convergence_check else
              "Test a bounded joint residual after H9b on the unchanged pre-stress grid"),
             "tools/ws5_probe.py, SolverV2.py, Converter.py", fp, fp, summary,
-            verdict, author="agent", task=("WS5:A2-residual-P4d-hard-tucked" if args.hard_tucked else
+            verdict, author="agent", task=("WS5:A2-residual-P4d-local" if args.tucked_local_comparison else
+                "WS5:A2-residual-P4d-hard-tucked" if args.hard_tucked else
                 "WS5:A2-residual-P4c-hard-edges" if args.hard_edge_limits else
                 "WS5:A2-residual-P4b-reg-convergence" if args.regularized_convergence else
                 "WS5:A2-residual-P4-regularize" if args.spatial_regularization else
