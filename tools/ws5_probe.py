@@ -188,7 +188,7 @@ def joint_trial(rows, weights, model, iterations=24):
     return x[:,group,:]
 
 
-def check_trial(rows, weights, model, stats, engine, sg, fields, schedule):
+def check_trial(rows, weights, model, stats, engine, sg, fields, schedule, legacy):
     start = time.perf_counter()
     x = joint_trial(rows, weights, model)
     stats["projection_seconds"] = round(time.perf_counter()-start, 3)
@@ -209,6 +209,23 @@ def check_trial(rows, weights, model, stats, engine, sg, fields, schedule):
         actual = gap + before["signed_dist"] - after["signed_dist"]
         if not np.isfinite(actual).all():
             raise ValueError("invalid trial clearance")
+        baseline = sg.verts + MorphEngine.stack_weighted_deltas(legacy, runtime, sg.verts)
+        h9 = Metrics.query_signed_distance(np.einsum("ij,ijk->ik", b, baseline[idx]), surface)
+        hgap = gap + before["signed_dist"] - h9["signed_dist"]
+        if not np.isfinite(hgap).all():
+            raise ValueError("invalid H9b clearance")
+        def distortion(mesh):
+            values = Metrics.compute_distortion(sg.verts, mesh, sg.tris)
+            return {k: float(values[k]) for k in ("spike_verts", "fold_tris", "crush",
+                    "smear", "worst_edge_stretch", "stretch_edges")}
+        metrics["vs_h9b"] = dict(
+            h9b_confirmed=int(h9["confirmed"].sum()),
+            h9b_deficits=int((hgap > 1e-5).sum()),
+            h9b_worst_gap=float(hgap.max(initial=0)),
+            introduced=int((after["confirmed"] & ~h9["confirmed"]).sum()),
+            resolved=int((~after["confirmed"] & h9["confirmed"]).sum()),
+            new_clearance_deficits=int(((hgap <= 1e-5) & (actual > 1e-5)).sum()),
+            h9b_geometry=distortion(baseline), trial_geometry=distortion(posed+displacement))
         metrics["trial"] = dict(linear_deficits=int((linear>1e-5).sum()),
             measured_deficits=int((actual>1e-5).sum()),
             newly_below_target=int(((gap<=1e-5)&(actual>1e-5)).sum()),
@@ -218,7 +235,7 @@ def check_trial(rows, weights, model, stats, engine, sg, fields, schedule):
     stats["trial_seconds"] = round(time.perf_counter()-start, 3)
 
 
-def probe(engine, sg, fields, editable, stress, schedule, *, trial=False):
+def probe(engine, sg, fields, editable, stress, schedule, *, trial=False, legacy=None):
     names = select_sliders(fields, editable, stress, schedule)
     stats = dict(active=names, poses=[], output="H9b", mode="shadow", spacing=1.5)
     if not names:
@@ -275,7 +292,7 @@ def probe(engine, sg, fields, editable, stress, schedule, *, trial=False):
         rows.append((ids.astype(np.int32), bary, normals, gap))
     stats.update(rows=total, beyond_bounds=blocked)
     if trial:
-        check_trial(rows, weights, model, stats, engine, sg, fields, schedule)
+        check_trial(rows, weights, model, stats, engine, sg, fields, schedule, legacy)
         return dict(stats, reason="shadow_trial_only", iterations=24)
     # The original feasibility-only mode retains its independent rejection gates.
     if blocked:
@@ -316,12 +333,12 @@ def main():
     try:
         bases = Bench._resolve_sweep_bases("BustierXL,PlusOnBaphomet")
         _, schedule = Bench.build_sweep_schedule(bases, step=0.1)
-        def observe(engine, sg, fields, editable, stress, target, shape):
+        def observe(engine, sg, fields, editable, stress, target, shape, legacy=None):
             if "breastplate (bouncy)" not in (target + " " + shape).lower():
                 return
             key = target + " / " + shape
             print("WS5 sampling", key, flush=True)
-            results[key] = probe(engine, sg, fields, editable, stress, schedule, trial=True)
+            results[key] = probe(engine, sg, fields, editable, stress, schedule, trial=True, legacy=legacy)
         Converter.PARALLEL_WORKERS = 1
         Converter.WS5_OBSERVER = observe
         with tempfile.TemporaryDirectory(dir=directory) as out:
@@ -346,9 +363,9 @@ def main():
         report = Path(directory)/"probe.json"
         report.write_text(json.dumps(summary, indent=2), encoding="utf-8")
         Report.append_experiment(os.path.join(Bench.BENCH_DIR, "experiments.jsonl"), run,
-            "Measure joint bounded corrections on the same samples across both sweep bases",
+            "Compare joint trial to completed H9b stress corrections on identical samples",
             "tools/ws5_probe.py, SolverV2.py, Converter.py", fp, fp, summary,
-            verdict, author="agent", task="WS5:A2-joint", notes=" ".join(sys.argv))
+            verdict, author="agent", task="WS5:A2-vs-h9b", notes=" ".join(sys.argv))
         print("WS5 report", report)
         for key, data in results.items():
             print(key, data["reason"], "beyond bounds", data.get("beyond_bounds"))

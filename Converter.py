@@ -1059,9 +1059,7 @@ def process_sliderset(
             if sg.is_body:
                 continue
             if WS5_OBSERVER is not None:
-                import copy
-                WS5_OBSERVER(engine, copy.deepcopy(sg), {s: d.copy() for s, d in shape_deltas[t_name].items()},
-                             set(editable_sliders[t_name]), stress_poses, t_name, target_to_shape[t_name])
+                ws5_start = {s: d.copy() for s, d in shape_deltas[t_name].items()}
             t_stress = time.perf_counter()
             moved, rem = run_stress_rounds(
                 engine, sg, shape_deltas[t_name], editable_sliders[t_name], stress_poses,
@@ -1087,6 +1085,12 @@ def process_sliderset(
                     )
                     moved += moved2
             shape_stress_s[t_name] = time.perf_counter() - t_stress
+            if WS5_OBSERVER is not None:
+                import copy
+                WS5_OBSERVER(engine, copy.deepcopy(sg), ws5_start, set(editable_sliders[t_name]),
+                             stress_poses, t_name, target_to_shape[t_name],
+                             {s: d.copy() for s, d in shape_deltas[t_name].items()})
+                del ws5_start
             stress_moved_total += moved
             remaining_total += rem
         if shape_stress_s:
