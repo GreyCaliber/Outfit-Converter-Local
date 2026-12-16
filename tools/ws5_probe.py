@@ -1,0 +1,206 @@
+"""WS5 read-only feasibility probe. Only H9b writes to the temporary output."""
+import argparse
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import time
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT), str(ROOT / "bench")]
+import Bench
+import Converter
+import Metrics
+import MorphEngine
+import Report
+import SolverV2
+
+
+def samples(verts, tris, spacing=1.5):
+    """Vertex rows plus a posed barycentric grid including edges and centroids."""
+    tri = np.asarray(tris, dtype=np.int32)
+    pts = verts[tri]
+    lengths = np.linalg.norm(pts - np.roll(pts, 1, axis=1), axis=2).max(axis=1)
+    counts = np.maximum(2, np.ceil(lengths / spacing)).astype(int)
+    if counts.max(initial=0) > 64 or np.sum((counts+1)*(counts+2)//2) > 150000:
+        raise ValueError("posed grid exceeds probe budget")
+    ids = [np.repeat(np.arange(len(verts), dtype=np.int32)[:, None], 3, axis=1)]
+    bary = [np.tile([1., 0., 0.], (len(verts), 1))]
+    for k in np.unique(counts):
+        faces = tri[counts == k]
+        grid = [(i/k, j/k, (k-i-j)/k) for i in range(k+1) for j in range(k-i+1)
+                if max(i, j, k-i-j) < k]
+        if k % 3:
+            grid.append((1/3,)*3)
+        ids.append(np.repeat(faces, len(grid), axis=0))
+        bary.append(np.tile(grid, (len(faces), 1)))
+    return np.concatenate(ids), np.concatenate(bary)
+
+
+def measure(points, surface):
+    q = Metrics.query_signed_distance(points, surface)
+    tri = surface.tris[q["nearest_tri"]]
+    a, b, c = (surface.verts[tri[:, i], None, :] for i in range(3))
+    _, u, v, w = Metrics.closest_points_on_triangles(points, a, b, c)
+    normals = Metrics.normalize_rows(np.einsum("ij,ijk->ik", np.hstack((u,v,w)), surface.vert_normals[tri]))
+    bad = np.linalg.norm(normals, axis=1) < 0.5
+    normals[bad] = surface.face_normals[q["nearest_tri"][bad]]
+    return q["signed_dist"], normals
+
+
+def locks(engine, sg):
+    v, t, b = sg.verts, sg.topo, sg.binding
+    locked = ~b["can_push"].copy()
+    for mask in (engine._get_cleav_knot_mask(v,t), engine._get_cleav_ribbon_mask(v,t),
+                 engine._get_cleav_bridge_components(v,t)[0], engine._front_chest_mask(v)):
+        if mask is not None:
+            locked |= mask
+    for idx in b["active_charms"] if b["active_charms"] is not None else t["rigid_charms"]:
+        locked[idx] = True
+    for idx, _, _ in b["extremity_zones"]:
+        locked[idx] = True
+    if t["seam_flat_idx"] is not None:
+        locked[t["seam_flat_idx"]] = True
+    for idx in engine._get_tube_couples(v,t,b,sg.normals) or ():
+        locked[idx] = True
+    return locked
+
+
+def select_sliders(fields, editable, stress, schedule):
+    excluded = {"BVoreL", "BVoreR", "Giant belly (coldsteelj)", "SSBBW WGBelly", "Vore prey belly"}
+    for pose in stress:
+        if pose["name"] not in {"BustierXL", "WinterOnBustier", "PlusOnBaphomet"}:
+            excluded.update(pose["targets"])
+    scores = {}
+    for name in sorted(set(fields).intersection(editable) - excluded):
+        peak = max(abs(p["weights"].get(name, 0.)) for p in schedule)
+        if peak >= 0.05:
+            scores[name] = peak * float(np.linalg.norm(fields[name], axis=1).max())
+    return sorted((s for s in scores if scores[s] > 0), key=lambda s: (-scores[s], s))[:15]
+
+
+def probe(engine, sg, fields, editable, stress, schedule):
+    names = select_sliders(fields, editable, stress, schedule)
+    stats = dict(active=names, poses=[], output="H9b", mode="shadow", spacing=1.5)
+    if not names:
+        return dict(stats, reason="no_active_sliders")
+    locked = locks(engine, sg)
+    stats["locked_vertices"] = int(locked.sum())
+    weights = np.array([[p["weights"].get(s, 0.) for s in names] for p in schedule])
+    ref = engine.ref
+    rest = Metrics.prepare_body_surface(ref.base_verts, ref.base_tri_arr, ref.base_normals)
+    # Conservative local cap for the feasibility screen. Each slider is
+    # limited to half a local average edge and at most two units.
+    cap = np.where(locked, 0., np.minimum(2., 0.5*sg.topo["avg_edge_len"]))
+    rows = []
+    total = 0
+    blocked = 0
+    for i, pose in enumerate(schedule):
+        w = pose["weights"]
+        body = ref.base_verts + MorphEngine.stack_weighted_deltas(ref.body_eval_deltas, w, ref.base_verts)
+        surf = Metrics.prepare_body_surface(body, ref.base_tri_arr)
+        posed = sg.verts + MorphEngine.stack_weighted_deltas(fields, w, sg.verts)
+        ids, bary = samples(posed, sg.tris)
+        pts = np.einsum("ij,ijk->ik", bary, posed[ids])
+        original = np.einsum("ij,ijk->ik", bary, sg.verts[ids])
+        rest_sd = Metrics.query_signed_distance(original, rest)["signed_dist"]
+        sd, normals = measure(pts, surf)
+        target = SolverV2.clearance_targets(rest_sd, (bary*sg.binding["target_clearance"][ids]).sum(axis=1))
+        gap = target - sd
+        if not np.isfinite(gap).all():
+            raise ValueError("nonfinite clearance")
+        capacity = (bary*cap[ids]).sum(axis=1)*np.abs(weights[i]).sum()
+        bad = gap > 1e-5
+        impossible = gap > capacity + 1e-5
+        blocked += int(impossible.sum())
+        nv = len(sg.verts)
+        stats["poses"].append(dict(pose=pose["pose_key"], vertices=nv, face_rows=len(ids)-nv,
+            vertex_deficits=int(bad[:nv].sum()), face_deficits=int(bad[nv:].sum()),
+            locked_deficits=int((bad & (capacity == 0)).sum()), beyond_bounds=int(impossible.sum()),
+            worst_gap=round(float(gap.max(initial=0)), 5)))
+        total += len(ids)
+        if not blocked and total <= 300000:
+            rows.append((np.full(len(ids), i), ids, bary, normals, sd, target))
+        else:
+            rows.clear()
+    stats.update(rows=total, beyond_bounds=blocked)
+    if blocked:
+        return dict(stats, reason="row_exceeds_delta_bounds")
+    if total > 300000:
+        return dict(stats, reason="projection_row_budget")
+    arrays = [np.concatenate(col) for col in zip(*rows)]
+    bounds = np.broadcast_to(cap, (len(names), len(cap)))
+    result = SolverV2.solve_linearized_clearance(weights, *arrays, bounds > 0, bounds, max_sweeps=3)
+    return dict(stats, reason=result.reason, sweeps=result.sweeps,
+                before=result.max_violation_before, after=result.max_violation_after)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--expect-engine", required=True)
+    args = parser.parse_args()
+    fp = Report.build_fingerprint()
+    if fp["engine_hash"][:6] != args.expect_engine:
+        raise SystemExit("Engine mismatch: " + fp["engine_hash"])
+    if Converter.PROFILE_FIRST_OSP:
+        raise SystemExit("Disable profiling for isolated diagnostics")
+    pack = Bench.load_test_pack()
+    subset = dict(pack, osps=[e for e in pack["osps"] if "steel p armor" in
+                  (e if isinstance(e,str) else e["path"]).lower()])
+    entry, = Bench.normalize_test_entries(subset)
+    if Converter.resolve_osp_input(entry["orig_osp"])[2]:
+        raise SystemExit("Expected original OSP")
+    run, directory = Bench._create_unique_run_dir(prefix="ws5_probe_")
+    start = time.perf_counter()
+    results = {}
+    summary = dict(run=run, shapes=results, source=Report.hash_file(__file__),
+                   solver=Report.hash_file(SolverV2.__file__), engine=fp["engine_hash"])
+    verdict = "error"
+    previous_workers = Converter.PARALLEL_WORKERS
+    try:
+        bases = Bench._resolve_sweep_bases("BustierXL,PlusOnBaphomet")
+        _, schedule = Bench.build_sweep_schedule(bases, step=0.1)
+        def observe(engine, sg, fields, editable, stress, target, shape):
+            if "breastplate" not in (target + " " + shape).lower():
+                return
+            key = target + " / " + shape
+            print("WS5 sampling", key, flush=True)
+            results[key] = probe(engine, sg, fields, editable, stress, schedule)
+        Converter.PARALLEL_WORKERS = 1
+        Converter.WS5_OBSERVER = observe
+        with tempfile.TemporaryDirectory(dir=directory) as out:
+            failed = Converter.main(mods=[entry["orig_osp"]], force_fresh=True, no_mo2=True,
+                out_dir_overrides={entry["orig_mod"]: os.path.join(out,"converted")},
+                only_sliderset=sorted(entry["slidersets"] or ()))
+        if failed or not results:
+            raise RuntimeError("Conversion failed or no Breastplate matched")
+        verdict = "observed"
+    finally:
+        Converter.WS5_OBSERVER = None
+        Converter.PARALLEL_WORKERS = previous_workers
+        if sys.platform == 'win32':
+            import subprocess
+            try:
+                summary['peak_working_set_bytes'] = int(subprocess.check_output(
+                    ['powershell.exe', '-NoProfile', '-Command',
+                     f'(Get-Process -Id {os.getpid()}).PeakWorkingSet64'], text=True, timeout=10))
+            except (OSError, ValueError, subprocess.SubprocessError):
+                summary['peak_working_set_bytes'] = None
+        summary["seconds"] = round(time.perf_counter()-start, 2)
+        report = Path(directory)/"probe.json"
+        report.write_text(json.dumps(summary, indent=2), encoding="utf-8")
+        Report.append_experiment(os.path.join(Bench.BENCH_DIR, "experiments.jsonl"), run,
+            "Measure bounded joint clearance feasibility before any candidate writes",
+            "tools/ws5_probe.py, SolverV2.py, Converter.py", fp, fp, summary,
+            verdict, author="agent", task="WS5:A2", notes=" ".join(sys.argv))
+        print("WS5 report", report)
+        for key, data in results.items():
+            print(key, data["reason"], "beyond bounds", data.get("beyond_bounds"))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

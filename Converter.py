@@ -749,6 +749,10 @@ def _pose_key(ver, s_dict, pose):
     return tuple(ver.get(s, 0) for s in sorted(pose["weights"]) if s in s_dict)
 
 
+# Optional serial WS5 diagnostic. Production conversions leave this unset.
+WS5_OBSERVER = None
+
+
 def run_stress_rounds(engine, sg, s_dict, edit_set, stress_poses, ver, seen):
     """Two-round stacked calibration for one shape. Returns (first_round_moved, last_round_remaining)."""
     first_moved, round_rem = 0, 0
@@ -1054,6 +1058,10 @@ def process_sliderset(
         for t_name, sg in bindings.items():
             if sg.is_body:
                 continue
+            if WS5_OBSERVER is not None:
+                import copy
+                WS5_OBSERVER(engine, copy.deepcopy(sg), {s: d.copy() for s, d in shape_deltas[t_name].items()},
+                             set(editable_sliders[t_name]), stress_poses, t_name, target_to_shape[t_name])
             t_stress = time.perf_counter()
             moved, rem = run_stress_rounds(
                 engine, sg, shape_deltas[t_name], editable_sliders[t_name], stress_poses,
