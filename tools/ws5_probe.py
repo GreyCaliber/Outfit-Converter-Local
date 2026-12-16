@@ -40,7 +40,7 @@ def samples(verts, tris, spacing=1.5):
     return np.concatenate(ids), np.concatenate(bary)
 
 
-def measure(points, surface):
+def measure(points, surface, *, return_tri=False):
     q = Metrics.query_signed_distance(points, surface)
     tri = surface.tris[q["nearest_tri"]]
     a, b, c = (surface.verts[tri[:, i], None, :] for i in range(3))
@@ -48,7 +48,8 @@ def measure(points, surface):
     normals = Metrics.normalize_rows(np.einsum("ij,ijk->ik", np.hstack((u,v,w)), surface.vert_normals[tri]))
     bad = np.linalg.norm(normals, axis=1) < 0.5
     normals[bad] = surface.face_normals[q["nearest_tri"][bad]]
-    return q["signed_dist"], normals, q["confirmed"]
+    result = (q["signed_dist"], normals, q["confirmed"])
+    return (*result, q["nearest_tri"]) if return_tri else result
 
 
 def lock_masks(engine, sg):
@@ -159,7 +160,24 @@ def select_sliders(fields, editable, stress, schedule):
     return sorted((s for s in scores if scores[s] > 0), key=lambda s: (-scores[s], s))[:15]
 
 
-def joint_trial(rows, weights, model, iterations=24, *, snapshots=None):
+def eligible_rows(ids, bary, rest_sd, oracle, hit_z, *, exclude_overhang=True,
+                  overhang_dz=Metrics.DEFAULT_OVERHANG_DZ):
+    """Select training rows only; keep every tucked row for R7 preservation.
+
+    Match the oracle's vertex/edge/face eligibility by the positive
+    barycentric support. The overhang rule uses body triangle rest Z, as in
+    the judge. Exterior rows excluded here remain in the raw recheck.
+    """
+    support_ok = np.all(oracle["vert_ok"][ids] | (bary <= 0.), axis=1)
+    start_z = (bary * oracle["rest_body_z"][ids]).sum(axis=1)
+    region_ok = (np.abs(hit_z-start_z) <= overhang_dz
+                 if exclude_overhang else np.ones(len(ids), dtype=bool))
+    tucked = rest_sd < -.05
+    keep = tucked | (support_ok & region_ok)
+    return keep, support_ok, region_ok, tucked
+
+
+def joint_trial(rows, weights, model, iterations=24, *, snapshots=None, row_masks=None):
     """Diagnostic projected least squares. No residual is waived for acceptance."""
     group, cap, yz = model
     n = len(group)
@@ -167,16 +185,23 @@ def joint_trial(rows, weights, model, iterations=24, *, snapshots=None):
     # Diagonal majorizer from Cauchy-Schwarz, using sum(bary) = 1
     # and unit normals. Same step scale on all axes of each vector.
     denom = np.zeros(x.shape[:2])
-    for w, (idx, b, normal, gap) in zip(weights, rows):
-        mass = np.bincount(group[idx].ravel(), weights=b.ravel(), minlength=n)
+    if row_masks is None:
+        row_masks = [None] * len(rows)
+    if len(row_masks) != len(rows):
+        raise ValueError("row mask count mismatch")
+    for w, (idx, b, normal, gap), mask in zip(weights, rows, row_masks):
+        mass_b = b if mask is None else b * mask[:,None]
+        mass = np.bincount(group[idx].ravel(), weights=mass_b.ravel(), minlength=n)
         denom += np.outer(np.abs(w)*np.abs(w).sum(), mass)
     for step in range(1, iterations+1):
         grad = np.zeros_like(x)
-        for w, (idx, b, normal, gap) in zip(weights, rows):
+        for w, (idx, b, normal, gap), mask in zip(weights, rows, row_masks):
             u = group[idx]
             move = np.einsum("s,svc->vc", w, x)
             predicted = np.einsum("ij,ijc,ic->i", b, move[u], normal)
             residual = np.maximum(gap-predicted, 0.)
+            if mask is not None:
+                residual *= mask
             pooled = np.stack([np.bincount(u.ravel(), weights=(b*(residual*axis)[:,None]).ravel(),
                                             minlength=n) for axis in normal.T], axis=1)
             grad += w[:,None,None]*pooled
@@ -208,13 +233,34 @@ def residual_summary(gap):
                     if len(positive) else [0., 0., 0.])
 
 
-def check_trial(rows, weights, model, stats, engine, sg, schedule, legacy, *, convergence=False):
+def judge_snapshot(sg, posed, surface, rest, oracle, scoring, pose_key):
+    """Independent judge on this shape's own topology (no outfit zap context)."""
+    score = Metrics.score_shape_pose(sg.verts, posed, sg.tris, surface, oracle,
+        rest_body_surf=rest, pose_key=pose_key,
+        eps=float(scoring.get("eps", Metrics.DEFAULT_VISIBILITY_EPS)),
+        contact_r=float(scoring.get("contact_r", Metrics.DEFAULT_CONTACT_R)),
+        float_margin=float(scoring.get("float_margin", Metrics.DEFAULT_FLOAT_MARGIN)),
+        exclude_overhang=bool(scoring.get("exclude_overhang", True)),
+        overhang_dz=float(scoring.get("overhang_dz", Metrics.DEFAULT_OVERHANG_DZ)))
+    return {k: getattr(score, k) for k in ("pen_confirmed", "pen_tris", "body_poke",
+            "pen_max", "pen_p99", "spike_verts", "fold_tris", "crush", "smear",
+            "stretch_edges", "worst_edge_stretch", "mid_cross", "float_n")}
+
+
+def check_trial(rows, weights, model, stats, engine, sg, schedule, legacy, *,
+                convergence=False, row_masks=None, tucked_masks=None, rest=None, oracle=None, scoring=None):
     start = time.perf_counter()
     # Run exactly the same trajectory for the first 24 steps. The optional
     # longer checkpoint tests iteration count alone, not a new objective.
     snapshots = {24: None, 192: None} if convergence else {24: None}
-    joint_trial(rows, weights, model, iterations=max(snapshots), snapshots=snapshots)
+    joint_trial(rows, weights, model, iterations=max(snapshots), snapshots=snapshots, row_masks=row_masks)
     stats["projection_seconds"] = round(time.perf_counter()-start, 3)
+    if row_masks is not None:
+        control_start = time.perf_counter()
+        control = joint_trial(rows, weights, model, iterations=24)
+        stats["unfiltered_control_seconds"] = round(time.perf_counter()-control_start, 3)
+        stats["unfiltered_control_max_added_delta"] = float(np.linalg.norm(control,axis=2).max())
+        snapshots["unfiltered_24"] = control
     stats["max_added_delta"] = float(np.linalg.norm(snapshots[24],axis=2).max())
     if convergence:
         stats["convergence"] = dict(checkpoints=list(snapshots),
@@ -226,7 +272,7 @@ def check_trial(rows, weights, model, stats, engine, sg, schedule, legacy, *, co
         values = Metrics.compute_distortion(sg.verts, mesh, sg.tris)
         return {k: float(values[k]) for k in ("spike_verts", "fold_tris", "crush",
                 "smear", "worst_edge_stretch", "stretch_edges")}
-    for pose, w, row, metrics in zip(schedule, weights, rows, stats["poses"]):
+    for i, (pose, w, row, metrics) in enumerate(zip(schedule, weights, rows, stats["poses"])):
         idx, b, normal, gap = row
         runtime = pose["weights"]
         body = ref.base_verts + MorphEngine.stack_weighted_deltas(ref.body_eval_deltas, runtime, ref.base_verts)
@@ -235,6 +281,9 @@ def check_trial(rows, weights, model, stats, engine, sg, schedule, legacy, *, co
         pts = np.einsum("ij,ijk->ik", b, posed[idx])
         before = Metrics.query_signed_distance(pts, surface)
         base_geometry = distortion(posed)
+        if oracle is not None:
+            metrics["shape_judge"] = {"h9b": judge_snapshot(sg, posed, surface,
+                rest, oracle, scoring, pose["pose_key"]), "scope": "shape_only_no_zap_context"}
         if convergence:
             metrics["convergence"] = {"baseline": residual_summary(gap), "checkpoints": {}}
         for step, x in snapshots.items():
@@ -259,16 +308,30 @@ def check_trial(rows, weights, model, stats, engine, sg, schedule, legacy, *, co
                 confirmed_before=int(before["confirmed"].sum()), confirmed_after=int(after["confirmed"].sum()),
                 new_confirmed=int((~before["confirmed"] & after["confirmed"]).sum()),
                 worst_gap_after=float(actual.max(initial=0)))
+            if tucked_masks is not None:
+                tucked = tucked_masks[i]
+                trial.update(tucked_deficits_before=int((tucked & (gap > 1e-5)).sum()),
+                    tucked_deficits_after=int((tucked & (actual > 1e-5)).sum()),
+                    new_tucked_deficits=int((tucked & (gap <= 1e-5) & (actual > 1e-5)).sum()),
+                    tucked_worsened=int((tucked & (actual > gap + 1e-5)).sum()))
             if step == 24:
                 metrics["vs_h9b"] = comparison
                 metrics["trial"] = trial
+                if oracle is not None:
+                    metrics["shape_judge"]["trial"] = judge_snapshot(sg, posed+displacement,
+                        surface, rest, oracle, scoring, pose["pose_key"])
+            elif step == "unfiltered_24":
+                metrics["unfiltered_control"] = dict(trial=trial, vs_h9b=comparison,
+                    shape_judge=judge_snapshot(sg, posed+displacement, surface,
+                        rest, oracle, scoring, pose["pose_key"]))
             if convergence:
                 metrics["convergence"]["checkpoints"][str(step)] = dict(
                     linear=residual_summary(linear), measured=residual_summary(actual),
                     trial=trial, vs_h9b=comparison)
     stats["trial_seconds"] = round(time.perf_counter()-start, 3)
 
-def probe(engine, sg, fields, editable, stress, schedule, *, trial=False, legacy=None, convergence=False):
+def probe(engine, sg, fields, editable, stress, schedule, *, trial=False, legacy=None,
+          convergence=False, filter_rows=False, scoring=None):
     names = select_sliders(fields, editable, stress, schedule)
     stats = dict(active=names, poses=[], output="H9b", mode="shadow", spacing=1.5)
     if not names:
@@ -289,6 +352,23 @@ def probe(engine, sg, fields, editable, stress, schedule, *, trial=False, legacy
         singular_values=singular.tolist())
     ref = engine.ref
     rest = Metrics.prepare_body_surface(ref.base_verts, ref.base_tri_arr, ref.base_normals)
+    scoring = scoring or {}
+    oracle = None
+    row_masks = None
+    tucked_masks = None
+    if filter_rows:
+        if not trial:
+            raise ValueError("row filtering requires shadow trial")
+        oracle = Metrics.build_rest_oracle(sg.verts, sg.tris, rest,
+            eps_rest=float(scoring.get("eps_rest", Metrics.DEFAULT_EPS_REST)))
+        row_masks = []
+        tucked_masks = []
+        stats["objective_rows"] = "rest_oracle_and_overhang_with_tucked_preserved"
+        stats["judge_settings"] = dict(
+            eps_rest=float(scoring.get("eps_rest", Metrics.DEFAULT_EPS_REST)),
+            eps=float(scoring.get("eps", Metrics.DEFAULT_VISIBILITY_EPS)),
+            exclude_overhang=bool(scoring.get("exclude_overhang", True)),
+            overhang_dz=float(scoring.get("overhang_dz", Metrics.DEFAULT_OVERHANG_DZ)))
     # Conservative local cap for the feasibility screen. Each slider is
     # limited to half a local average edge and at most two units.
     cap = np.where(locked, 0., np.minimum(2., 0.5*sg.topo["avg_edge_len"]))
@@ -313,7 +393,7 @@ def probe(engine, sg, fields, editable, stress, schedule, *, trial=False, legacy
         pts = np.einsum("ij,ijk->ik", bary, posed[ids])
         original = np.einsum("ij,ijk->ik", bary, sg.verts[ids])
         rest_sd = Metrics.query_signed_distance(original, rest)["signed_dist"]
-        sd, normals, confirmed = measure(pts, surf)
+        sd, normals, confirmed, nearest = measure(pts, surf, return_tri=True)
         target = SolverV2.clearance_targets(rest_sd, (bary*sg.binding["target_clearance"][ids]).sum(axis=1))
         gap = target - sd
         if not np.isfinite(gap).all():
@@ -331,13 +411,31 @@ def probe(engine, sg, fields, editable, stress, schedule, *, trial=False, legacy
                               np.minimum(2., .5*sg.topo["avg_edge_len"]), masks, model, confirmed, rest_sd),
             **audit_bounds(masks, ids, bary, np.minimum(2., 0.5*sg.topo["avg_edge_len"]),
                            np.abs(weights[i]).sum(), gap, sd, rest_sd, confirmed)))
+        if filter_rows:
+            if len(rest.tri_centers) != len(surf.tri_centers):
+                raise ValueError("overhang filter requires matching body topology")
+            mask, support_ok, region_ok, tucked = eligible_rows(ids, bary, rest_sd,
+                oracle, rest.tri_centers[nearest, 2],
+                exclude_overhang=stats["judge_settings"]["exclude_overhang"],
+                overhang_dz=stats["judge_settings"]["overhang_dz"])
+            row_masks.append(mask)
+            tucked_masks.append(tucked)
+            stats["poses"][-1]["objective_rows"] = dict(
+                kept=int(mask.sum()), excluded=int((~mask).sum()),
+                excluded_deficits=int((~mask & bad).sum()),
+                excluded_confirmed=int((~mask & confirmed).sum()),
+                oracle_rejected_exterior=int((~support_ok & ~tucked).sum()),
+                overhang_exterior=int((~region_ok & ~tucked).sum()),
+                tucked_preserved=int(tucked.sum()))
         total += len(ids)
         if total > 650000:
             return dict(stats, reason="trial_memory_guard", rows=total)
         rows.append((ids.astype(np.int32), bary, normals, gap))
     stats.update(rows=total, beyond_bounds=blocked)
     if trial:
-        check_trial(rows, weights, model, stats, engine, sg, schedule, legacy, convergence=convergence)
+        check_trial(rows, weights, model, stats, engine, sg, schedule, legacy,
+                    convergence=convergence, row_masks=row_masks, tucked_masks=tucked_masks,
+                    rest=rest, oracle=oracle, scoring=scoring)
         return dict(stats, reason="shadow_trial_only", iterations=24)
     # The original feasibility-only mode retains its independent rejection gates.
     if blocked:
@@ -359,7 +457,11 @@ def main():
     parser.add_argument("--expect-engine", required=True)
     parser.add_argument("--convergence-check", action="store_true",
                         help="Remeasure the same bounded trial at 24 and 192 iterations")
+    parser.add_argument("--eligible-rows", action="store_true",
+                        help="Filter objective rows using rest oracle and overhang; retain R7 tucked constraints")
     args = parser.parse_args()
+    if args.eligible_rows and args.convergence_check:
+        parser.error("isolate row filtering from iteration-count experiment")
     fp = Report.build_fingerprint()
     if fp["engine_hash"][:6] != args.expect_engine:
         raise SystemExit("Engine mismatch: " + fp["engine_hash"])
@@ -386,7 +488,8 @@ def main():
                 return
             key = target + " / " + shape
             print("WS5 sampling", key, flush=True)
-            results[key] = probe(engine, sg, fields, editable, stress, schedule, trial=True, legacy=legacy, convergence=args.convergence_check)
+            results[key] = probe(engine, sg, fields, editable, stress, schedule, trial=True, legacy=legacy, convergence=args.convergence_check,
+                filter_rows=args.eligible_rows, scoring=pack.get("scoring", {}))
         Converter.PARALLEL_WORKERS = 1
         Converter.WS5_OBSERVER = observe
         with tempfile.TemporaryDirectory(dir=directory) as out:
@@ -411,11 +514,14 @@ def main():
         report = Path(directory)/"probe.json"
         report.write_text(json.dumps(summary, indent=2), encoding="utf-8")
         Report.append_experiment(os.path.join(Bench.BENCH_DIR, "experiments.jsonl"), run,
-            ("Compare 24 and 192 iterations of the same bounded residual after H9b"
+            ("Test oracle and overhang training-row filtering after H9b at 24 iterations"
+             if args.eligible_rows else
+             "Compare 24 and 192 iterations of the same bounded residual after H9b"
              if args.convergence_check else
              "Test a bounded joint residual after H9b on the unchanged pre-stress grid"),
             "tools/ws5_probe.py, SolverV2.py, Converter.py", fp, fp, summary,
-            verdict, author="agent", task="WS5:A2-residual-P1" if args.convergence_check else "WS5:A2-residual", notes=" ".join(sys.argv))
+            verdict, author="agent", task=("WS5:A2-residual-P2-rows" if args.eligible_rows else
+                "WS5:A2-residual-P1" if args.convergence_check else "WS5:A2-residual"), notes=" ".join(sys.argv))
         print("WS5 report", report)
         for key, data in results.items():
             print(key, data["reason"], "beyond bounds", data.get("beyond_bounds"))
@@ -424,3 +530,4 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
+
