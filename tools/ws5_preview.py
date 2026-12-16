@@ -1,0 +1,95 @@
+"""Pure geometry preview and compact reports for WS5; no asset writes."""
+import json
+from pathlib import Path
+
+import numpy as np
+
+MEASURES = ("pen_confirmed", "pen_tris", "body_poke", "spike_verts", "fold_tris",
+            "crush", "smear", "mid_cross")
+
+
+def write_obj(path, body, body_tris, cloth, cloth_tris):
+    """Separate body/cloth objects in original coordinates, with distinct colors."""
+    with Path(path).open("w", encoding="ascii") as f:
+        f.write("# WS5 diagnostic mesh; not a game asset\nmtllib preview.mtl\n")
+        offset = 1
+        for name, verts, tris in (("body",body,body_tris),("cloth",cloth,cloth_tris)):
+            verts, tris = np.asarray(verts),np.asarray(tris)
+            if (verts.ndim != 2 or verts.shape[1] != 3 or tris.ndim != 2 or
+                    tris.shape[1] != 3 or not np.isfinite(verts).all() or
+                    tris.min(initial=0)<0 or tris.max(initial=-1)>=len(verts)):
+                raise ValueError("Invalid visual preview geometry")
+            f.write(f"o {name}\nusemtl {name}\n")
+            np.savetxt(f,verts,fmt="v %.9g %.9g %.9g")
+            np.savetxt(f,tris.astype(np.int64)+offset,fmt="f %d %d %d")
+            offset += len(verts)
+
+
+def preview_rank(key, info):
+    """Prefer accepted trials, then endpoint/sweep clearance (not adoption)."""
+    keys = ("pen_confirmed","pen_tris","body_poke")
+    return (not info["accepted"], *(info["endpoint_totals"][k] for k in keys),
+            *(info["judge_totals"][k] for k in keys),key)
+
+
+def export_preview(directory, sg, schedule, baseline, weights, report, fields, poses):
+    directory = Path(directory)
+    directory.mkdir(exist_ok=False)
+    (directory/"preview.mtl").write_text(
+        "newmtl body\nKd 0.72 0.43 0.28\nKa 0.2 0.2 0.2\n\n"
+        "newmtl cloth\nKd 0.12 0.36 0.58\nKa 0.2 0.2 0.2\n",encoding="ascii")
+    key = min(fields,key=lambda k:preview_rank(k,report["scales"][k])) if fields else None
+    manifest = {"purpose":"visual inspection only; no BodySlide or game output",
+                "candidate":key,"accepted":bool(key and report["scales"][key]["accepted"]),
+                "poses":[]}
+    for pose,base,w,entry in zip(schedule,baseline,weights,poses):
+        if float(pose["t"]) not in (.7,1.):
+            continue
+        name = "".join(c if c.isalnum() or c in "-_." else "_" for c in pose["pose_key"])
+        body = base["surface"]
+        baseline_name = name+"__H9b.obj"
+        write_obj(directory/baseline_name,body.verts,body.tris,base["posed"],sg.tris)
+        item = dict(pose=pose["pose_key"],baseline=baseline_name,
+                    baseline_metrics={k:entry["shape_judge"]["h9b"][k] for k in MEASURES})
+        if key:
+            status = "accepted_shadow" if manifest["accepted"] else "REJECTED"
+            candidate_name = name+"__"+key+"__"+status+".obj"
+            move = np.einsum("s,svc->vc",w,fields[key])
+            write_obj(directory/candidate_name,body.verts,body.tris,base["posed"]+move,sg.tris)
+            item.update(candidate=candidate_name,
+                        candidate_metrics={k:entry[key]["shape_judge"][k] for k in MEASURES})
+        manifest["poses"].append(item)
+    (directory/"manifest.json").write_text(json.dumps(manifest,indent=2),encoding="utf-8")
+    return manifest
+
+
+def compact_report(summary):
+    """Preserve actionable results, avoid duplicating the full pose ledger."""
+    result = {k:v for k,v in summary.items() if k not in ("shapes","options")}
+    result["detail_file"] = "probe.json"
+    result["shapes"] = {}
+    for name,data in summary.get("shapes",{}).items():
+        item = {k:data[k] for k in ("reason","rows","beyond_bounds","weight_matrix",
+                    "lock_counts_overlapping","anchor") if k in data}
+        reg = data.get("regional")
+        if reg:
+            item.update(selected=reg["selected"],h9b_totals=reg["h9b_totals"],
+                        seconds=reg.get("seconds"),scales=reg["scales"],
+                        solvers=reg.get("solvers",{"local":reg.get("solver")}))
+            if "preview" in reg:
+                item["preview"] = reg["preview"]
+            access = reg.get("vertex_access",{})
+            if access:
+                item["vertex_access_totals"] = {k:sum(v[k] for v in access.values())
+                    for k in ("eligible","fixed_before_tuck","tuck_support_only","movable")}
+                item["cannot_push_reasons"] = {}
+                for v in access.values():
+                    for k,n in v.get("cannot_push_reasons",{}).items():
+                        item["cannot_push_reasons"][k] = item["cannot_push_reasons"].get(k,0)+n
+                item["vertex_access_endpoints"] = {k:v for k,v in access.items() if k.endswith("@1")}
+        else:
+            # Old experiment types may have different schemas. Keep the
+            # non-pose summaries, with full data available in probe.json.
+            item.update({k:v for k,v in data.items() if k not in ("poses",)})
+        result["shapes"][name] = item
+    return result

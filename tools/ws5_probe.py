@@ -1,5 +1,6 @@
 """WS5 read-only feasibility probe. Only H9b writes to the temporary output."""
 import argparse
+from contextlib import redirect_stdout, redirect_stderr, nullcontext
 import json
 import os
 from pathlib import Path
@@ -17,6 +18,7 @@ import Metrics
 import MorphEngine
 import Report
 import SolverV2
+import ws5_preview
 
 
 def samples(verts, tris, spacing=1.5):
@@ -887,7 +889,7 @@ def check_trial(rows, weights, model, stats, engine, sg, schedule, legacy, *,
     stats["trial_seconds"] = round(time.perf_counter()-start, 3)
 
 def check_regional(rows, weights, model, stats, sg, schedule, legacy, *, names,
-                   row_masks, tucked_masks, baseline, rest, oracle, scoring, midline, fold_guard=False, repair_search=False, include_original=False, adaptive=False, masks=None, reverse_witnesses=False, push_reasons=None):
+                   row_masks, tucked_masks, baseline, rest, oracle, scoring, midline, fold_guard=False, repair_search=False, include_original=False, adaptive=False, masks=None, reverse_witnesses=False, push_reasons=None, preview_dir=None):
     """P5a: one hard-guarded patch, full nonlinear verification; never write."""
     import ws5_regional
     start = time.perf_counter()
@@ -942,6 +944,7 @@ def check_regional(rows, weights, model, stats, sg, schedule, legacy, *, names,
     report["h9b_totals"] = {k:sum(p["shape_judge"]["h9b"][k] for p in stats["poses"])
                             for k in judge_fields}
     report["h9b_raw_confirmed"] = sum(p["h9b_confirmed"] for p in stats["poses"])
+    preview_fields = {}
     def evaluate(x,prefix):
         for scale in (1.,.5):
             key = prefix + ("_full" if scale == 1. else "_half")
@@ -1007,6 +1010,8 @@ def check_regional(rows, weights, model, stats, sg, schedule, legacy, *, names,
             summary["endpoint_totals"] = {k:sum(p[key]["shape_judge"][k] for p in stats["poses"]
                 if p["pose"].endswith("@1")) for k in ("pen_confirmed","pen_tris","body_poke")}
             report["scales"][key] = summary
+            if preview_dir is not None:
+                preview_fields[key] = field.copy()
             if summary["accepted"]:
                 return key
         return None
@@ -1042,11 +1047,14 @@ def check_regional(rows, weights, model, stats, sg, schedule, legacy, *, names,
             return tuple(info["endpoint_totals"][m] for m in measures)+tuple(
                 info["judge_totals"][m] for m in measures)+(key,)
         report["selected"] = min(accepted,key=rank)
+    if preview_dir is not None:
+        report["preview"] = ws5_preview.export_preview(preview_dir,sg,schedule,baseline,weights,
+            report,preview_fields,stats["poses"])
     report["seconds"] = round(time.perf_counter()-start,3)
 
 
 def probe(engine, sg, fields, editable, stress, schedule, *, trial=False, legacy=None,
-          convergence=False, filter_rows=False, scoring=None, midline_inequality=False, outer=False, regularize=False, reg_convergence=False, hard_limits=False, hard_tucked=False, local_finish=False, regional=False, fold_guard=False, repair_search=False, include_original=False, row_budget=650000, adaptive=False, reverse_witnesses=False):
+          convergence=False, filter_rows=False, scoring=None, midline_inequality=False, outer=False, regularize=False, reg_convergence=False, hard_limits=False, hard_tucked=False, local_finish=False, regional=False, fold_guard=False, repair_search=False, include_original=False, row_budget=650000, adaptive=False, reverse_witnesses=False, preview_dir=None):
     names = select_sliders(fields, editable, stress, schedule)
     stats = dict(active=names, poses=[], output="H9b", mode="shadow", spacing=1.5)
     if not names:
@@ -1165,7 +1173,7 @@ def probe(engine, sg, fields, editable, stress, schedule, *, trial=False, legacy
         check_regional(rows,weights,model,stats,sg,schedule,legacy,names=names,
             row_masks=row_masks,tucked_masks=tucked_masks,baseline=baseline,
             rest=rest,oracle=oracle,scoring=scoring,midline=midline,fold_guard=fold_guard,repair_search=repair_search,include_original=include_original,adaptive=adaptive,masks=masks,reverse_witnesses=reverse_witnesses,
-            push_reasons=cannot_push_reasons(engine,sg) if reverse_witnesses else None)
+            push_reasons=cannot_push_reasons(engine,sg) if reverse_witnesses else None,preview_dir=preview_dir)
         return dict(stats,reason="regional_shadow_only")
     if trial:
         check_trial(rows, weights, model, stats, engine, sg, schedule, legacy,
@@ -1288,8 +1296,12 @@ def main():
                         help="P6a: eight initial guard poses, full sweep constraint generation and lock audit")
     parser.add_argument("--reverse-witnesses",action="store_true",
                         help="P6b: add judge-matched reverse body-poke objective; audit cannot_push")
+    parser.add_argument("--preview",action="store_true",help="Export H9b and best measured regional trial to OBJ (even rejected; never game assets)")
+    parser.add_argument("--verbose",action="store_true",help="Show full conversion output instead of writing it to conversion.log")
     args = parser.parse_args()
     if args.reverse_witnesses:
+        args.adaptive_guards = True
+    if args.preview:
         args.adaptive_guards = True
     if args.adaptive_guards:
         args.regional_repair_search = True
@@ -1373,6 +1385,7 @@ def main():
         summary["regional_source"] = Report.hash_file(ws5_regional.__file__)
     verdict = "error"
     previous_workers = Converter.PARALLEL_WORKERS
+    console = sys.stdout
     try:
         bases = Bench._resolve_sweep_bases("BustierXL,PlusOnBaphomet")
         _, schedule = Bench.build_sweep_schedule(bases, step=0.1)
@@ -1391,15 +1404,19 @@ def main():
             if explicit_target and results:
                 raise RuntimeError("Ambiguous shape target; narrow --probe-shape/--probe-sliderset: "+
                                    ", ".join([*results,key]))
-            print("WS5 sampling", key, flush=True)
+            print("WS5 sampling", key, flush=True,file=console)
             results[key] = probe(engine, sg, fields, editable, stress, schedule, trial=True, legacy=legacy, convergence=args.convergence_check,
-                filter_rows=args.eligible_rows, scoring=pack.get("scoring", {}), midline_inequality=args.midline_inequality, outer=args.outer_relinearize, regularize=args.spatial_regularization, reg_convergence=args.regularized_convergence, hard_limits=args.hard_edge_limits, hard_tucked=args.hard_tucked, local_finish=args.tucked_local_comparison, regional=args.regional_hard_lp, fold_guard=args.regional_fold_guard, repair_search=args.regional_repair_search, include_original=explicit_target, row_budget=args.probe_row_budget, adaptive=args.adaptive_guards, reverse_witnesses=args.reverse_witnesses)
+                filter_rows=args.eligible_rows, scoring=pack.get("scoring", {}), midline_inequality=args.midline_inequality, outer=args.outer_relinearize, regularize=args.spatial_regularization, reg_convergence=args.regularized_convergence, hard_limits=args.hard_edge_limits, hard_tucked=args.hard_tucked, local_finish=args.tucked_local_comparison, regional=args.regional_hard_lp, fold_guard=args.regional_fold_guard, repair_search=args.regional_repair_search, include_original=explicit_target, row_budget=args.probe_row_budget, adaptive=args.adaptive_guards, reverse_witnesses=args.reverse_witnesses,
+                preview_dir=Path(directory)/("preview_"+str(len(results)+1)) if args.preview else None)
         Converter.PARALLEL_WORKERS = 1
         Converter.WS5_OBSERVER = observe
         with tempfile.TemporaryDirectory(dir=directory) as out:
-            failed = Converter.main(mods=[entry["orig_osp"]], force_fresh=True, no_mo2=True,
-                out_dir_overrides={entry["orig_mod"]: os.path.join(out,"converted")},
-                only_sliderset=sorted(entry["slidersets"] or ()))
+            with (nullcontext(None) if args.verbose else (Path(directory)/"conversion.log").open("w",encoding="utf-8")) as log:
+                with (nullcontext() if log is None else redirect_stdout(log)), (nullcontext() if log is None else redirect_stderr(log)):
+                    failed = Converter.main(mods=[entry["orig_osp"]], force_fresh=True, no_mo2=True,
+                        out_dir_overrides={entry["orig_mod"]: os.path.join(out,"converted")},
+                        only_sliderset=sorted(entry["slidersets"] or ()))
+
         if failed or not results:
             raise RuntimeError("Conversion failed or no requested shape matched: "+shape_query)
         if args.tucked_local_comparison and any(
@@ -1427,6 +1444,18 @@ def main():
         summary["seconds"] = round(time.perf_counter()-start, 2)
         report = Path(directory)/"probe.json"
         report.write_text(json.dumps(summary, indent=2), encoding="utf-8")
+        compact = ws5_preview.compact_report(summary)
+        compact_path = Path(directory)/"probe_summary.json"
+        compact_path.write_text(json.dumps(compact,indent=2),encoding="utf-8")
+        # The detailed report already holds every pose and candidate. Keep
+        # the ledger to run identity, aggregate results and a report pointer.
+        ledger = {k:compact[k] for k in ("run","seconds","experiment","engine","probe_target") if k in compact}
+        ledger["detail_file"] = str(report)
+        ledger["shapes"] = {name:dict(reason=data.get("reason"),selected=data.get("selected"),
+            h9b_totals=data.get("h9b_totals"),candidates={key:dict(accepted=v["accepted"],
+                judge_totals=v["judge_totals"]) for key,v in data.get("scales",{}).items()})
+            for name,data in compact["shapes"].items()}
+
         Report.append_experiment(os.path.join(Bench.BENCH_DIR, "experiments.jsonl"), run,
             ("Test judge-matched reverse body-poke gains using unchanged regional guards" if args.reverse_witnesses else
              "Test anchor constraint generation with full LP audit and HiGHS IPM" if args.adaptive_guards else
@@ -1458,7 +1487,7 @@ def main():
              if args.convergence_check else
              "Test a bounded joint residual after H9b on the unchanged pre-stress grid"),
             "tools/ws5_probe.py, tools/ws5_regional.py" if args.regional_hard_lp else
-            "tools/ws5_probe.py, SolverV2.py, Converter.py", fp, fp, summary,
+            "tools/ws5_probe.py, SolverV2.py, Converter.py", fp, fp, ledger,
             verdict, author="agent", task=("WS5:A2-P6b-reverse-witnesses" if args.reverse_witnesses else "WS5:A2-P6a-adaptive" if args.adaptive_guards else "WS5:A2-residual-P5d-cross-outfit" if explicit_target else "WS5:A2-residual-P5c-repair-search" if args.regional_repair_search else "WS5:A2-residual-P5b-fold-guard" if args.regional_fold_guard else "WS5:A2-residual-P5a-local-hard-lp" if args.regional_hard_lp else "WS5:A2-residual-P4d-local" if args.tucked_local_comparison else
                 "WS5:A2-residual-P4d-hard-tucked" if args.hard_tucked else
                 "WS5:A2-residual-P4c-hard-edges" if args.hard_edge_limits else
@@ -1468,9 +1497,17 @@ def main():
                 "WS5:A2-residual-P2-midline" if args.midline_inequality else
                 "WS5:A2-residual-P2-rows" if args.eligible_rows else
                 "WS5:A2-residual-P1" if args.convergence_check else "WS5:A2-residual"), notes=" ".join(sys.argv))
-        print("WS5 report", report)
+        print("WS5 summary", compact_path)
+        print("WS5 details", report)
+        if not args.verbose:
+            print("Conversion log", Path(directory)/"conversion.log")
         for key, data in results.items():
-            print(key, data["reason"], "beyond bounds", data.get("beyond_bounds"))
+            reg = data.get("regional",{})
+            print(key, data["reason"],"selected",reg.get("selected","H9b"))
+            if "preview" in reg:
+                print("Preview",Path(directory)/"preview_1" if len(results)==1 else directory,
+                      "candidate",reg["preview"]["candidate"],"accepted",reg["preview"]["accepted"])
+
     return 0
 
 
