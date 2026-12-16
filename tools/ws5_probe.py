@@ -188,7 +188,7 @@ def joint_trial(rows, weights, model, iterations=24):
     return x[:,group,:]
 
 
-def check_trial(rows, weights, model, stats, engine, sg, fields, schedule, legacy):
+def check_trial(rows, weights, model, stats, engine, sg, schedule, legacy):
     start = time.perf_counter()
     x = joint_trial(rows, weights, model)
     stats["projection_seconds"] = round(time.perf_counter()-start, 3)
@@ -202,16 +202,14 @@ def check_trial(rows, weights, model, stats, engine, sg, fields, schedule, legac
         runtime = pose["weights"]
         body = ref.base_verts + MorphEngine.stack_weighted_deltas(ref.body_eval_deltas, runtime, ref.base_verts)
         surface = Metrics.prepare_body_surface(body, ref.base_tri_arr)
-        posed = sg.verts + MorphEngine.stack_weighted_deltas(fields, runtime, sg.verts)
+        posed = sg.verts + MorphEngine.stack_weighted_deltas(legacy, runtime, sg.verts)
         pts = np.einsum("ij,ijk->ik", b, posed[idx])
         before = Metrics.query_signed_distance(pts, surface)
         after = Metrics.query_signed_distance(pts+moved, surface)
         actual = gap + before["signed_dist"] - after["signed_dist"]
         if not np.isfinite(actual).all():
             raise ValueError("invalid trial clearance")
-        baseline = sg.verts + MorphEngine.stack_weighted_deltas(legacy, runtime, sg.verts)
-        h9 = Metrics.query_signed_distance(np.einsum("ij,ijk->ik", b, baseline[idx]), surface)
-        hgap = gap + before["signed_dist"] - h9["signed_dist"]
+        baseline, h9, hgap = posed, before, gap
         if not np.isfinite(hgap).all():
             raise ValueError("invalid H9b clearance")
         def distortion(mesh):
@@ -264,7 +262,16 @@ def probe(engine, sg, fields, editable, stress, schedule, *, trial=False, legacy
         body = ref.base_verts + MorphEngine.stack_weighted_deltas(ref.body_eval_deltas, w, ref.base_verts)
         surf = Metrics.prepare_body_surface(body, ref.base_tri_arr)
         posed = sg.verts + MorphEngine.stack_weighted_deltas(fields, w, sg.verts)
+        # Preserve the original conformed grid for a paired comparison with
+        # the standalone trial, but linearize at the completed H9b position.
         ids, bary = samples(posed, sg.tris)
+        if trial:
+            if legacy is None:
+                raise ValueError("residual trial requires post-stress H9b fields")
+            posed = sg.verts + MorphEngine.stack_weighted_deltas(legacy, w, sg.verts)
+            stats["anchor"] = "post_stress_h9b"
+            stats["grid"] = "pre_stress_conformed"
+            stats["cap_reference"] = "additional_delta_from_h9b"
         pts = np.einsum("ij,ijk->ik", bary, posed[ids])
         original = np.einsum("ij,ijk->ik", bary, sg.verts[ids])
         rest_sd = Metrics.query_signed_distance(original, rest)["signed_dist"]
@@ -292,7 +299,7 @@ def probe(engine, sg, fields, editable, stress, schedule, *, trial=False, legacy
         rows.append((ids.astype(np.int32), bary, normals, gap))
     stats.update(rows=total, beyond_bounds=blocked)
     if trial:
-        check_trial(rows, weights, model, stats, engine, sg, fields, schedule, legacy)
+        check_trial(rows, weights, model, stats, engine, sg, schedule, legacy)
         return dict(stats, reason="shadow_trial_only", iterations=24)
     # The original feasibility-only mode retains its independent rejection gates.
     if blocked:
@@ -310,6 +317,7 @@ def probe(engine, sg, fields, editable, stress, schedule, *, trial=False, legacy
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--expect-anchor", choices=["post_stress_h9b"])
     parser.add_argument("--expect-engine", required=True)
     args = parser.parse_args()
     fp = Report.build_fingerprint()
@@ -363,9 +371,9 @@ def main():
         report = Path(directory)/"probe.json"
         report.write_text(json.dumps(summary, indent=2), encoding="utf-8")
         Report.append_experiment(os.path.join(Bench.BENCH_DIR, "experiments.jsonl"), run,
-            "Compare joint trial to completed H9b stress corrections on identical samples",
+            "Test a bounded joint residual after H9b on the unchanged pre-stress grid",
             "tools/ws5_probe.py, SolverV2.py, Converter.py", fp, fp, summary,
-            verdict, author="agent", task="WS5:A2-vs-h9b", notes=" ".join(sys.argv))
+            verdict, author="agent", task="WS5:A2-residual", notes=" ".join(sys.argv))
         print("WS5 report", report)
         for key, data in results.items():
             print(key, data["reason"], "beyond bounds", data.get("beyond_bounds"))
