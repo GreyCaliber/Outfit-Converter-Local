@@ -131,5 +131,13 @@ class TestRegional(unittest.TestCase):
         self.assertTrue(np.all(x[:,:3]==0.))
         self.assertGreater(audit["progress"],0.)
 
+    def test_new_outfit_includes_original_even_without_alternatives(self):
+        verts,tris,rows,weights,model,keep,tuck,baseline,midline = self.fixture()
+        seeds,info = repair_seeds(tris,rows,keep,tuck,baseline,model,np.ones(3))
+        self.assertEqual(seeds,[])
+        seeds,info = repair_seeds(tris,rows,keep,tuck,baseline,model,np.ones(3),include_original=True)
+        self.assertEqual(seeds,[info["original_seed"]])
+        self.assertTrue(info["choices"][0]["original"])
+
 if __name__ == "__main__":
     unittest.main()

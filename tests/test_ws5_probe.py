@@ -75,3 +75,30 @@ class TestProbe(unittest.TestCase):
         self.assertEqual(result["single_rule_upper_bounds"], {"rim":1, "seam":0})
         self.assertEqual(result["locked_exterior_confirmed"], 1)
         self.assertEqual(result["locked_outside_margin_shortfall"], 1)
+
+
+    def test_probe_selectors(self):
+        entries = [
+            dict(orig_osp="D:/mods/TEW/SliderSets/Bikini Rep-Imp Light(3BA).osp",
+                 rel_osp="Bikini Rep-Imp Light(3BA).osp",mod_name="TEW",slidersets={"Light"}),
+            dict(orig_osp="D:/mods/TEW/SliderSets/Bikini Rep-Imp Med Armor(3BA).osp",
+                 rel_osp="Bikini Rep-Imp Med Armor(3BA).osp",mod_name="TEW",slidersets={"Medium"}),
+        ]
+        chosen = probe.select_probe_entry(entries,"Imp Light(3BA).osp","light")
+        self.assertEqual(chosen["slidersets"],{"Light"})
+        self.assertEqual(chosen["rel_osp"],entries[0]["rel_osp"])
+        with self.assertRaisesRegex(ValueError,"exactly one"):
+            probe.select_probe_entry(entries,"TEW")
+        with self.assertRaisesRegex(ValueError,"not uniquely configured"):
+            probe.select_probe_entry(entries,"Imp Light","Medium")
+        records = [
+            dict(key="bad",mod="TEW",osp=entries[0]["rel_osp"],sliderset="Light",
+                 shape="Skirt",label="needs-geometry",per_pose=[dict(max_push=2.,pushed_verts=10)]),
+            dict(key="good",mod="TEW",osp=entries[1]["rel_osp"],sliderset="Medium",
+                 shape="Cloak-upper",label="fixable",per_pose=[dict(max_push=.3,pushed_verts=3)]),
+        ]
+        chosen,info = probe.select_fixable_probe(entries,dict(shapes=records))
+        self.assertEqual(chosen["slidersets"],{"Medium"})
+        self.assertEqual(info["shape"],"Cloak-upper")
+        self.assertEqual(info["label"],"fixable")
+        self.assertEqual(info["pushed_vertex_pose_count"],3)

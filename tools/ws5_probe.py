@@ -870,7 +870,7 @@ def check_trial(rows, weights, model, stats, engine, sg, schedule, legacy, *,
     stats["trial_seconds"] = round(time.perf_counter()-start, 3)
 
 def check_regional(rows, weights, model, stats, sg, schedule, legacy, *, names,
-                   row_masks, tucked_masks, baseline, rest, oracle, scoring, midline, fold_guard=False, repair_search=False):
+                   row_masks, tucked_masks, baseline, rest, oracle, scoring, midline, fold_guard=False, repair_search=False, include_original=False):
     """P5a: one hard-guarded patch, full nonlinear verification; never write."""
     import ws5_regional
     start = time.perf_counter()
@@ -962,7 +962,7 @@ def check_regional(rows, weights, model, stats, sg, schedule, legacy, *, names,
 
     if repair_search:
         seeds, selection = ws5_regional.repair_seeds(sg.tris,rows,row_masks,tucked_masks,
-            baseline,protected,importance,count=3)
+            baseline,protected,importance,count=3,include_original=include_original)
         report["seed_selection"] = selection
         report["solvers"] = {}
     else:
@@ -995,7 +995,7 @@ def check_regional(rows, weights, model, stats, sg, schedule, legacy, *, names,
 
 
 def probe(engine, sg, fields, editable, stress, schedule, *, trial=False, legacy=None,
-          convergence=False, filter_rows=False, scoring=None, midline_inequality=False, outer=False, regularize=False, reg_convergence=False, hard_limits=False, hard_tucked=False, local_finish=False, regional=False, fold_guard=False, repair_search=False):
+          convergence=False, filter_rows=False, scoring=None, midline_inequality=False, outer=False, regularize=False, reg_convergence=False, hard_limits=False, hard_tucked=False, local_finish=False, regional=False, fold_guard=False, repair_search=False, include_original=False, row_budget=650000):
     names = select_sliders(fields, editable, stress, schedule)
     stats = dict(active=names, poses=[], output="H9b", mode="shadow", spacing=1.5)
     if not names:
@@ -1104,8 +1104,8 @@ def probe(engine, sg, fields, editable, stress, schedule, *, trial=False, legacy
         if regional:
             baseline.append(dict(sd=sd, confirmed=confirmed, posed=posed, surface=surf))
         total += len(ids)
-        if total > 650000:
-            return dict(stats, reason="trial_memory_guard", rows=total)
+        if total > row_budget:
+            return dict(stats, reason="trial_memory_guard", rows=total, row_budget=row_budget)
         rows.append((ids.astype(np.int32), bary, normals, gap))
         if targets is not None:
             targets.append(target)
@@ -1113,7 +1113,7 @@ def probe(engine, sg, fields, editable, stress, schedule, *, trial=False, legacy
     if regional:
         check_regional(rows,weights,model,stats,sg,schedule,legacy,names=names,
             row_masks=row_masks,tucked_masks=tucked_masks,baseline=baseline,
-            rest=rest,oracle=oracle,scoring=scoring,midline=midline,fold_guard=fold_guard,repair_search=repair_search)
+            rest=rest,oracle=oracle,scoring=scoring,midline=midline,fold_guard=fold_guard,repair_search=repair_search,include_original=include_original)
         return dict(stats,reason="regional_shadow_only")
     if trial:
         check_trial(rows, weights, model, stats, engine, sg, schedule, legacy,
@@ -1132,6 +1132,69 @@ def probe(engine, sg, fields, editable, stress, schedule, *, trial=False, legacy
     result = SolverV2.solve_linearized_clearance(weights, *arrays, bounds > 0, bounds, max_sweeps=3)
     return dict(stats, reason=result.reason, sweeps=result.sweeps,
                 before=result.max_violation_before, after=result.max_violation_after)
+
+
+def probe_name_key(value):
+    return "".join(c for c in str(value).casefold() if c.isalnum())
+
+
+def select_probe_entry(entries, query, sliderset=None):
+    """Resolve a unique configured OSP, not an arbitrary external input."""
+    token = probe_name_key(query)
+    if not token:
+        raise ValueError("Empty probe OSP selector")
+    matches = [e for e in entries if any(token in probe_name_key(e[k])
+        for k in ("orig_osp","mod_name","rel_osp"))]
+    if len(matches)!=1:
+        choices = matches or entries
+        raise ValueError("Probe OSP selector must resolve exactly one entry; choices: " +
+                         "; ".join(e["orig_osp"] for e in choices))
+    entry = dict(matches[0])
+    if sliderset:
+        names = entry["slidersets"]
+        actual = [n for n in names if n.casefold()==sliderset.casefold()] if names else [sliderset]
+        if len(actual)!=1:
+            raise ValueError("Requested SliderSet is not uniquely configured for this OSP")
+        entry["slidersets"] = {actual[0]}
+    return entry
+
+
+def select_fixable_probe(entries, ceiling):
+    """Choose a WS3-proposed fixable record with evidence of a nonzero push.
+
+    The prior ceiling label is a diagnostic, not evidence of H9b residual
+    clipping or production feasibility. Report that provenance explicitly.
+    """
+    candidates = []
+    for rec in ceiling.get("shapes",[]):
+        if rec.get("label")!="fixable":
+            continue
+        # Match the full WS3 identity, including its configured SliderSet.
+        for e in entries:
+            if (str(e["mod_name"]).casefold()!=str(rec.get("mod","")).casefold()
+                or str(e["rel_osp"]).replace("\\","/").casefold()!=str(rec.get("osp","")).replace("\\","/").casefold()):
+                continue
+            name,shape = rec.get("sliderset"),rec.get("shape")
+            if not name or not shape or Bench.is_ignored_helper_shape(shape):
+                continue
+            if e["slidersets"] is not None and name not in e["slidersets"]:
+                continue
+            poses = rec.get("per_pose",[])
+            pushed = sum(int(p.get("pushed_verts",0)) for p in poses)
+            # Prefer a genuinely exercised ceiling record, then a smaller
+            # required push, stable key last. H9b may already have fixed it.
+            peak = max((float(p.get("max_push",0.)) for p in poses),default=0.)
+            candidates.append(((pushed<=0,peak,-pushed,str(rec.get("key",""))),
+                               e,rec,pushed,peak))
+    if not candidates:
+        raise ValueError("No configured WS3 fixable record matched ceiling_latest.json")
+    _,e,rec,pushed,peak = min(candidates,key=lambda item:item[0])
+    entry = dict(e,slidersets={rec["sliderset"]})
+    info = dict(key=rec.get("key"),mod=rec["mod"],osp=rec["osp"],
+        sliderset=rec["sliderset"],shape=rec["shape"],label=rec["label"],
+        pushed_vertex_pose_count=pushed,peak_ceiling_push=peak,
+        ceiling_fingerprint=ceiling.get("fingerprint",{}).get("summary"))
+    return entry,info
 
 
 def main():
@@ -1162,7 +1225,25 @@ def main():
                         help="P5b: P5a patch with judge-aligned fold trigger constraints")
     parser.add_argument("--regional-repair-search", action="store_true",
                         help="P5c: up to three alternative vertex-focused patches, same hard guards")
+    parser.add_argument("--probe-osp", help="Unique OSP or mod substring in the configured test pack")
+    parser.add_argument("--probe-shape", help="Shape/target substring in that OSP")
+    parser.add_argument("--probe-sliderset", help="Optional exact SliderSet to narrow a manual probe")
+    parser.add_argument("--ws3-fixable", action="store_true",
+                        help="Pick a configured fixable shape from ceiling_latest.json")
+    parser.add_argument("--probe-row-budget",type=int,default=650000,
+                        help="Maximum retained sample rows across poses; does not change spacing")
     args = parser.parse_args()
+    if args.probe_row_budget<=0:
+        parser.error("Probe row budget must be positive")
+    explicit_target = bool(args.probe_osp or args.probe_shape or args.probe_sliderset or args.ws3_fixable)
+    if args.ws3_fixable and any((args.probe_osp,args.probe_shape,args.probe_sliderset)):
+        parser.error("Choose automatic WS3 selection OR manual OSP and shape")
+    if explicit_target and not args.ws3_fixable and not (args.probe_osp and args.probe_shape):
+        parser.error("Manual probe requires --probe-osp and --probe-shape")
+    if args.probe_shape and not probe_name_key(args.probe_shape):
+        parser.error("Empty probe shape selector")
+    if explicit_target and not args.regional_repair_search:
+        parser.error("Alternate shape testing uses --regional-repair-search")
     if args.regional_repair_search:
         args.regional_fold_guard = True
     if args.regional_fold_guard:
@@ -1196,20 +1277,37 @@ def main():
     if Converter.PROFILE_FIRST_OSP:
         raise SystemExit("Disable profiling for isolated diagnostics")
     pack = Bench.load_test_pack()
-    subset = dict(pack, osps=[e for e in pack["osps"] if "steel p armor" in
-                  (e if isinstance(e,str) else e["path"]).lower()])
-    entry, = Bench.normalize_test_entries(subset)
+    selection = None
+    if args.ws3_fixable:
+        ceiling_path = Path(Bench.BENCH_DIR)/"ceiling_latest.json"
+        if not ceiling_path.is_file():
+            raise SystemExit("WS3 ceiling_latest.json missing; run a manual probe instead")
+        entry,selection = select_fixable_probe(Bench.normalize_test_entries(pack),
+            json.loads(ceiling_path.read_text(encoding="utf-8")))
+        shape_query = selection["shape"]
+    elif explicit_target:
+        entry = select_probe_entry(Bench.normalize_test_entries(pack),args.probe_osp,args.probe_sliderset)
+        shape_query = args.probe_shape
+    else:
+        subset = dict(pack, osps=[e for e in pack["osps"] if "steel p armor" in
+                      (e if isinstance(e,str) else e["path"]).lower()])
+        entry, = Bench.normalize_test_entries(subset)
+        shape_query = "breastplate (bouncy)"
+    print("WS5 target",entry["orig_osp"],"shape",shape_query,
+          "SliderSets",sorted(entry["slidersets"] or ()),flush=True)
     if Converter.resolve_osp_input(entry["orig_osp"])[2]:
         raise SystemExit("Expected original OSP")
     run, directory = Bench._create_unique_run_dir(prefix="ws5_probe_")
     start = time.perf_counter()
     results = {}
-    experiment = "P5c_regional_repair_search" if args.regional_repair_search else "P5b_regional_fold_guard" if args.regional_fold_guard else "P5a_regional_hard_lp" if args.regional_hard_lp else "P4d_tucked_local" if args.tucked_local_comparison else (
+    experiment = "P5d_cross_outfit" if explicit_target else "P5c_regional_repair_search" if args.regional_repair_search else "P5b_regional_fold_guard" if args.regional_fold_guard else "P5a_regional_hard_lp" if args.regional_hard_lp else "P4d_tucked_local" if args.tucked_local_comparison else (
         "P4d_tucked" if args.hard_tucked else "P4c_edges" if args.hard_edge_limits else "other")
     print("WS5 experiment", experiment, flush=True)
     summary = dict(run=run, shapes=results, experiment=experiment, options=vars(args),
                    source=Report.hash_file(__file__),
                    solver=Report.hash_file(SolverV2.__file__), engine=fp["engine_hash"])
+    summary["probe_target"] = dict(osp=entry["orig_osp"],shape=shape_query,
+                                   slidersets=sorted(entry["slidersets"] or ()),ws3=selection)
     if args.regional_hard_lp:
         import ws5_regional
         summary["regional_source"] = Report.hash_file(ws5_regional.__file__)
@@ -1219,12 +1317,23 @@ def main():
         bases = Bench._resolve_sweep_bases("BustierXL,PlusOnBaphomet")
         _, schedule = Bench.build_sweep_schedule(bases, step=0.1)
         def observe(engine, sg, fields, editable, stress, target, shape, legacy=None):
-            if "breastplate (bouncy)" not in (target + " " + shape).lower():
+            if explicit_target and Bench.is_ignored_helper_shape(shape,target):
+                return
+            if args.ws3_fixable:
+                matched = any(probe_name_key(name)==probe_name_key(shape_query) for name in (target,shape))
+            elif explicit_target:
+                matched = any(probe_name_key(shape_query) in probe_name_key(name) for name in (target,shape))
+            else:
+                matched = "breastplate (bouncy)" in (target + " " + shape).lower()
+            if not matched:
                 return
             key = target + " / " + shape
+            if explicit_target and results:
+                raise RuntimeError("Ambiguous shape target; narrow --probe-shape/--probe-sliderset: "+
+                                   ", ".join([*results,key]))
             print("WS5 sampling", key, flush=True)
             results[key] = probe(engine, sg, fields, editable, stress, schedule, trial=True, legacy=legacy, convergence=args.convergence_check,
-                filter_rows=args.eligible_rows, scoring=pack.get("scoring", {}), midline_inequality=args.midline_inequality, outer=args.outer_relinearize, regularize=args.spatial_regularization, reg_convergence=args.regularized_convergence, hard_limits=args.hard_edge_limits, hard_tucked=args.hard_tucked, local_finish=args.tucked_local_comparison, regional=args.regional_hard_lp, fold_guard=args.regional_fold_guard, repair_search=args.regional_repair_search)
+                filter_rows=args.eligible_rows, scoring=pack.get("scoring", {}), midline_inequality=args.midline_inequality, outer=args.outer_relinearize, regularize=args.spatial_regularization, reg_convergence=args.regularized_convergence, hard_limits=args.hard_edge_limits, hard_tucked=args.hard_tucked, local_finish=args.tucked_local_comparison, regional=args.regional_hard_lp, fold_guard=args.regional_fold_guard, repair_search=args.regional_repair_search, include_original=explicit_target, row_budget=args.probe_row_budget)
         Converter.PARALLEL_WORKERS = 1
         Converter.WS5_OBSERVER = observe
         with tempfile.TemporaryDirectory(dir=directory) as out:
@@ -1232,7 +1341,7 @@ def main():
                 out_dir_overrides={entry["orig_mod"]: os.path.join(out,"converted")},
                 only_sliderset=sorted(entry["slidersets"] or ()))
         if failed or not results:
-            raise RuntimeError("Conversion failed or no Breastplate matched")
+            raise RuntimeError("Conversion failed or no requested shape matched: "+shape_query)
         if args.tucked_local_comparison and any(
                 "local_edge05_audit" not in data.get("hard_tucked",{}) for data in results.values()):
             raise RuntimeError("Incomplete tucked/local experiment")
@@ -1259,7 +1368,9 @@ def main():
         report = Path(directory)/"probe.json"
         report.write_text(json.dumps(summary, indent=2), encoding="utf-8")
         Report.append_experiment(os.path.join(Bench.BENCH_DIR, "experiments.jsonl"), run,
-            ("Test shallow vertex-focused alternative regional repairs under the same hard guards"
+            ("Compare the guarded regional solver on another configured outfit/shape"
+             if explicit_target else
+             "Test shallow vertex-focused alternative regional repairs under the same hard guards"
              if args.regional_repair_search else
              "Test judge-aligned fold trigger constraints on the same localized hard LP"
              if args.regional_fold_guard else
@@ -1286,7 +1397,7 @@ def main():
              "Test a bounded joint residual after H9b on the unchanged pre-stress grid"),
             "tools/ws5_probe.py, tools/ws5_regional.py" if args.regional_hard_lp else
             "tools/ws5_probe.py, SolverV2.py, Converter.py", fp, fp, summary,
-            verdict, author="agent", task=("WS5:A2-residual-P5c-repair-search" if args.regional_repair_search else "WS5:A2-residual-P5b-fold-guard" if args.regional_fold_guard else "WS5:A2-residual-P5a-local-hard-lp" if args.regional_hard_lp else "WS5:A2-residual-P4d-local" if args.tucked_local_comparison else
+            verdict, author="agent", task=("WS5:A2-residual-P5d-cross-outfit" if explicit_target else "WS5:A2-residual-P5c-repair-search" if args.regional_repair_search else "WS5:A2-residual-P5b-fold-guard" if args.regional_fold_guard else "WS5:A2-residual-P5a-local-hard-lp" if args.regional_hard_lp else "WS5:A2-residual-P4d-local" if args.tucked_local_comparison else
                 "WS5:A2-residual-P4d-hard-tucked" if args.hard_tucked else
                 "WS5:A2-residual-P4c-hard-edges" if args.hard_edge_limits else
                 "WS5:A2-residual-P4b-reg-convergence" if args.regularized_convergence else

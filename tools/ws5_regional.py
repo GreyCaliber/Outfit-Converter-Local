@@ -60,7 +60,7 @@ def regional_scope(tris, rows, kept, tucked, baseline, model, pose_weights, *, s
         total_movable_groups=int(np.sum((cap > 0.) & (group == np.arange(n)))))
 
 
-def repair_seeds(tris, rows, kept, tucked, baseline, model, pose_weights, *, count=3):
+def repair_seeds(tris, rows, kept, tucked, baseline, model, pose_weights, *, count=3, include_original=False):
     """Rank alternative seed regions by accessible, shallow vertex residuals.
 
     Do not choose the deepest raw-sample patch again. Prefer endpoint
@@ -94,6 +94,12 @@ def repair_seeds(tris, rows, kept, tucked, baseline, model, pose_weights, *, cou
     old_roots,old_core,_,_,old_audit = original
     ranked = sorted(np.flatnonzero(score>0.),key=lambda k:(-score[k],-endpoints[k],int(k)))
     selected,choices = [],[]
+    if include_original:
+        k = old_audit["seed_group"]
+        selected.append(k)
+        choices.append(dict(seed_group=k,score=float(score[k]),vertex_pose_hits=int(hits[k]),
+            endpoint_hits=int(endpoints[k]),moving_groups=old_audit["moving_groups"],
+            max_patch_jaccard=0.,outside_previous_patches=True,original=True))
     blocked = set(old_roots.tolist())
     cores = [set(old_core.tolist())]
     patches = [set(old_roots.tolist())]
@@ -121,7 +127,7 @@ def repair_seeds(tris, rows, kept, tucked, baseline, model, pose_weights, *, cou
         if len(selected)>=count:
             break
     return selected,dict(original_seed=old_audit["seed_group"],ranked_vertex_groups=len(ranked),
-                         choices=choices,requested=count)
+                         choices=choices,requested=count,include_original=bool(include_original))
 
 
 def normal_dot_gradient(verts, tris, direction):
