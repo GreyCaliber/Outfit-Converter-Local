@@ -1159,7 +1159,9 @@ class MorphConformEngine:
                 bound_pts = binding["bound_base_pt"]
                 bound_norms = rest_n
             sd_orig = np.einsum("ij,ij->i", armor_verts + out - bound_pts, bound_norms)
-            sd_floor = np.minimum(sd_orig, np.maximum(binding["base_signed"], 0.0))
+            bs = binding["base_signed"]
+            skin_clear = np.where(bs >= 0.0, np.minimum(bs, binding["single_clearance"]), bs)
+            sd_floor = np.minimum(sd_orig, skin_clear)
 
         for _ in range(iters):
             nb_mean = A @ out

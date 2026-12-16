@@ -135,7 +135,6 @@ def _make_binding(armor_verts, armor_norms, armor_tris, body_base, body_tris):
 class TestMorphEngine(unittest.TestCase):
     def test_smooth_delta_outliers_blocks_curved_coarse_inward_collapse(self):
         # Convex curved body patch + coarse armor patch sitting +1.0u outside skin along +Z.
-        # On a coarse curved strip (center at z=2.0, neighbors at z=0.0), nb_mean chord sits at z=-1.0 (below body surface at z=1.0).
         body_base, _, body_tris = _make_grid_patch(nx=8, ny=8, spacing_x=2.0, spacing_y=2.0, z_val=0.0)
         body_morphed = body_base.copy()
         body_morphed[:, 2] = 1.0 - 0.1 * (body_morphed[:, 0] ** 2)
@@ -147,15 +146,46 @@ class TestMorphEngine(unittest.TestCase):
         armor_norms = MorphEngine.compute_mesh_normals(armor_verts, armor_tris)
         topo = MorphEngine.build_mesh_topology(armor_verts, armor_norms, armor_tris, detect_charms=False)
         binding = _make_binding(armor_verts, armor_norms, armor_tris, body_base, body_tris)
-        # Body center tri at x=0,y=0 sits at z=0.0 rest -> z=1.0 morphed; v_crest sits +2.0u outside in rest
         binding["base_signed"][:] = 0.8
         binding["base_signed"][v_crest] = 1.0
+        binding["single_clearance"][v_crest] = 0.16
 
-        # Neighbors pulled inward by -2.2 while crest vertex has delta +0.2 (cur z=3.2, sd_orig ~ 2.2 >= base_signed=1.0).
-        # Chord average (dev ~ 2.4 > thresh) would drag the crest inward below base_signed without the H11 guard.
+        # Neighbors pulled inward by -3.2 (into z=-2.2) while crest stays at sd > 1.0.
+        # Without H11b guard, chord smoothing drags v_crest negative inside skin; H11b stops at single_clearance (0.16).
         delta = np.zeros_like(armor_verts)
-        delta[:, 2] = -2.2
+        delta[:, 2] = -3.2
         delta[v_crest, 2] = 0.2
+
+        out = eng._smooth_delta_outliers(
+            delta, topo, iters=3, armor_verts=armor_verts, binding=binding, body_surf=body_surf,
+        )
+        bound_pts = np.einsum("nk,nkj->nj", binding["tri_bary"], body_surf[0][binding["tri_vert_idx"]])
+        bound_norms = MorphEngine.normalize_rows(
+            np.einsum("nk,nkj->nj", binding["tri_bary"], body_surf[1][binding["tri_vert_idx"]])
+        )
+        sd_after = float(np.dot(armor_verts[v_crest] + out[v_crest] - bound_pts[v_crest], bound_norms[v_crest]))
+        self.assertGreaterEqual(
+            sd_after, float(binding["single_clearance"][v_crest]) - 1e-4,
+            "Curved coarse crest must not be pulled inward below single_clearance skin floor",
+        )
+
+    def test_smooth_delta_outliers_relaxes_hovering_plate_spike_below_base_signed(self):
+        # Hovering armor plate sits at base_signed = 2.0u; outlier relaxes toward +0.8u neighbors without H11's base_signed lock.
+        body_base, _, body_tris = _make_grid_patch(nx=8, ny=8, spacing_x=2.0, spacing_y=2.0, z_val=0.0)
+        body_morphed = body_base.copy()
+        body_morphed[:, 2] = 1.0
+        eng, body_surf = _make_synthetic_engine(body_base, body_morphed, body_tris)
+
+        armor_verts, armor_norms, armor_tris = _make_grid_patch(nx=5, ny=5, spacing_x=2.0, spacing_y=2.0, z_val=3.0)
+        topo = MorphEngine.build_mesh_topology(armor_verts, armor_norms, armor_tris, detect_charms=False)
+        binding = _make_binding(armor_verts, armor_norms, armor_tris, body_base, body_tris)
+        binding["base_signed"][:] = 2.0
+        binding["single_clearance"][:] = 0.12
+
+        v_spike = 12
+        delta = np.zeros_like(armor_verts)
+        delta[:, 2] = -1.2  # neighbors sit at z=1.8 (sd = +0.8u, safely above skin)
+        delta[v_spike, 2] = 0.5  # v_spike sits at z=3.5 (sd = +2.5u > base_signed=2.0u)
 
         out = eng._smooth_delta_outliers(
             delta, topo, iters=2, armor_verts=armor_verts, binding=binding, body_surf=body_surf,
@@ -164,10 +194,10 @@ class TestMorphEngine(unittest.TestCase):
         bound_norms = MorphEngine.normalize_rows(
             np.einsum("nk,nkj->nj", binding["tri_bary"], body_surf[1][binding["tri_vert_idx"]])
         )
-        sd_after = float(np.dot(armor_verts[v_crest] + out[v_crest] - bound_pts[v_crest], bound_norms[v_crest]))
-        self.assertGreaterEqual(
-            sd_after, float(binding["base_signed"][v_crest]) - 1e-4,
-            "Curved coarse crest must not be pulled inward below base_signed clearance",
+        sd_after = float(np.dot(armor_verts[v_spike] + out[v_spike] - bound_pts[v_spike], bound_norms[v_spike]))
+        self.assertLess(
+            sd_after, float(binding["base_signed"][v_spike]) - 0.1,
+            "Hovering plate outlier must relax below base_signed when safely above skin",
         )
 
     def test_smooth_delta_outliers_allows_outward_spike_relaxation(self):
@@ -208,19 +238,21 @@ class TestMorphEngine(unittest.TestCase):
 
         delta = np.zeros_like(armor_verts)
         delta[:, 2] = -2.5  # neighbors pushed deep
-        delta[v_tuck, 2] = 0.1  # v_tuck sits at sd = -0.1 (> sd_floor = min(-0.1, 0.0) = -0.1)
+        delta[v_tuck, 2] = 0.1  # v_tuck sits at sd = -0.1 (> rest base_signed = -0.2)
 
         bound_pts = np.einsum("nk,nkj->nj", binding["tri_bary"], body_surf[0][binding["tri_vert_idx"]])
         bound_norms = MorphEngine.normalize_rows(
             np.einsum("nk,nkj->nj", binding["tri_bary"], body_surf[1][binding["tri_vert_idx"]])
         )
-        sd_before = float(np.dot(armor_verts[v_tuck] + delta[v_tuck] - bound_pts[v_tuck], bound_norms[v_tuck]))
 
         out = eng._smooth_delta_outliers(
             delta, topo, iters=2, armor_verts=armor_verts, binding=binding, body_surf=body_surf,
         )
         sd_after = float(np.dot(armor_verts[v_tuck] + out[v_tuck] - bound_pts[v_tuck], bound_norms[v_tuck]))
-        self.assertGreaterEqual(sd_after, sd_before - 1e-4, "Tucked vertex must not be pulled deeper inward")
+        self.assertGreaterEqual(
+            sd_after, float(binding["base_signed"][v_tuck]) - 1e-4,
+            "Tucked vertex must not be pulled deeper inward than rest base_signed",
+        )
 
     def test_limit_pose_spikes_pulls_down_safe_outward_spike(self):
         body_base, _, body_tris = _make_grid_patch(nx=8, ny=8, spacing_x=2.0, spacing_y=2.0, z_val=0.0)
