@@ -870,18 +870,16 @@ def check_trial(rows, weights, model, stats, engine, sg, schedule, legacy, *,
     stats["trial_seconds"] = round(time.perf_counter()-start, 3)
 
 def check_regional(rows, weights, model, stats, sg, schedule, legacy, *, names,
-                   row_masks, tucked_masks, baseline, rest, oracle, scoring, midline, fold_guard=False):
+                   row_masks, tucked_masks, baseline, rest, oracle, scoring, midline, fold_guard=False, repair_search=False):
     """P5a: one hard-guarded patch, full nonlinear verification; never write."""
     import ws5_regional
     start = time.perf_counter()
     protected, _, tucked_audit = freeze_tucked_groups(rows, tucked_masks, model)
     importance = np.array([2. if p["pose_key"].endswith("@1") else 1. for p in schedule])
-    x, solver = ws5_regional.local_trial(sg.verts, sg.tris, rows, weights,
-        protected, row_masks, tucked_masks, baseline, midline, pose_weights=importance,
-        fold_guard=fold_guard)
-    report = stats["regional"] = dict(solver=solver, tucked=tucked_audit,
-        scope="single_patch_all_22_poses_shadow", scales={}, selected="h9b",
-        fold_guard=bool(fold_guard),
+    report = stats["regional"] = dict(tucked=tucked_audit,
+        scope="alternative_patches_independent_h9b_shadow" if repair_search else
+        "single_patch_all_22_poses_shadow", scales={}, selected="h9b",
+        fold_guard=bool(fold_guard),repair_search=bool(repair_search),
         individual_slider_clearance="not_tested")
     for i, (p, base, entry) in enumerate(zip(schedule,baseline,stats["poses"])):
         entry["shape_judge"] = dict(h9b=judge_snapshot(sg,base["posed"],base["surface"],
@@ -893,79 +891,111 @@ def check_regional(rows, weights, model, stats, sg, schedule, legacy, *, names,
     report["h9b_totals"] = {k:sum(p["shape_judge"]["h9b"][k] for p in stats["poses"])
                             for k in judge_fields}
     report["h9b_raw_confirmed"] = sum(p["h9b_confirmed"] for p in stats["poses"])
-    if solver["status"] != "candidate":
-        report["seconds"] = round(time.perf_counter()-start,3)
-        return
-    for scale in (1.,.5):
-        key = "local_full" if scale == 1. else "local_half"
-        field = scale*x
-        individual = midline_audit(sg.verts[:,0],midline["front"],midline["slider_x"],
-                                    midline["slider_x"]+field[:,:,0])
-        slider_regressions = {}
-        geometry_fields = ("spike_verts","fold_tris","crush","smear","stretch_edges","worst_edge_stretch")
-        for s, name in enumerate(names):
-            mesh = sg.verts+legacy[name]
-            before = Metrics.compute_distortion(sg.verts,mesh,sg.tris)
-            after = Metrics.compute_distortion(sg.verts,mesh+field[s],sg.tris)
-            bad = [k for k in geometry_fields if after[k] > before[k]+1e-6]
-            if bad:
-                slider_regressions[name] = bad
-        for p,w,row,base,keep,tuck,entry in zip(schedule,weights,rows,baseline,row_masks,tucked_masks,stats["poses"]):
-            idx,b,norm,gap = row
-            move = np.einsum("s,svc->vc",w,field)
-            shift = np.einsum("ij,ijc->ic",b,move[idx])
-            changed = np.any(shift != 0.,axis=1)
-            measured = base["sd"].copy()
-            confirmed = base["confirmed"].copy()
-            if np.any(changed):
-                pts = np.einsum("ij,ijk->ik",b[changed],base["posed"][idx[changed]])
-                q = Metrics.query_signed_distance(pts+shift[changed],base["surface"])
-                measured[changed] = q["signed_dist"]
-                confirmed[changed] = q["confirmed"]
-            actual = gap+base["sd"]-measured
-            introduced = confirmed & ~base["confirmed"]
-            audit = midline_audit(sg.verts[:,0],midline["front"],base["posed"][:,0],
-                                  base["posed"][:,0]+move[:,0])
-            tuck_move = float(np.linalg.norm(shift[tuck],axis=1).max(initial=0.))
-            if tuck_move > 1e-10 or audit["worsened"] or individual["worsened"]:
-                raise ValueError("regional hard protection audit failed")
-            current_fold = Metrics.compute_folds(sg.verts,base["posed"]+move,sg.tris)["fold_mask"]
-            prior_inside = base["sd"] < -Metrics.EPS
-            entry[key] = dict(shape_judge=judge_snapshot(sg,base["posed"]+move,base["surface"],
-                rest,oracle,scoring,p["pose_key"]),trial=dict(
-                confirmed_after=int(confirmed.sum()),new_confirmed=int(introduced.sum()),
-                new_eligible_confirmed=int((introduced & keep & ~tuck).sum()),
-                new_confirmed_from_prior_suspect=int((introduced & prior_inside).sum()),
-                new_confirmed_from_prior_nonsuspect=int((introduced & ~prior_inside).sum()),
-                new_fold_tris=int((current_fold & ~base["fold_mask"]).sum()),
-                resolved_fold_tris=int((~current_fold & base["fold_mask"]).sum()),
-                resolved_confirmed=int((base["confirmed"] & ~confirmed).sum()),
-                new_tucked_deficits=int((tuck & (gap<=1e-5) & (actual>1e-5)).sum()),
-                tucked_worsened=int((tuck & (actual>gap+1e-5)).sum()),
-                tucked_max_point_displacement=tuck_move,
-                tucked_max_sd_change=float(np.abs(measured[tuck]-base["sd"][tuck]).max(initial=0.)),
-                eligible_deficit_worsened=int((keep & ~tuck & (actual>np.maximum(gap,0.)+1e-5)).sum()),
-                changed_rows=int(changed.sum()),midline_audit=audit))
-        summary = regularization_summary(stats["poses"],(key,))["candidates"][key]
-        totals = summary["judge_totals"]
-        summary["transition_audit"] = {k:sum(p[key]["trial"][k] for p in stats["poses"])
-            for k in ("new_confirmed_from_prior_suspect","new_confirmed_from_prior_nonsuspect",
-                      "new_fold_tris","resolved_fold_tris","eligible_deficit_worsened")}
-        improved = any(totals[k] < report["h9b_totals"][k] for k in
-                       ("pen_confirmed","pen_tris","body_poke"))
-        summary.update(individual_midline=individual,individual_slider_geometry_regressions=slider_regressions,
-            clearance_improved=improved,accepted=bool(improved and summary["no_judge_regression"]
-                and not slider_regressions and not any(summary["raw_totals"][k] for k in
-                ("new_confirmed","new_tucked_deficits","tucked_worsened"))))
-        report["scales"][key] = summary
-        if summary["accepted"]:
-            report["selected"] = key
-            break
+    def evaluate(x,prefix):
+        for scale in (1.,.5):
+            key = prefix + ("_full" if scale == 1. else "_half")
+            field = scale*x
+            individual = midline_audit(sg.verts[:,0],midline["front"],midline["slider_x"],
+                                        midline["slider_x"]+field[:,:,0])
+            slider_regressions = {}
+            geometry_fields = ("spike_verts","fold_tris","crush","smear","stretch_edges","worst_edge_stretch")
+            for s, name in enumerate(names):
+                mesh = sg.verts+legacy[name]
+                before = Metrics.compute_distortion(sg.verts,mesh,sg.tris)
+                after = Metrics.compute_distortion(sg.verts,mesh+field[s],sg.tris)
+                bad = [k for k in geometry_fields if after[k] > before[k]+1e-6]
+                if bad:
+                    slider_regressions[name] = bad
+            for p,w,row,base,keep,tuck,entry in zip(schedule,weights,rows,baseline,row_masks,tucked_masks,stats["poses"]):
+                idx,b,norm,gap = row
+                move = np.einsum("s,svc->vc",w,field)
+                shift = np.einsum("ij,ijc->ic",b,move[idx])
+                changed = np.any(shift != 0.,axis=1)
+                measured = base["sd"].copy()
+                confirmed = base["confirmed"].copy()
+                if np.any(changed):
+                    pts = np.einsum("ij,ijk->ik",b[changed],base["posed"][idx[changed]])
+                    q = Metrics.query_signed_distance(pts+shift[changed],base["surface"])
+                    measured[changed] = q["signed_dist"]
+                    confirmed[changed] = q["confirmed"]
+                actual = gap+base["sd"]-measured
+                introduced = confirmed & ~base["confirmed"]
+                audit = midline_audit(sg.verts[:,0],midline["front"],base["posed"][:,0],
+                                      base["posed"][:,0]+move[:,0])
+                tuck_move = float(np.linalg.norm(shift[tuck],axis=1).max(initial=0.))
+                if tuck_move > 1e-10 or audit["worsened"] or individual["worsened"]:
+                    raise ValueError("regional hard protection audit failed")
+                current_fold = Metrics.compute_folds(sg.verts,base["posed"]+move,sg.tris)["fold_mask"]
+                prior_inside = base["sd"] < -Metrics.EPS
+                entry[key] = dict(shape_judge=judge_snapshot(sg,base["posed"]+move,base["surface"],
+                    rest,oracle,scoring,p["pose_key"]),trial=dict(
+                    confirmed_after=int(confirmed.sum()),new_confirmed=int(introduced.sum()),
+                    new_eligible_confirmed=int((introduced & keep & ~tuck).sum()),
+                    new_confirmed_from_prior_suspect=int((introduced & prior_inside).sum()),
+                    new_confirmed_from_prior_nonsuspect=int((introduced & ~prior_inside).sum()),
+                    new_fold_tris=int((current_fold & ~base["fold_mask"]).sum()),
+                    resolved_fold_tris=int((~current_fold & base["fold_mask"]).sum()),
+                    resolved_confirmed=int((base["confirmed"] & ~confirmed).sum()),
+                    new_tucked_deficits=int((tuck & (gap<=1e-5) & (actual>1e-5)).sum()),
+                    tucked_worsened=int((tuck & (actual>gap+1e-5)).sum()),
+                    tucked_max_point_displacement=tuck_move,
+                    tucked_max_sd_change=float(np.abs(measured[tuck]-base["sd"][tuck]).max(initial=0.)),
+                    eligible_deficit_worsened=int((keep & ~tuck & (actual>np.maximum(gap,0.)+1e-5)).sum()),
+                    changed_rows=int(changed.sum()),midline_audit=audit))
+            summary = regularization_summary(stats["poses"],(key,))["candidates"][key]
+            totals = summary["judge_totals"]
+            summary["transition_audit"] = {k:sum(p[key]["trial"][k] for p in stats["poses"])
+                for k in ("new_confirmed_from_prior_suspect","new_confirmed_from_prior_nonsuspect",
+                          "new_fold_tris","resolved_fold_tris","eligible_deficit_worsened")}
+            improved = any(totals[k] < report["h9b_totals"][k] for k in
+                           ("pen_confirmed","pen_tris","body_poke"))
+            summary.update(individual_midline=individual,individual_slider_geometry_regressions=slider_regressions,
+                clearance_improved=improved,accepted=bool(improved and summary["no_judge_regression"]
+                    and not slider_regressions and not any(summary["raw_totals"][k] for k in
+                    ("new_confirmed","new_tucked_deficits","tucked_worsened"))))
+            summary["endpoint_totals"] = {k:sum(p[key]["shape_judge"][k] for p in stats["poses"]
+                if p["pose"].endswith("@1")) for k in ("pen_confirmed","pen_tris","body_poke")}
+            report["scales"][key] = summary
+            if summary["accepted"]:
+                return key
+        return None
+
+    if repair_search:
+        seeds, selection = ws5_regional.repair_seeds(sg.tris,rows,row_masks,tucked_masks,
+            baseline,protected,importance,count=3)
+        report["seed_selection"] = selection
+        report["solvers"] = {}
+    else:
+        seeds = [None]
+    accepted = []
+    for seed in seeds:
+        prefix = "local" if seed is None else "seed_"+str(seed)
+        print("WS5 regional solve",prefix,flush=True)
+        x, solver = ws5_regional.local_trial(sg.verts,sg.tris,rows,weights,
+            protected,row_masks,tucked_masks,baseline,midline,pose_weights=importance,
+            fold_guard=fold_guard,seed_group=seed,vertex_objective=repair_search)
+        if repair_search:
+            report["solvers"][prefix] = solver
+        else:
+            report["solver"] = solver
+        if solver["status"] == "candidate":
+            key = evaluate(x,prefix)
+            if key is not None:
+                accepted.append(key)
+    if accepted:
+        # Each candidate is independently anchored to H9b. Do not combine
+        # patches without a new full-shape verification.
+        def rank(key):
+            info = report["scales"][key]
+            measures = ("pen_confirmed","pen_tris","body_poke")
+            return tuple(info["endpoint_totals"][m] for m in measures)+tuple(
+                info["judge_totals"][m] for m in measures)+(key,)
+        report["selected"] = min(accepted,key=rank)
     report["seconds"] = round(time.perf_counter()-start,3)
 
 
 def probe(engine, sg, fields, editable, stress, schedule, *, trial=False, legacy=None,
-          convergence=False, filter_rows=False, scoring=None, midline_inequality=False, outer=False, regularize=False, reg_convergence=False, hard_limits=False, hard_tucked=False, local_finish=False, regional=False, fold_guard=False):
+          convergence=False, filter_rows=False, scoring=None, midline_inequality=False, outer=False, regularize=False, reg_convergence=False, hard_limits=False, hard_tucked=False, local_finish=False, regional=False, fold_guard=False, repair_search=False):
     names = select_sliders(fields, editable, stress, schedule)
     stats = dict(active=names, poses=[], output="H9b", mode="shadow", spacing=1.5)
     if not names:
@@ -1083,7 +1113,7 @@ def probe(engine, sg, fields, editable, stress, schedule, *, trial=False, legacy
     if regional:
         check_regional(rows,weights,model,stats,sg,schedule,legacy,names=names,
             row_masks=row_masks,tucked_masks=tucked_masks,baseline=baseline,
-            rest=rest,oracle=oracle,scoring=scoring,midline=midline,fold_guard=fold_guard)
+            rest=rest,oracle=oracle,scoring=scoring,midline=midline,fold_guard=fold_guard,repair_search=repair_search)
         return dict(stats,reason="regional_shadow_only")
     if trial:
         check_trial(rows, weights, model, stats, engine, sg, schedule, legacy,
@@ -1130,7 +1160,11 @@ def main():
                         help="P5a: one connected patch with hard tangent bounds and full nonlinear rollback")
     parser.add_argument("--regional-fold-guard", action="store_true",
                         help="P5b: P5a patch with judge-aligned fold trigger constraints")
+    parser.add_argument("--regional-repair-search", action="store_true",
+                        help="P5c: up to three alternative vertex-focused patches, same hard guards")
     args = parser.parse_args()
+    if args.regional_repair_search:
+        args.regional_fold_guard = True
     if args.regional_fold_guard:
         args.regional_hard_lp = True
     if args.regional_hard_lp:
@@ -1170,7 +1204,7 @@ def main():
     run, directory = Bench._create_unique_run_dir(prefix="ws5_probe_")
     start = time.perf_counter()
     results = {}
-    experiment = "P5b_regional_fold_guard" if args.regional_fold_guard else "P5a_regional_hard_lp" if args.regional_hard_lp else "P4d_tucked_local" if args.tucked_local_comparison else (
+    experiment = "P5c_regional_repair_search" if args.regional_repair_search else "P5b_regional_fold_guard" if args.regional_fold_guard else "P5a_regional_hard_lp" if args.regional_hard_lp else "P4d_tucked_local" if args.tucked_local_comparison else (
         "P4d_tucked" if args.hard_tucked else "P4c_edges" if args.hard_edge_limits else "other")
     print("WS5 experiment", experiment, flush=True)
     summary = dict(run=run, shapes=results, experiment=experiment, options=vars(args),
@@ -1190,7 +1224,7 @@ def main():
             key = target + " / " + shape
             print("WS5 sampling", key, flush=True)
             results[key] = probe(engine, sg, fields, editable, stress, schedule, trial=True, legacy=legacy, convergence=args.convergence_check,
-                filter_rows=args.eligible_rows, scoring=pack.get("scoring", {}), midline_inequality=args.midline_inequality, outer=args.outer_relinearize, regularize=args.spatial_regularization, reg_convergence=args.regularized_convergence, hard_limits=args.hard_edge_limits, hard_tucked=args.hard_tucked, local_finish=args.tucked_local_comparison, regional=args.regional_hard_lp, fold_guard=args.regional_fold_guard)
+                filter_rows=args.eligible_rows, scoring=pack.get("scoring", {}), midline_inequality=args.midline_inequality, outer=args.outer_relinearize, regularize=args.spatial_regularization, reg_convergence=args.regularized_convergence, hard_limits=args.hard_edge_limits, hard_tucked=args.hard_tucked, local_finish=args.tucked_local_comparison, regional=args.regional_hard_lp, fold_guard=args.regional_fold_guard, repair_search=args.regional_repair_search)
         Converter.PARALLEL_WORKERS = 1
         Converter.WS5_OBSERVER = observe
         with tempfile.TemporaryDirectory(dir=directory) as out:
@@ -1206,6 +1240,9 @@ def main():
             raise RuntimeError("Incomplete regional experiment")
         if args.regional_fold_guard and any(not data["regional"]["fold_guard"] for data in results.values()):
             raise RuntimeError("Incomplete fold-guard experiment")
+        if args.regional_repair_search and any("seed_selection" not in data["regional"]
+                for data in results.values()):
+            raise RuntimeError("Incomplete regional search")
         verdict = "observed"
     finally:
         Converter.WS5_OBSERVER = None
@@ -1222,7 +1259,9 @@ def main():
         report = Path(directory)/"probe.json"
         report.write_text(json.dumps(summary, indent=2), encoding="utf-8")
         Report.append_experiment(os.path.join(Bench.BENCH_DIR, "experiments.jsonl"), run,
-            ("Test judge-aligned fold trigger constraints on the same localized hard LP"
+            ("Test shallow vertex-focused alternative regional repairs under the same hard guards"
+             if args.regional_repair_search else
+             "Test judge-aligned fold trigger constraints on the same localized hard LP"
              if args.regional_fold_guard else
              "Test a single localized hard tangent LP with full-shape rollback"
              if args.regional_hard_lp else
@@ -1247,7 +1286,7 @@ def main():
              "Test a bounded joint residual after H9b on the unchanged pre-stress grid"),
             "tools/ws5_probe.py, tools/ws5_regional.py" if args.regional_hard_lp else
             "tools/ws5_probe.py, SolverV2.py, Converter.py", fp, fp, summary,
-            verdict, author="agent", task=("WS5:A2-residual-P5b-fold-guard" if args.regional_fold_guard else "WS5:A2-residual-P5a-local-hard-lp" if args.regional_hard_lp else "WS5:A2-residual-P4d-local" if args.tucked_local_comparison else
+            verdict, author="agent", task=("WS5:A2-residual-P5c-repair-search" if args.regional_repair_search else "WS5:A2-residual-P5b-fold-guard" if args.regional_fold_guard else "WS5:A2-residual-P5a-local-hard-lp" if args.regional_hard_lp else "WS5:A2-residual-P4d-local" if args.tucked_local_comparison else
                 "WS5:A2-residual-P4d-hard-tucked" if args.hard_tucked else
                 "WS5:A2-residual-P4c-hard-edges" if args.hard_edge_limits else
                 "WS5:A2-residual-P4b-reg-convergence" if args.regularized_convergence else

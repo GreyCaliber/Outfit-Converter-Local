@@ -11,7 +11,7 @@ from scipy import sparse
 from scipy.optimize import linprog
 
 
-def regional_scope(tris, rows, kept, tucked, baseline, model, pose_weights):
+def regional_scope(tris, rows, kept, tucked, baseline, model, pose_weights, *, seed_group=None):
     """Choose one deterministic residual core and a 2-ring zone + 1-ring collar.
 
     Work on the seam/tube quotient graph. Include every member of any selected
@@ -33,7 +33,9 @@ def regional_scope(tris, rows, kept, tucked, baseline, model, pose_weights):
     energy[cap <= 0.] = 0.
     if not np.any(energy > 0.):
         return None
-    seed = int(np.argmax(energy))
+    seed = int(np.argmax(energy) if seed_group is None else seed_group)
+    if seed < 0 or seed >= n or energy[seed] <= 0. or group[seed] != seed:
+        raise ValueError("invalid residual seed")
     adj = [set() for _ in range(n)]
     for a, b, c in group[np.asarray(tris)]:
         for u, v in ((a,b),(a,c),(b,c)):
@@ -56,6 +58,70 @@ def regional_scope(tris, rows, kept, tucked, baseline, model, pose_weights):
         collar_groups=len(patch-zone), moving_groups=len(roots),
         moving_vertices=int(active.sum()), residual_groups=int((energy > 0.).sum()),
         total_movable_groups=int(np.sum((cap > 0.) & (group == np.arange(n)))))
+
+
+def repair_seeds(tris, rows, kept, tucked, baseline, model, pose_weights, *, count=3):
+    """Rank alternative seed regions by accessible, shallow vertex residuals.
+
+    Do not choose the deepest raw-sample patch again. Prefer endpoint
+    occurrences and shallow depths; no acceptability is inferred from
+    this heuristic. Choose seeds outside previously selected patch roots
+    first, then permit overlapping collars if necessary. All candidates
+    are still solved and measured independently from H9b.
+    """
+    group, cap, _ = model
+    n = len(group)
+    score = np.zeros(n)
+    hits = np.zeros(n,dtype=int)
+    endpoints = np.zeros(n,dtype=int)
+    for (idx,bary,_,_),keep,tuck,base,importance in zip(
+            rows,kept,tucked,baseline,pose_weights):
+        if len(idx)<n or not np.array_equal(idx[:n,0],np.arange(n)) or not np.all(bary[:n]==[1.,0.,0.]):
+            raise ValueError("vertex-first probe grid required")
+        ok = keep[:n] & ~tuck[:n] & base["confirmed"][:n] & (cap>0)
+        roots = group[ok]
+        depth = np.maximum(-base["sd"][:n][ok],.001)
+        # Equal credit for shallow (<.25u) hits instead of rewarding depth.
+        # Posed trust bound is .75 per component; deep hits are deweighted.
+        mass = min(4.,importance**2)*np.minimum(1.,.25/depth)
+        np.add.at(score,roots,mass)
+        np.add.at(hits,roots,1)
+        if importance>1.:
+            np.add.at(endpoints,roots,1)
+    original = regional_scope(tris,rows,kept,tucked,baseline,model,pose_weights)
+    if original is None:
+        return [],dict(original_seed=None,ranked_vertex_groups=0,choices=[])
+    old_roots,old_core,_,_,old_audit = original
+    ranked = sorted(np.flatnonzero(score>0.),key=lambda k:(-score[k],-endpoints[k],int(k)))
+    selected,choices = [],[]
+    blocked = set(old_roots.tolist())
+    cores = [set(old_core.tolist())]
+    patches = [set(old_roots.tolist())]
+    # First prefer distinct locations; allow overlap only as a second pass.
+    for disjoint in (True,False):
+        for k in ranked:
+            k = int(k)
+            if len(selected)>=count:
+                break
+            if k in selected or any(k in c for c in cores) or (disjoint and k in blocked):
+                continue
+            scope = regional_scope(tris,rows,kept,tucked,baseline,model,pose_weights,seed_group=k)
+            roots,core,_,_,audit = scope
+            patch = set(roots.tolist())
+            overlap = max(len(patch & p)/max(1,len(patch | p)) for p in patches)
+            if overlap>.75:
+                continue
+            selected.append(k)
+            choices.append(dict(seed_group=k,score=float(score[k]),vertex_pose_hits=int(hits[k]),
+                endpoint_hits=int(endpoints[k]),moving_groups=audit["moving_groups"],
+                max_patch_jaccard=float(overlap),outside_previous_patches=bool(k not in blocked)))
+            blocked.update(patch)
+            cores.append(set(core.tolist()))
+            patches.append(patch)
+        if len(selected)>=count:
+            break
+    return selected,dict(original_seed=old_audit["seed_group"],ranked_vertex_groups=len(ranked),
+                         choices=choices,requested=count)
 
 
 def normal_dot_gradient(verts, tris, direction):
@@ -134,7 +200,7 @@ def fold_guard_rows(rest, posed, tris, moving, lap):
 
 
 def local_trial(verts, tris, rows, weights, model, kept, tucked, baseline, midline,
-                *, pose_weights, max_seconds=45., fold_guard=False):
+                *, pose_weights, max_seconds=45., fold_guard=False, seed_group=None, vertex_objective=False):
     """Hard tangent LP in one patch. Return candidate and auditable status.
 
     For touched exterior samples preserve their H9b deficit or target floor.
@@ -146,7 +212,7 @@ def local_trial(verts, tris, rows, weights, model, kept, tucked, baseline, midli
     group, cap, _ = model
     n = len(verts)
     zero = np.zeros((weights.shape[1], n, 3))
-    scope = regional_scope(tris, rows, kept, tucked, baseline, model, pose_weights)
+    scope = regional_scope(tris, rows, kept, tucked, baseline, model, pose_weights,seed_group=seed_group)
     if scope is None:
         return zero, dict(status="no_movable_residual", seconds=0.)
     roots, core, moving, limits, audit = scope
@@ -164,7 +230,7 @@ def local_trial(verts, tris, rows, weights, model, kept, tucked, baseline, midli
     blocks, bounds, gains, gain_caps, gain_weights = [], [], [], [], []
     categories = {}
     category_blocks = []
-    touched_count = screened_count = 0
+    touched_count = screened_count = vertex_gain_count = 0
 
     def spatial(ids, gradient):
         """Sparse dot-product of vertex vectors, merging shared group columns."""
@@ -241,11 +307,27 @@ def local_trial(verts, tris, rows, weights, model, kept, tucked, baseline, midli
             target = keep[sel] & base["confirmed"][sel] & np.any(
                 np.isin(group[idx[sel]],core) & (bary[sel]>0.),axis=1)
             pick = np.flatnonzero(target & (sd < -1e-3))
-            pick = pick[np.argsort(sd[pick],kind="stable")[:32]]
-            if len(pick):
-                gains.append(mat[pick])
-                gain_caps.extend((-sd[pick]+.001).tolist())
-                gain_weights.extend([importance/len(pick)]*len(pick))
+            if vertex_objective:
+                # Optimize normalized progress on actual shallow vertex hits;
+                # use a smaller secondary set of shallow face/edge samples.
+                # All touched rows still retain the same hard floors.
+                vpick = pick[sel[pick]<n]
+                fpick = pick[sel[pick]>=n]
+                for pp,share,is_vertex in ((vpick,.8,True),(fpick,.2,False)):
+                    pp = pp[np.argsort(-sd[pp],kind="stable")[:32 if is_vertex else 16]]
+                    if len(pp):
+                        goal = -sd[pp]+.001
+                        gains.append(mat[pp])
+                        gain_caps.extend(goal.tolist())
+                        gain_weights.extend((importance*share/len(pp)/np.maximum(goal,.05)).tolist())
+                        if is_vertex:
+                            vertex_gain_count += len(pp)
+            else:
+                pick = pick[np.argsort(sd[pick],kind="stable")[:32]]
+                if len(pick):
+                    gains.append(mat[pick])
+                    gain_caps.extend((-sd[pick]+.001).tolist())
+                    gain_weights.extend([importance/len(pick)]*len(pick))
         mat = lift(eye,coeff)
         # Keep one tangent step local (not a new per-slider cap).
         band(mat,-.75,.75,"pose_trust_box")
@@ -304,7 +386,8 @@ def local_trial(verts, tris, rows, weights, model, kept, tucked, baseline, midli
     audit.update(rank=rank,variables=dim,gain_rows=k,inequalities=aub.shape[0],
                  nonzeros=aub.nnz,constraints=categories,touched_rows=touched_count,
                  redundant_clearance_rows=screened_count,lp_status=int(result.status),
-                 message=str(result.message),seconds=time.perf_counter()-start,fold_guard=bool(fold_guard))
+                 message=str(result.message),seconds=time.perf_counter()-start,fold_guard=bool(fold_guard),
+                 vertex_objective=bool(vertex_objective),vertex_gain_rows=vertex_gain_count)
     if not result.success or result.x is None:
         return zero, dict(audit,status="lp_not_solved")
     residual = bub-aub@result.x

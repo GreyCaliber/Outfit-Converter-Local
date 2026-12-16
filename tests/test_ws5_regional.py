@@ -1,7 +1,7 @@
 """Synthetic tests for the optional WS5 regional hard-tangent probe."""
 import unittest
 import numpy as np
-from tools.ws5_regional import local_trial,normal_dot_gradient,fold_guard_rows
+from tools.ws5_regional import local_trial,normal_dot_gradient,fold_guard_rows,repair_seeds
 
 
 class TestRegional(unittest.TestCase):
@@ -105,6 +105,31 @@ class TestRegional(unittest.TestCase):
         # Only the second face moves; derivative of the dot is nonzero.
         self.assertGreater(np.linalg.norm(grad[ids==3]),.1)
         self.assertLessEqual(floor[0],0.)
+
+    def test_alternative_seed_and_vertex_objective(self):
+        args = list(self.fixture())
+        verts,tris,rows,weights,model,keep,tuck,baseline,midline = args
+        # The original seed is on a deeper defect. The other disconnected
+        # eligible vertex region is a separate shallow repair candidate.
+        sd = np.array([-.8,-.9,-.1,-.08,-.09,-.12])
+        for i in range(len(rows)):
+            idx,bary,norm,_ = rows[i]
+            rows[i] = (idx,bary,norm,.05-sd)
+            baseline[i] = dict(sd=sd,confirmed=sd<0.,posed=verts)
+        keep = [np.ones(len(verts),bool)]*len(rows)
+        importance = np.array([1.,2.,1.])
+        seeds,info = repair_seeds(tris,rows,keep,tuck,baseline,model,importance)
+        self.assertIn(info["original_seed"],(0,1))
+        self.assertEqual(len(seeds),1)
+        self.assertIn(seeds[0],(3,4,5))
+        self.assertEqual(info["choices"][0]["max_patch_jaccard"],0.)
+        self.assertEqual(repair_seeds(tris,rows,keep,tuck,baseline,model,importance)[0],seeds)
+        x,audit = local_trial(verts,tris,rows,weights,model,keep,tuck,baseline,midline,
+            pose_weights=importance,fold_guard=True,seed_group=seeds[0],vertex_objective=True)
+        self.assertEqual(audit["status"],"candidate")
+        self.assertGreater(audit["vertex_gain_rows"],0)
+        self.assertTrue(np.all(x[:,:3]==0.))
+        self.assertGreater(audit["progress"],0.)
 
 if __name__ == "__main__":
     unittest.main()
