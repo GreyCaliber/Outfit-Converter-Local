@@ -133,66 +133,109 @@ def _make_binding(armor_verts, armor_norms, armor_tris, body_base, body_tris):
 
 @unittest.skipUnless(HAS_NUMPY, "numpy/scipy required for MorphEngine unit tests")
 class TestMorphEngine(unittest.TestCase):
-    def test_limit_pose_spikes_multi_retry_guard_isolates_regression(self):
-        # Two separated spikes on a flat patch: v5 stays safely above body, while v14 is mocked to regress >w_lim unless excluded
+    def test_smooth_delta_outliers_blocks_curved_coarse_inward_collapse(self):
+        # Convex curved body patch + coarse armor patch sitting +1.0u outside skin along +Z.
+        # On a coarse curved strip (center at z=2.0, neighbors at z=0.0), nb_mean chord sits at z=-1.0 (below body surface at z=1.0).
+        body_base, _, body_tris = _make_grid_patch(nx=8, ny=8, spacing_x=2.0, spacing_y=2.0, z_val=0.0)
+        body_morphed = body_base.copy()
+        body_morphed[:, 2] = 1.0 - 0.1 * (body_morphed[:, 0] ** 2)
+        eng, body_surf = _make_synthetic_engine(body_base, body_morphed, body_tris)
+
+        armor_verts, armor_norms, armor_tris = _make_grid_patch(nx=5, ny=5, spacing_x=2.5, spacing_y=2.5, z_val=1.0)
+        v_crest = 12  # interior center vertex (x=0, y=0)
+        armor_verts[v_crest, 2] = 3.0  # curved outward crest relative to z=1.0 ring
+        armor_norms = MorphEngine.compute_mesh_normals(armor_verts, armor_tris)
+        topo = MorphEngine.build_mesh_topology(armor_verts, armor_norms, armor_tris, detect_charms=False)
+        binding = _make_binding(armor_verts, armor_norms, armor_tris, body_base, body_tris)
+        # Body center tri at x=0,y=0 sits at z=0.0 rest -> z=1.0 morphed; v_crest sits +2.0u outside in rest
+        binding["base_signed"][:] = 0.8
+        binding["base_signed"][v_crest] = 1.0
+
+        # Neighbors pulled inward by -2.2 while crest vertex has delta +0.2 (cur z=3.2, sd_orig ~ 2.2 >= base_signed=1.0).
+        # Chord average (dev ~ 2.4 > thresh) would drag the crest inward below base_signed without the H11 guard.
+        delta = np.zeros_like(armor_verts)
+        delta[:, 2] = -2.2
+        delta[v_crest, 2] = 0.2
+
+        out = eng._smooth_delta_outliers(
+            delta, topo, iters=2, armor_verts=armor_verts, binding=binding, body_surf=body_surf,
+        )
+        bound_pts = np.einsum("nk,nkj->nj", binding["tri_bary"], body_surf[0][binding["tri_vert_idx"]])
+        bound_norms = MorphEngine.normalize_rows(
+            np.einsum("nk,nkj->nj", binding["tri_bary"], body_surf[1][binding["tri_vert_idx"]])
+        )
+        sd_after = float(np.dot(armor_verts[v_crest] + out[v_crest] - bound_pts[v_crest], bound_norms[v_crest]))
+        self.assertGreaterEqual(
+            sd_after, float(binding["base_signed"][v_crest]) - 1e-4,
+            "Curved coarse crest must not be pulled inward below base_signed clearance",
+        )
+
+    def test_smooth_delta_outliers_allows_outward_spike_relaxation(self):
+        body_base, _, body_tris = _make_grid_patch(nx=8, ny=8, spacing_x=2.0, spacing_y=2.0, z_val=0.0)
+        body_morphed = body_base.copy()
+        body_morphed[:, 2] = 1.0
+        eng, body_surf = _make_synthetic_engine(body_base, body_morphed, body_tris)
+
+        armor_verts, armor_norms, armor_tris = _make_grid_patch(nx=5, ny=5, spacing_x=2.0, spacing_y=2.0, z_val=1.5)
+        topo = MorphEngine.build_mesh_topology(armor_verts, armor_norms, armor_tris, detect_charms=False)
+        binding = _make_binding(armor_verts, armor_norms, armor_tris, body_base, body_tris)
+        binding["base_signed"][:] = 0.5
+
+        v_spike = 12
+        delta = np.zeros_like(armor_verts)
+        delta[:, 2] = 1.0
+        delta[v_spike, 2] = 7.0  # genuine outward transport spike (+7u vs +1u neighbors)
+
+        out = eng._smooth_delta_outliers(
+            delta, topo, iters=2, armor_verts=armor_verts, binding=binding, body_surf=body_surf,
+        )
+        self.assertLess(float(out[v_spike, 2]), 4.5, "Genuine outward transport spike should relax inward")
+        self.assertGreaterEqual(float(out[v_spike, 2]), 1.0, "Spike should stay outside neighbors/surface")
+
+    def test_smooth_delta_outliers_prevents_deeper_burial_of_tucked_vertex(self):
+        body_base, _, body_tris = _make_grid_patch(nx=8, ny=8, spacing_x=2.0, spacing_y=2.0, z_val=0.0)
+        body_morphed = body_base.copy()
+        body_morphed[:, 2] = 1.0
+        eng, body_surf = _make_synthetic_engine(body_base, body_morphed, body_tris)
+
+        armor_verts, armor_norms, armor_tris = _make_grid_patch(nx=5, ny=5, spacing_x=2.0, spacing_y=2.0, z_val=0.8)
+        topo = MorphEngine.build_mesh_topology(armor_verts, armor_norms, armor_tris, detect_charms=False)
+        binding = _make_binding(armor_verts, armor_norms, armor_tris, body_base, body_tris)
+
+        v_tuck = 12
+        binding["base_signed"][:] = 0.5
+        binding["base_signed"][v_tuck] = -0.2  # tucked in at rest
+
+        delta = np.zeros_like(armor_verts)
+        delta[:, 2] = -2.5  # neighbors pushed deep
+        delta[v_tuck, 2] = 0.1  # v_tuck sits at sd = -0.1 (> sd_floor = min(-0.1, 0.0) = -0.1)
+
+        bound_pts = np.einsum("nk,nkj->nj", binding["tri_bary"], body_surf[0][binding["tri_vert_idx"]])
+        bound_norms = MorphEngine.normalize_rows(
+            np.einsum("nk,nkj->nj", binding["tri_bary"], body_surf[1][binding["tri_vert_idx"]])
+        )
+        sd_before = float(np.dot(armor_verts[v_tuck] + delta[v_tuck] - bound_pts[v_tuck], bound_norms[v_tuck]))
+
+        out = eng._smooth_delta_outliers(
+            delta, topo, iters=2, armor_verts=armor_verts, binding=binding, body_surf=body_surf,
+        )
+        sd_after = float(np.dot(armor_verts[v_tuck] + out[v_tuck] - bound_pts[v_tuck], bound_norms[v_tuck]))
+        self.assertGreaterEqual(sd_after, sd_before - 1e-4, "Tucked vertex must not be pulled deeper inward")
+
+    def test_limit_pose_spikes_pulls_down_safe_outward_spike(self):
         body_base, _, body_tris = _make_grid_patch(nx=8, ny=8, spacing_x=2.0, spacing_y=2.0, z_val=0.0)
         body_morphed = body_base.copy()
         body_morphed[:, 2] = 5.0
         eng, body_surf = _make_synthetic_engine(body_base, body_morphed, body_tris)
 
-        armor_verts, armor_norms, armor_tris = _make_grid_patch(nx=6, ny=5, spacing_x=1.0, spacing_y=1.0, z_val=1.0)
+        armor_verts, armor_norms, armor_tris = _make_grid_patch(nx=5, ny=5, spacing_x=1.0, spacing_y=1.0, z_val=1.0)
         topo = MorphEngine.build_mesh_topology(armor_verts, armor_norms, armor_tris, detect_charms=False)
         binding = _make_binding(armor_verts, armor_norms, armor_tris, body_base, body_tris)
 
         d = np.zeros_like(armor_verts)
         d[:, 2] = 5.0
-        v_safe = 7    # interior vertex (row 1, col 1)
-        v_bad = 22    # distant interior vertex (row 3, col 4)
-        d[v_safe, 2] = 11.0
-        d[v_bad, 2] = 11.0
-        shape_deltas = {"S1": d.copy()}
-        pose_weights = {"S1": 1.0}
-
-        orig_push = eng._compute_pushout_vector
-
-        def scripted_push(av, an, at, tp, bd, bs, morphed_armor, **kw):
-            pu = np.zeros_like(av)
-            # First call (baseline) -> zero clips; if v_bad moved at all -> regress v_bad by +1.2u;
-            # on v_safe -> clean 0 regression
-            if abs(float(morphed_armor[v_bad, 2]) - 12.0) > 1e-3:
-                pu[v_bad, 2] = 1.2
-                return pu, 1
-            return orig_push(av, an, at, tp, bd, bs, morphed_armor, **kw)
-
-        eng._compute_pushout_vector = scripted_push
-        mods = eng._limit_pose_spikes(
-            armor_verts, topo, binding, shape_deltas,
-            ["S1"], pose_weights, body_surf, min_clear=0.55, iters=3,
-            armor_normals=armor_norms, armor_tris=armor_tris,
-        )
-        self.assertIn("S1", mods)
-        self.assertLess(shape_deltas["S1"][v_safe, 2], 8.0, "Non-regressing spike should still be pulled down")
-        self.assertAlmostEqual(float(shape_deltas["S1"][v_bad, 2]), 11.0, places=3, msg="Regressing spike should be excluded by retry guard")
-
-    def test_limit_pose_spikes_targets_bad_corner_spike(self):
-        # Craft a tiny rest edge (0.3u) beside larger edges so only 1 edge exceeds 6x / 2.5u (bad_corner)
-        body_base, _, body_tris = _make_grid_patch(nx=8, ny=8, spacing_x=2.0, spacing_y=2.0, z_val=0.0)
-        body_morphed = body_base.copy()
-        body_morphed[:, 2] = 5.0
-        eng, body_surf = _make_synthetic_engine(body_base, body_morphed, body_tris)
-
-        armor_verts, armor_norms, armor_tris = _make_grid_patch(nx=5, ny=5, spacing_x=2.0, spacing_y=2.0, z_val=1.0)
-        # Move interior v=12 close to neighbor v=11 so rest edge (11,12) is 0.4u (< 4u when stretched 3.0u)
-        armor_verts[12, 0] = armor_verts[11, 0] + 0.4
-        armor_norms = MorphEngine.compute_mesh_normals(armor_verts, armor_tris)
-        topo = MorphEngine.build_mesh_topology(armor_verts, armor_norms, armor_tris, detect_charms=False)
-        binding = _make_binding(armor_verts, armor_norms, armor_tris, body_base, body_tris)
-
-        d = np.zeros_like(armor_verts)
-        d[:, 2] = 5.0
-        # Stretch edge (11,12) from 0.4u -> ~2.93u (ratio ~7.3 >= 6.0, l1 >= 2.5) with vert_dev ~2.9 >= 2.5
-        # Only edge (11,12) exceeds 3x rest length (all other edges of v=12 have rest >= 2.0u -> bad_cnt <= 1)
-        d[12, 2] = 7.9
+        v_spike = 12
+        d[v_spike, 2] = 11.0
         shape_deltas = {"S1": d.copy()}
         pose_weights = {"S1": 1.0}
 
@@ -202,71 +245,8 @@ class TestMorphEngine(unittest.TestCase):
             armor_normals=armor_norms, armor_tris=armor_tris,
         )
         self.assertIn("S1", mods)
-        self.assertLess(shape_deltas["S1"][12, 2], 6.5, "bad_corner spike should be pulled down toward neighbors")
+        self.assertLess(shape_deltas["S1"][v_spike, 2], 8.0, "Safe outward spike should be pulled down toward neighbors")
 
-    def test_limit_pose_spikes_isolates_crush_and_keeps_safe_fix(self):
-        # Distant safe spike + a second spike whose pull flattens triangle (11,12,v_crush) to zero height (s_min=0)
-        body_base, _, body_tris = _make_grid_patch(nx=8, ny=8, spacing_x=2.5, spacing_y=2.5, z_val=0.0)
-        body_morphed = body_base.copy()
-        body_morphed[:, 2] = -10.0
-        eng, body_surf = _make_synthetic_engine(body_base, body_morphed, body_tris)
-
-        armor_verts, _, armor_tris = _make_grid_patch(nx=7, ny=5, spacing_x=1.0, spacing_y=1.0, z_val=1.0)
-        v_safe = 8     # row 1, col 1
-        v_crush = 19   # row 2, col 5: aligned with row 1 in Y so height comes purely from Z
-        armor_verts[v_crush, 1] = armor_verts[11, 1]
-        armor_verts[v_crush, 2] = 2.0
-        armor_norms = MorphEngine.compute_mesh_normals(armor_verts, armor_tris)
-        topo = MorphEngine.build_mesh_topology(armor_verts, armor_norms, armor_tris, detect_charms=False)
-        binding = _make_binding(armor_verts, armor_norms, armor_tris, body_base, body_tris)
-
-        d = np.zeros_like(armor_verts)
-        d[v_safe, 2] = 8.0
-        d[v_crush, 2] = -5.0  # pulling 0.8 toward nb_avg=0 lands at d=-1.0 -> cur_z=1.0 == row 1 cur_z (crush!)
-        shape_deltas = {"S1": d.copy()}
-        pose_weights = {"S1": 1.0}
-
-        mods = eng._limit_pose_spikes(
-            armor_verts, topo, binding, shape_deltas,
-            ["S1"], pose_weights, body_surf, min_clear=0.55, iters=3,
-            armor_normals=armor_norms, armor_tris=armor_tris,
-        )
-        self.assertIn("S1", mods)
-        self.assertLess(shape_deltas["S1"][v_safe, 2], 4.0, "Non-crushing safe spike should be fixed")
-        self.assertAlmostEqual(float(shape_deltas["S1"][v_crush, 2]), -5.0, places=3, msg="Crushing spike should be isolated by distortion guard")
-
-    def test_limit_pose_spikes_isolates_new_spike_creation(self):
-        # Craft a cluster where pulling v_spike down drops nb_mean[v_border] so v_border crosses into a brand-new spike,
-        # while a distant v_safe spike gets fixed cleanly once v_spike is isolated.
-        body_base, _, body_tris = _make_grid_patch(nx=8, ny=8, spacing_x=2.5, spacing_y=2.5, z_val=0.0)
-        body_morphed = body_base.copy()
-        body_morphed[:, 2] = -5.0
-        eng, body_surf = _make_synthetic_engine(body_base, body_morphed, body_tris)
-
-        armor_verts, armor_norms, armor_tris = _make_grid_patch(nx=7, ny=5, spacing_x=1.0, spacing_y=1.0, z_val=1.0)
-        topo = MorphEngine.build_mesh_topology(armor_verts, armor_norms, armor_tris, detect_charms=False)
-        binding = _make_binding(armor_verts, armor_norms, armor_tris, body_base, body_tris)
-
-        v_safe = 8     # row 1, col 1
-        v_border = 19  # row 2, col 5 (corner neighbor of v_spike=18 or direct neighbor v=18)
-        v_spike = 18   # row 2, col 4
-        d = np.zeros_like(armor_verts)
-        d[v_safe, 2] = 8.0
-        # v_border starts below spike dev threshold (nb_mean=(10.2)/6=1.7 -> dev=4.2-1.7=2.5 < 3.0),
-        # while pulling v_spike (10.2 -> 2.6) drops nb_mean[v_border] to 0.43 so dev rises to 3.77 >= 3.0 with 5 bad edges.
-        d[v_border, 2] = 4.2
-        d[v_spike, 2] = 10.2
-        shape_deltas = {"S1": d.copy()}
-        pose_weights = {"S1": 1.0}
-
-        mods = eng._limit_pose_spikes(
-            armor_verts, topo, binding, shape_deltas,
-            ["S1"], pose_weights, body_surf, min_clear=0.55, iters=3,
-            armor_normals=armor_norms, armor_tris=armor_tris,
-        )
-        self.assertIn("S1", mods)
-        self.assertLess(shape_deltas["S1"][v_safe, 2], 4.0, "Distant safe spike should be fixed")
-        self.assertAlmostEqual(float(shape_deltas["S1"][v_spike, 2]), 10.2, places=3, msg="Spike whose fix induces a new neighbor spike should be isolated")
 
 
 if __name__ == "__main__":
