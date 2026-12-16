@@ -1946,15 +1946,24 @@ class MorphConformEngine:
             cur = armor_verts + posed
             l1 = np.linalg.norm(cur[eu] - cur[ev], axis=1)
             bad = l1 > l_lim
-            if not np.any(bad):
+            ratios = l1 / np.maximum(l0, 0.25)
+            bad_corner = (l1 >= 2.5) & (ratios >= 6.0)
+            if not np.any(bad) and not np.any(bad_corner):
                 break
             bad_cnt = np.bincount(eu[bad], minlength=n) + np.bincount(ev[bad], minlength=n)
+            max_v_ratio = np.zeros(n, dtype=np.float32)
+            if np.any(bad_corner):
+                np.maximum.at(max_v_ratio, eu[bad_corner], ratios[bad_corner])
+                np.maximum.at(max_v_ratio, ev[bad_corner], ratios[bad_corner])
             nb_sum = np.zeros_like(posed)
             np.add.at(nb_sum, eu, posed[ev])
             np.add.at(nb_sum, ev, posed[eu])
             nb_avg = nb_sum * inv_deg
             vert_dev = np.where(has_nbr, np.linalg.norm(posed - nb_avg, axis=1), 0.0)
-            spike_mask = (bad_cnt >= 2) & (vert_dev >= 3.0) & has_nbr & (~excluded)
+            spike_mask = (
+                ((bad_cnt >= 2) & (vert_dev >= 3.0))
+                | ((max_v_ratio >= 6.0) & (vert_dev >= 2.5))
+            ) & has_nbr & (~excluded)
             if knot_mask is not None:
                 spike_mask &= (~knot_mask)
             if not np.any(spike_mask):
@@ -2051,21 +2060,31 @@ class MorphConformEngine:
             c_lim = max(c_prev + 12, int(1.15 * c_prev))
             w_lim = max(w_prev + 0.75, 0.90)
             if c_new > c_lim or w_new > w_lim:
-                regressed_v = (mag_new > np.maximum(mag_prev + 0.50, 0.75)) | ((mag_prev <= 1e-4) & (mag_new > 0.45))
-                if not np.any(regressed_v):
-                    regressed_v = mag_new > mag_prev + 1e-4
-                bad_ring = adjusted_ring(regressed_v, topo, hops=1) if np.any(regressed_v) else np.ones(n, dtype=bool)
-                excluded |= bad_ring
-                hs_safe = hs_ok[~bad_ring[hs_ok]]
-                for s, prev_d in saved.items():
-                    shape_deltas_dict[s] = prev_d
-                if len(hs_safe) == 0:
-                    break
-                step_mods = _apply_hs(hs_safe)
-                pu_new, c_new = _measure_clip()
-                mag_new = np.linalg.norm(pu_new, axis=1)
-                w_new = float(mag_new.max()) if len(mag_new) else 0.0
-                if c_new > c_lim or w_new > w_lim:
+                step_ok = False
+                for _guard_try in range(3):
+                    regressed_v = (
+                        (mag_new > np.maximum(mag_prev + 0.50, 0.75))
+                        | ((mag_prev <= 1e-4) & (mag_new > 0.45))
+                    )
+                    if not np.any(regressed_v):
+                        regressed_v = mag_new > mag_prev + 0.15
+                    if not np.any(regressed_v):
+                        regressed_v = mag_new > mag_prev + 1e-4
+                    bad_ring = adjusted_ring(regressed_v, topo, hops=1) if np.any(regressed_v) else np.ones(n, dtype=bool)
+                    excluded |= bad_ring
+                    hs_safe = hs_ok[~excluded[hs_ok]]
+                    for s, prev_d in saved.items():
+                        shape_deltas_dict[s] = prev_d.copy()
+                    if len(hs_safe) == 0:
+                        break
+                    step_mods = _apply_hs(hs_safe)
+                    pu_new, c_new = _measure_clip()
+                    mag_new = np.linalg.norm(pu_new, axis=1)
+                    w_new = float(mag_new.max()) if len(mag_new) else 0.0
+                    if c_new <= c_lim and w_new <= w_lim:
+                        step_ok = True
+                        break
+                if not step_ok:
                     for s, prev_d in saved.items():
                         shape_deltas_dict[s] = prev_d
                     break
@@ -2159,6 +2178,11 @@ class MorphConformEngine:
                 e12 = np.linalg.norm(armor_verts[active_tris[:, 2]] - armor_verts[active_tris[:, 1]], axis=1)
                 e20 = np.linalg.norm(armor_verts[active_tris[:, 0]] - armor_verts[active_tris[:, 2]], axis=1)
                 max_e = np.maximum(e01, np.maximum(e12, e20))
+                me01 = np.linalg.norm(morphed_armor[active_tris[:, 1]] - morphed_armor[active_tris[:, 0]], axis=1)
+                me12 = np.linalg.norm(morphed_armor[active_tris[:, 2]] - morphed_armor[active_tris[:, 1]], axis=1)
+                me20 = np.linalg.norm(morphed_armor[active_tris[:, 0]] - morphed_armor[active_tris[:, 2]], axis=1)
+                cur_max_e = np.maximum(me01, np.maximum(me12, me20))
+                max_e_safe = np.maximum(max_e, 0.25)
                 bn0 = bound_norms[active_tris[:, 0]]
                 bn1 = bound_norms[active_tris[:, 1]]
                 bn2 = bound_norms[active_tris[:, 2]]
@@ -2168,7 +2192,14 @@ class MorphConformEngine:
                     np.minimum(np.einsum("ij,ij->i", bn1, t_bn), np.einsum("ij,ij->i", bn2, t_bn)),
                 )
                 non_chord = (max_e <= 3.0) | ((max_e <= 7.0) & (min_bn_dot >= 0.45)) | ((max_e <= 8.5) & (min_bn_dot >= 0.55))
-                sel = non_chord & np.any(swelling_large[active_tris], axis=1)
+                cur_non_chord = (
+                    (cur_max_e <= np.maximum(5.5, 4.2 * max_e_safe))
+                    & (
+                        (cur_max_e <= 10.5)
+                        | ((cur_max_e <= 13.5) & (cur_max_e <= 2.5 * max_e_safe) & (min_bn_dot >= 0.45))
+                    )
+                )
+                sel = non_chord & cur_non_chord & np.any(swelling_large[active_tris], axis=1)
                 swell_tris = active_tris[sel]
                 coarse_swell_mask = max_e[sel] > 3.0
                 

@@ -766,19 +766,30 @@ def main():
                     armor_normals=None, armor_tris=None):
         is_target = (len(armor_verts) == 576) and first_shape_only[0]
         cur_idx = cal_seq[0] - 1
-        if is_target and cur_idx in (0, 1, 2):
-            charms = binding.get("active_charms") or []
-            print(f"  [Call #{cur_idx}] active_charms={len(charms)} sizes={[len(c) for c in charms]}")
-            diagnose_lps_step(
-                self, armor_verts, topo, binding, shape_deltas_dict,
-                eligible, pose_weights, body_surf, watch_trace, min_clear=min_clear,
-                armor_normals=armor_normals, armor_tris=armor_tris,
-            )
-        return orig_lps(
+        do_log = is_target and cur_idx in (0, 1, 2, 3, 12)
+        if do_log:
+            eu_a, ev_a = topo["edges_u"], topo["edges_v"]
+            un = eu_a < ev_a
+            eu, ev = eu_a[un], ev_a[un]
+            st_pre = stack_weighted_deltas(shape_deltas_dict, pose_weights, armor_verts)
+            sp_pre = Metrics.compute_spikes(armor_verts, armor_verts + st_pre, eu=eu, ev=ev)
+        mods = orig_lps(
             self, armor_verts, topo, binding, shape_deltas_dict,
             eligible, pose_weights, body_surf, min_clear=min_clear, iters=iters,
             armor_normals=armor_normals, armor_tris=armor_tris,
         )
+        if do_log:
+            st_post = stack_weighted_deltas(shape_deltas_dict, pose_weights, armor_verts)
+            sp_post = Metrics.compute_spikes(armor_verts, armor_verts + st_post, eu=eu, ev=ev)
+            w_vals = ", ".join(
+                f"v{wv}:{sp_pre['vert_dev'][wv]:.1f}->{sp_post['vert_dev'][wv]:.1f}"
+                for wv in (87, 389, 391, 437, 534, 535)
+            )
+            print(
+                f"  [Call #{cur_idx}] pre_sp={sp_pre['spike_verts']}(max={sp_pre['spike_max_dev']:.2f}) "
+                f"-> mods={len(mods)} post_sp={sp_post['spike_verts']}(max={sp_post['spike_max_dev']:.2f}) | {w_vals}"
+            )
+        return mods
 
     MorphConformEngine.calibrate_stacked_stress_pose = wrapped_cal
     MorphConformEngine._limit_pose_spikes = wrapped_lps
@@ -796,7 +807,7 @@ def main():
                 only_sliderset=[sset_name],
             )
         for ln in conv_buf.getvalue().splitlines():
-            if any(k in ln for k in ("[Call #", "[lps-diag]", "reg v")):
+            if any(k in ln for k in ("[Call #", "[spike]", "FinalCheck:", "pose stretch limiter")):
                 print(ln)
         if had_err:
             raise RuntimeError("Converter.main reported errors!")
