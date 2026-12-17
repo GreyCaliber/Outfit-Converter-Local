@@ -147,12 +147,98 @@ def compact_patch(report):
     return item
 
 
+def compact_correction_trace(report):
+    """Keep compact summary, byte parity, counts, and top poses for P11b_native_correction_trace."""
+    item = select_fields(
+        report,
+        "reason",
+        "selected",
+        "accepted",
+        "replay_parity",
+        "byte_parity",
+        "guard_count",
+        "target",
+        "shape",
+        "sliderset",
+        "counts",
+        "reconstruction",
+        "stage_totals",
+        "serialization_drift_totals",
+        "overlapping_reference_totals",
+        "native_judge",
+        "timing",
+        "limitation",
+    )
+    if "native" in report:
+        item["native"] = select_fields(
+            report["native"],
+            "sliderset",
+            "source_nif",
+            "active_zaps",
+            "nonzero_unspecified_defaults",
+            "cloth_zapped_vertices",
+            "body_shapes",
+        )
+    if "attribution" in report:
+        item["attribution"] = select_fields(
+            report["attribution"],
+            "editable_parity_failures",
+            "fixed_fields_completed",
+        )
+    poses = report.get("poses", {})
+    key_poses = {}
+    for pk in ("BustierXL@1", "PlusOnBaphomet@1", "WinterOnBustierExact@1", "PlusOnBaphometExact@1", "PlusXLOnly@1"):
+        if pk in poses:
+            key_poses[pk] = select_fields(
+                poses[pk],
+                "authored_upgrade",
+                "generated_post_push",
+                "stretch_limiter",
+                "stress",
+                "serialization_drift",
+                "active_path_counts",
+                "reconstruction",
+            )
+    for pk, pdata in poses.items():
+        if pk.startswith("Tier3:") and pk not in key_poses:
+            key_poses[pk] = select_fields(
+                pdata,
+                "authored_upgrade",
+                "generated_post_push",
+                "stretch_limiter",
+                "stress",
+                "serialization_drift",
+                "active_path_counts",
+                "reconstruction",
+            )
+    if key_poses:
+        item["key_poses"] = key_poses
+    sliders = report.get("sliders", {})
+    if sliders:
+        def _peak(sdata):
+            return max(
+                float(sdata.get("authored_upgrade_max", 0.0)),
+                float(sdata.get("generated_post_push_max", 0.0)),
+                float(sdata.get("stretch_max", 0.0)),
+                float(sdata.get("stress_max", 0.0)),
+            )
+        ranked = sorted(
+            ((name, sdata) for name, sdata in sliders.items() if _peak(sdata) > 0.0),
+            key=lambda kv: (-_peak(kv[1]), kv[0]),
+        )
+        item["top_sliders"] = {name: sdata for name, sdata in ranked[:15]}
+    return item
+
+
 def compact_report(summary):
     """Preserve actionable results, avoid duplicating the full pose ledger."""
     result = {k:v for k,v in summary.items() if k not in ("shapes","options")}
     result["detail_file"] = "probe.json"
     result["shapes"] = {}
     for name,data in summary.get("shapes",{}).items():
+        if summary.get("experiment") == "P11b_native_correction_trace":
+            result["shapes"][name] = compact_correction_trace(data)
+            continue
         if summary.get("experiment","").startswith(("P10_","P10b_","P10c_","P10d_")):
             result["shapes"][name]=compact_patch(data)
             continue

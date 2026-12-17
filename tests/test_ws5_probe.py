@@ -177,3 +177,169 @@ class TestProbe(unittest.TestCase):
         self.assertEqual(info["shape"],"Cloak-upper")
         self.assertEqual(info["label"],"fixable")
         self.assertEqual(info["pushed_vertex_pose_count"],3)
+
+    def test_native_correction_trace_cli_isolated(self):
+        import io
+        from unittest.mock import patch
+        args = ["probe", "--expect-engine", "abcdef", "--native-correction-trace",
+                "--probe-osp", "Light", "--probe-shape", "Cloak-main"]
+        with (patch.object(probe.Report, "build_fingerprint", return_value={"engine_hash": "123456"}) as fp,
+              patch.object(sys, "stderr", io.StringIO())):
+            for bad_args in (
+                ["probe", "--expect-engine", "abcdef", "--native-correction-trace"],
+                ["probe", "--expect-engine", "abcdef", "--native-correction-trace", "--probe-osp", "Light"],
+                [*args[:-1], "*"],
+                [*args, "--expect-anchor", "post_stress_h9b"],
+                [*args, "--ws3-fixable"],
+                [*args, "--preview"],
+                [*args, "--bodyslide-preview"],
+                [*args, "--native-patch-repair"],
+                [*args, "--stress-full-weight"],
+                [*args, "--visual-audit"],
+                [*args, "--native-context-replay"],
+            ):
+                with self.subTest(bad_args=bad_args), patch.object(sys, "argv", bad_args):
+                    with self.assertRaises(SystemExit) as error:
+                        probe.main()
+                    self.assertEqual(error.exception.code, 2)
+            fp.assert_not_called()
+            with patch.object(sys, "argv", [*args, "--verbose"]), self.assertRaisesRegex(SystemExit, "Engine mismatch"):
+                probe.main()
+            fp.assert_called_once()
+
+    def test_native_correction_trace_probe_isolated(self):
+        import io
+        import json
+        import tempfile
+        from unittest.mock import patch
+
+        class FakeConformEngine:
+            def __init__(self):
+                self.ref = SimpleNamespace(base_verts=np.zeros((3, 3), np.float32),
+                                           base_tri_arr=np.array([[0, 1, 2]], np.int32),
+                                           body_eval_deltas={})
+
+            def _compute_pushout_vector(self, armor_verts, *args, **kwargs):
+                p = np.zeros_like(armor_verts)
+                p[0, 2] = 0.2
+                return p, 1
+
+            def conform_single_slider_delta(self, armor_verts, armor_normals, armor_tris,
+                                            topo, binding, slider_name, existing_delta=None, is_body=False):
+                if existing_delta is None:
+                    base = np.zeros_like(armor_verts)
+                    base[:, 1] = 0.1
+                    push, _ = self._compute_pushout_vector(armor_verts)
+                    return base + push
+                return existing_delta.copy()
+
+            def calibrate_stacked_stress_pose(self, *args, **kwargs):
+                return 0, 0
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            run = tmp_path / "runs" / "p11b_test"
+            run.mkdir(parents=True)
+            osp_file = tmp_path / "Bikini Rep-Imp Light(3BA).osp"
+            osp_file.write_bytes(b"<SliderSetInfo/>")
+            entry = dict(orig_osp=str(osp_file), rel_osp="Bikini Rep-Imp Light(3BA).osp",
+                         orig_mod="TEW", slidersets={"Light"})
+
+            verts = np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]], dtype=np.float32)
+            tris = np.array([[0, 1, 2]], dtype=np.int32)
+            topo = {"edges_u": np.array([0, 1, 2], np.int32), "edges_v": np.array([1, 2, 0], np.int32)}
+            pass_log = []
+
+            def fake_main(**kwargs):
+                out_dir = Path(kwargs["out_dir_overrides"]["TEW"])
+                out_dir.mkdir(parents=True, exist_ok=True)
+                pass_log.append((out_dir.name, probe.Converter.WS5_OBSERVER is not None))
+                eng = probe.MorphEngine.MorphConformEngine()
+                for t_name, shape_name in (("HelperT", "HelperShape_helper"), ("CloakTarget", "Cloak-main")):
+                    sg = SimpleNamespace(verts=verts.copy(), normals=None, tris=tris.copy(), topo=topo,
+                                         binding={}, is_body=False, applied_xf=None)
+                    d0 = eng.conform_single_slider_delta(sg.verts, None, sg.tris, sg.topo, {}, "Breasts")
+                    d1, _ = probe.Converter.limit_delta_stretch(sg.verts, sg.topo, d0, 1.8)
+                    pre_fields = {"Breasts": d1.copy()}
+                    post_fields = {"Breasts": d1.copy()}
+                    if probe.Converter.WS5_OBSERVER is not None:
+                        probe.Converter.WS5_OBSERVER(
+                            eng, sg, pre_fields, {"Breasts"},
+                            [dict(name="BustierXL", weights={"Breasts": 1.0})],
+                            t_name, shape_name, post_fields,
+                        )
+                return False
+
+            fake_report = {
+                "reason": "native_correction_trace_only",
+                "selected": "h9b",
+                "accepted": False,
+                "replay_parity": True,
+                "byte_parity": {"passed": True, "generated_blocks_checked": 1, "editable_blocks_checked": 1},
+                "guard_count": 27,
+                "target": "CloakTarget",
+                "shape": "Cloak-main",
+                "sliderset": "Light",
+                "counts": {"generated": 1, "authored_upgrade": 0, "unchanged": 0, "skipped_zero_output": 0},
+                "reconstruction": {"passed": True, "max_telescoping_abs_error": 0.0,
+                                   "max_reconciled_to_disk_error": 0.0, "max_pose_tolerance": 0.0002},
+                "stage_totals": {"generated_post_push": {"max_across_guards": 0.2}},
+                "serialization_drift_totals": {},
+                "overlapping_reference_totals": {},
+                "native_judge": {"pre_stress_totals": {"pen_confirmed": 0}, "h9b_disk_totals": {"pen_confirmed": 0}},
+                "timing": {"untraced_seconds": 0.1, "traced_seconds": 0.1, "overhead_seconds": 0.0,
+                           "overhead_pct": 0.0, "overhead_above_10pct": False},
+                "sliders": {"Breasts": {"path": "generated", "generated_post_push_max": 0.2}},
+                "poses": {"BustierXL@1": {"generated_post_push": {"max": 0.2}}},
+            }
+
+            with (patch.object(sys, "argv", ["probe", "--expect-engine", "abcdef",
+                                             "--native-correction-trace", "--probe-osp", "Imp Light",
+                                             "--probe-shape", "Cloak-main"]),
+                  patch.object(probe.Report, "build_fingerprint", side_effect=lambda **kw: {
+                      "engine_hash": "abcdef123",
+                      "inputs_hash": "in1",
+                      "config_hash": "cfg1",
+                      "check_mode": kw.get("check_mode", "shadow"),
+                      "judge_version": str(probe.Metrics.JUDGE_VERSION),
+                      "osp_count": len(kw.get("input_osps", [])),
+                      "shape_count": len(kw.get("shape_hashes", {})),
+                  }),
+                  patch.object(probe.Bench, "BENCH_DIR", tmp),
+                  patch.object(probe.Bench, "load_test_pack", return_value={"osps": [str(osp_file)], "scoring": {}}),
+                  patch.object(probe.Bench, "normalize_test_entries", return_value=[entry]),
+                  patch.object(probe.Bench, "_create_unique_run_dir", return_value=("p11b_test", str(run))),
+                  patch.object(probe.Bench, "_resolve_sweep_bases", return_value=[]),
+                  patch.object(probe.Bench, "build_sweep_schedule",
+                               side_effect=[([], []), ([], [dict(pose_key="PlusXLOnly@1", weights={})])]),
+                  patch.object(probe.Bench, "is_ignored_helper_shape",
+                               side_effect=lambda sh, tg: sh.endswith("_helper")),
+                  patch.object(probe.Converter, "resolve_osp_input", return_value=("TEW", str(osp_file), None)),
+                  patch.object(probe.Converter, "PARALLEL_WORKERS", 4),
+                  patch.object(probe.Converter, "limit_delta_stretch", side_effect=lambda v, t, d, r, binding=None: (d, 0)),
+                  patch.object(probe.Converter, "main", side_effect=fake_main),
+                  patch.object(probe.MorphEngine, "MorphConformEngine", FakeConformEngine),
+                  patch.object(probe.ws5_native_correction, "run", return_value=fake_report) as nc_run,
+                  patch.object(sys, "stdout", io.StringIO()) as out_buf):
+                rc = probe.main()
+
+            self.assertEqual(rc, 0)
+            self.assertEqual(pass_log, [("untraced", False), ("traced", True)])
+            nc_run.assert_called_once()
+            self.assertIsNone(probe.Converter.WS5_OBSERVER)
+            self.assertEqual(probe.Converter.PARALLEL_WORKERS, 4)
+
+            probe_data = json.loads((run / "probe.json").read_text(encoding="utf-8"))
+            self.assertEqual(probe_data["experiment"], "P11b_native_correction_trace")
+            self.assertEqual(probe_data["fingerprint"]["check_mode"], "P11b:native")
+            self.assertIn("overhead_above_10pct", probe_data["timing"])
+
+            summary_data = json.loads((run / "probe_summary.json").read_text(encoding="utf-8"))
+            self.assertNotIn("poses", summary_data["shapes"]["CloakTarget / Cloak-main"])
+            self.assertIn("stage_totals", summary_data["shapes"]["CloakTarget / Cloak-main"])
+
+            ledger_entry = json.loads((tmp_path / "experiments.jsonl").read_text(encoding="utf-8").splitlines()[-1])
+            self.assertEqual(ledger_entry["task"], "WS5:A2-P11b-native-correction-trace")
+            self.assertEqual(ledger_entry["verdict"], "observed")
+            self.assertIn("Overhead", out_buf.getvalue())
+

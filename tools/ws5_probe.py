@@ -27,6 +27,8 @@ import ws5_surface_audit
 import ws5_native_audit
 import ws5_native_context
 import ws5_native_endpoint
+import ws5_pre_stress_trace
+import ws5_native_correction
 
 
 def samples(verts, tris, spacing=1.5):
@@ -1371,8 +1373,8 @@ def conversion_output(path,verbose,mode):
             yield
 
 
-def patch_fingerprint(osp, capture):
-    """Fingerprint the matched P10 input independently of the engine preflight."""
+def patch_fingerprint(osp, capture, *, check_mode="P10:native"):
+    """Fingerprint the matched P10/P11b input independently of the engine preflight."""
     sg = capture["sg"]
     osp_hash = Report.hash_file(osp)
     mesh_hash = Report.hash_mesh_bytes(sg.verts.astype(np.float32).tobytes(),
@@ -1382,7 +1384,7 @@ def patch_fingerprint(osp, capture):
     identity = json.dumps([osp_hash,capture["target"],capture["shape"]])
     guards = [dict(name=p["pose_key"],weights=p["weights"]) for p in capture["guards"]]
     fp = Report.build_fingerprint(input_osps=[osp], shape_hashes={identity:mesh_hash},
-                                  judge_version=Metrics.JUDGE_VERSION, check_mode="P10:native",
+                                  judge_version=Metrics.JUDGE_VERSION, check_mode=check_mode,
                                   resolved_presets=[*capture["stress"],*guards])
     fp.update(osp_hash=osp_hash, target=capture["target"], shape=capture["shape"],
               mesh_hash=mesh_hash, guard_count=len(guards),
@@ -1457,8 +1459,28 @@ def main():
     parser.add_argument("--stress-trace",nargs="+",metavar="SHAPE",help="P7a: trace actual stress calibration and limiter stages for named shapes")
     parser.add_argument("--panel-audit",nargs="+",metavar="SHAPE",help="Compare pre-stress and H9b at configured stacks and 1.0x endpoints for exact shape names")
     parser.add_argument("--visual-audit",action="store_true",help="Read-only H9b audit on exact configured WinterOnBustier, PlusOnBaphomet and standalone PlusXL; use --probe-shape * for all non-helper shapes")
+    parser.add_argument("--native-correction-trace",action="store_true",
+                        help="P11b: trace untraced/traced OSD byte parity and signed pre-stress+stress stage corrections")
     parser.add_argument("--verbose",action="store_true",help="Show full conversion output instead of writing it to conversion.log")
     args = parser.parse_args()
+    if args.native_correction_trace:
+        if not (args.probe_osp and args.probe_shape) or args.probe_shape=="*":
+            parser.error("--native-correction-trace requires a unique --probe-osp and --probe-shape")
+        if any((args.expect_anchor, args.ws3_fixable, args.preview, args.bodyslide_preview,
+                args.native_patch_repair, args.native_patch_strain_guard,
+                args.native_patch_existing_strain_guard, args.native_patch_surface_direction,
+                args.native_patch_geometry_audit, args.native_endpoint_replay,
+                args.native_endpoint_serialization_repair, args.native_context_replay,
+                args.native_visibility_audit, args.surface_visibility_audit,
+                args.stress_base_preserving, args.stress_full_weight, args.stress_trace,
+                args.panel_audit, args.visual_audit, args.edge_backtrack, args.edge_repair,
+                args.spike_guards, args.visual_pose_guards, args.reverse_witnesses,
+                args.adaptive_guards, args.regional_repair_search, args.regional_fold_guard,
+                args.regional_hard_lp, args.tucked_local_comparison, args.hard_tucked,
+                args.hard_edge_limits, args.regularized_convergence, args.spatial_regularization,
+                args.outer_relinearize, args.midline_inequality, args.eligible_rows,
+                args.convergence_check)):
+            parser.error("--native-correction-trace must be run standalone")
     if args.native_patch_surface_direction and not args.native_patch_existing_strain_guard:
         parser.error("--native-patch-surface-direction requires --native-patch-existing-strain-guard")
     if args.native_patch_existing_strain_guard and not (args.native_patch_repair and args.native_patch_strain_guard):
@@ -1543,7 +1565,7 @@ def main():
         parser.error("Empty probe shape selector")
     if args.visual_audit and not (args.probe_osp and args.probe_shape):
         parser.error("Visual audit requires an OSP and shape (or quoted *)")
-    if explicit_target and not (args.regional_repair_search or args.visual_audit or args.stress_full_weight):
+    if explicit_target and not (args.regional_repair_search or args.visual_audit or args.stress_full_weight or args.native_correction_trace):
         parser.error("Alternate shape testing uses --regional-repair-search")
     if args.regional_repair_search:
         args.regional_fold_guard = True
@@ -1630,7 +1652,8 @@ def main():
             patch_experiment = "P10_native_patch_repair"
             patch_task = "WS5:A2-P10-native-patch-repair"
             patch_hypothesis = "Directly target connected buried front cloth area at full Plus on the native body"
-    experiment = (patch_experiment if args.native_patch_repair else
+    experiment = ("P11b_native_correction_trace" if args.native_correction_trace else
+                  patch_experiment if args.native_patch_repair else
                   "P9b1_native_endpoint_serialization_repair" if args.native_endpoint_serialization_repair else "P9b_native_endpoint" if args.native_endpoint_replay else "P9a_native_context" if args.native_context_replay else "P8b_native_visibility" if args.native_visibility_audit else "P8a_surface_visibility" if args.surface_visibility_audit else "P7c_base_preserving" if args.stress_base_preserving else "P7b_full_weight_training" if args.stress_full_weight else "P7a_stress_trace" if args.stress_trace else "P6h_edge_backtrack" if args.edge_backtrack else "P6g_edge_repair" if args.edge_repair else "P6f_panel_audit" if args.panel_audit else "P6e_spike_guards" if args.spike_guards else "P6d_visual_pose_guards" if args.visual_pose_guards else "P6c_visual_mismatch_audit" if args.visual_audit else "P6b_reverse_witnesses" if args.reverse_witnesses else "P6a_adaptive_guards" if args.adaptive_guards else "P5d_cross_outfit" if explicit_target else "P5c_regional_repair_search" if args.regional_repair_search else "P5b_regional_fold_guard" if args.regional_fold_guard else "P5a_regional_hard_lp" if args.regional_hard_lp else "P4d_tucked_local" if args.tucked_local_comparison else (
         "P4d_tucked" if args.hard_tucked else "P4c_edges" if args.hard_edge_limits else "other"))
     print("WS5",run,experiment,flush=True)
@@ -1639,6 +1662,9 @@ def main():
                    solver=Report.hash_file(SolverV2.__file__), engine=fp["engine_hash"])
     summary["probe_target"] = dict(osp=entry["orig_osp"],shape=shape_query,
                                    slidersets=sorted(entry["slidersets"] or ()),ws3=selection)
+    if args.native_correction_trace:
+        summary["trace_source"] = Report.hash_file(ws5_pre_stress_trace.__file__)
+        summary["correction_source"] = Report.hash_file(ws5_native_correction.__file__)
     if args.regional_hard_lp:
         import ws5_regional
         summary["regional_source"] = Report.hash_file(ws5_regional.__file__)
@@ -1656,7 +1682,7 @@ def main():
         with conversion_output(log_path,args.verbose,"w"):
             bases = Bench._resolve_sweep_bases("BustierXL,PlusOnBaphomet")
             _, schedule = Bench.build_sweep_schedule(bases, step=0.1)
-            if (args.visual_audit and not args.panel_audit) or args.visual_pose_guards or args.stress_full_weight:
+            if (args.visual_audit and not args.panel_audit) or args.visual_pose_guards or args.stress_full_weight or args.native_correction_trace:
                 _, plus_schedule = Bench.build_sweep_schedule(Bench._resolve_sweep_bases("PlusXLOnly"),step=1.)
                 plus_only = plus_schedule[-1]
         audit_surfaces = {}
@@ -1665,11 +1691,14 @@ def main():
         stage_trace = ws5_stress_trace.StressTrace(Converter,MorphEngine.stack_weighted_deltas,
             lambda stress:ws5_visual_audit.panel_schedule(schedule,stress)) if args.stress_trace else None
         pre_capture = ws5_upstream.PreStressCapture(Converter) if args.stress_full_weight else None
+        pre_trace = ws5_pre_stress_trace.PreStressTrace(Converter, MorphEngine.MorphConformEngine) if args.native_correction_trace else None
         def observe(engine, sg, fields, editable, stress, target, shape, legacy=None):
             nonlocal audit_rest
             snapshots = stage_trace.consume(sg,fields,legacy) if stage_trace is not None else None
             pre_sg = pre_capture.consume(sg) if pre_capture is not None else None
             if explicit_target and Bench.is_ignored_helper_shape(shape,target):
+                if pre_trace is not None:
+                    pre_trace.discard(sg, fields, editable)
                 return
             if args.ws3_fixable:
                 matched = any(probe_name_key(name)==probe_name_key(shape_query) for name in (target,shape))
@@ -1682,6 +1711,8 @@ def main():
             else:
                 matched = "breastplate (bouncy)" in (target + " " + shape).lower()
             if not matched:
+                if pre_trace is not None:
+                    pre_trace.discard(sg, fields, editable)
                 return
             key = target + " / " + shape
             if explicit_target and results and not (args.visual_audit and shape_query=="*"):
@@ -1689,6 +1720,30 @@ def main():
                                    ", ".join([*results,key]))
             if args.verbose:
                 print("WS5 sampling", key, flush=True,file=console)
+            if args.native_correction_trace:
+                trace_report = pre_trace.consume(sg, fields, editable, discard_unselected=False)
+                guards = ws5_visual_audit.extend_guard_schedule(schedule, stress, plus_only)
+                guards.extend(
+                    dict(pose_key="Tier3:" + p["name"], weights=p["weights"])
+                    for p in stress
+                    if p["name"] not in {"BustierXL", "WinterOnBustier", "PlusOnBaphomet"}
+                )
+                native_audit_capture.update(
+                    key=key,
+                    ref=engine.ref,
+                    engine=engine,
+                    sg=sg,
+                    fields={k: np.array(v, copy=True) for k, v in fields.items()},
+                    legacy={k: np.array(v, copy=True) for k, v in legacy.items()},
+                    editable=set(editable),
+                    stress=stress,
+                    guards=guards,
+                    target=target,
+                    shape=shape,
+                    trace=trace_report,
+                )
+                results[key] = dict(reason="pending_native_correction_trace")
+                return
             if args.stress_full_weight:
                 control = ws5_upstream.replay(Converter,engine,pre_sg,fields,editable,stress,rounds=pre_capture.rounds)
                 ws5_upstream.require_parity(control,legacy)
@@ -1792,54 +1847,128 @@ def main():
                 summary["observer_error"] = dict(type=type(exc).__name__,message=str(exc),
                     traceback=traceback.format_exc())
                 raise
-        Converter.WS5_OBSERVER = observed
-        with (stage_trace.installed() if stage_trace else pre_capture.installed() if pre_capture else nullcontext()), tempfile.TemporaryDirectory(dir=directory) as out:
-            with conversion_output(log_path,args.verbose,"a"):
-                failed = Converter.main(mods=[entry["orig_osp"]], force_fresh=True, no_mo2=True,
-                    out_dir_overrides={entry["orig_mod"]: os.path.join(out,"converted")},
-                    only_sliderset=sorted(entry["slidersets"] or ()))
-            if args.native_visibility_audit and not failed and native_audit_capture:
-                try:
-                    if args.native_patch_repair:
-                        fp = patch_fingerprint(entry["orig_osp"],native_audit_capture)
-                        summary["fingerprint"] = fp
-                        if fp["engine_hash"] != summary["engine"]:
-                            raise RuntimeError("Engine changed during native patch capture")
-                        report = ws5_native_patch.run(Path(out)/"converted",native_audit_capture,
-                            Bench,Converter,MorphEngine,directory,Metrics,judge_snapshot,pack.get("scoring",{}),
-                            lock_masks,movement_groups,build_midline_model,args.probe_row_budget,
-                            strain_guard=args.native_patch_strain_guard,
-                            geometry_audit=args.native_patch_geometry_audit,
-                            existing_strain_guard=args.native_patch_existing_strain_guard,
-                            surface_direction=args.native_patch_surface_direction)
-                        atlas = report["visual_comparison"]["atlas"]
-                    elif args.native_endpoint_replay:
-                        report = ws5_native_endpoint.run(Path(out)/"converted",native_audit_capture,
-                            Bench,Converter,MorphEngine,directory,Metrics,judge_snapshot,pack.get("scoring",{}),
-                            lock_masks,movement_groups,build_midline_model,args.probe_row_budget,
-                            serialization_repair=args.native_endpoint_serialization_repair)
-                        atlas = report["visual_comparison"]["atlas"]
-                    elif args.native_context_replay:
-                        report = ws5_native_context.run(Path(out)/"converted",native_audit_capture,
-                            Bench,Converter,MorphEngine,directory,Metrics,judge_snapshot,pack.get("scoring",{}))
-                        atlas = report["visual_comparison"]["atlas"]
-                    else:
-                        report = ws5_native_audit.run(Path(out)/"converted",native_audit_capture,
-                            Bench,Converter,MorphEngine,directory)
-                        atlas = report["atlas"]
-                    results[native_audit_capture["key"]].update(report)
-                except Exception as exc:
-                    import traceback
-                    summary["native_audit_error"] = dict(type=type(exc).__name__,message=str(exc),
-                        traceback=traceback.format_exc())
-                    raise
-            if args.bodyslide_preview and not failed and len(results)==1 and (args.stress_full_weight or "regional" in next(iter(results.values()))):
-                try:
-                    summary["bodyslide_preview"] = ws5_native.export_native(Path(out)/"converted",
-                        Path(directory)/"bodyslide_preview",native_capture,Converter)
-                except (ValueError,OSError) as exc:
-                    summary["bodyslide_preview_error"] = str(exc)
-                    print("BodySlide preview refused:",exc,file=console,flush=True)
+        with tempfile.TemporaryDirectory(dir=directory) as out:
+            if args.native_correction_trace:
+                untraced_dir = os.path.join(out, "untraced")
+                traced_dir = os.path.join(out, "traced")
+                Converter.WS5_OBSERVER = None
+                t0 = time.perf_counter()
+                with conversion_output(log_path, args.verbose, "a"):
+                    failed_untraced = Converter.main(
+                        mods=[entry["orig_osp"]],
+                        force_fresh=True,
+                        no_mo2=True,
+                        out_dir_overrides={entry["orig_mod"]: untraced_dir},
+                        only_sliderset=sorted(entry["slidersets"] or ()),
+                    )
+                untraced_seconds = time.perf_counter() - t0
+                if failed_untraced:
+                    raise RuntimeError("Untraced conversion failed: " + shape_query)
+
+                Converter.WS5_OBSERVER = observed
+                t1 = time.perf_counter()
+                with pre_trace.installed(), conversion_output(log_path, args.verbose, "a"):
+                    failed = Converter.main(
+                        mods=[entry["orig_osp"]],
+                        force_fresh=True,
+                        no_mo2=True,
+                        out_dir_overrides={entry["orig_mod"]: traced_dir},
+                        only_sliderset=sorted(entry["slidersets"] or ()),
+                    )
+                traced_seconds = time.perf_counter() - t1
+                pre_trace.clear()
+                if not failed and native_audit_capture:
+                    overhead_seconds = traced_seconds - untraced_seconds
+                    overhead_pct = (
+                        round(100.0 * overhead_seconds / untraced_seconds, 2)
+                        if untraced_seconds > 0.0
+                        else 0.0
+                    )
+                    timing = {
+                        "untraced_seconds": round(untraced_seconds, 3),
+                        "traced_seconds": round(traced_seconds, 3),
+                        "overhead_seconds": round(overhead_seconds, 3),
+                        "overhead_pct": overhead_pct,
+                        "overhead_above_10pct": bool(overhead_pct > 10.0),
+                    }
+                    summary["timing"] = timing
+                    try:
+                        fp_trace = patch_fingerprint(
+                            entry["orig_osp"], native_audit_capture, check_mode="P11b:native"
+                        )
+                        summary["fingerprint"] = fp_trace
+                        if fp_trace["engine_hash"] != summary["engine"]:
+                            raise RuntimeError("Engine changed during native correction trace capture")
+                        report = ws5_native_correction.run(
+                            untraced_dir,
+                            traced_dir,
+                            native_audit_capture,
+                            Bench,
+                            Converter,
+                            MorphEngine,
+                            Metrics,
+                            judge_snapshot,
+                            pack.get("scoring", {}),
+                            timing=timing,
+                        )
+                        results[native_audit_capture["key"]] = report
+                    except Exception as exc:
+                        import traceback
+                        summary["native_audit_error"] = dict(
+                            type=type(exc).__name__,
+                            message=str(exc),
+                            traceback=traceback.format_exc(),
+                        )
+                        raise
+            else:
+                Converter.WS5_OBSERVER = observed
+                with (stage_trace.installed() if stage_trace else pre_capture.installed() if pre_capture else nullcontext()):
+                    with conversion_output(log_path,args.verbose,"a"):
+                        failed = Converter.main(mods=[entry["orig_osp"]], force_fresh=True, no_mo2=True,
+                            out_dir_overrides={entry["orig_mod"]: os.path.join(out,"converted")},
+                            only_sliderset=sorted(entry["slidersets"] or ()))
+                    if args.native_visibility_audit and not failed and native_audit_capture:
+                        try:
+                            if args.native_patch_repair:
+                                fp = patch_fingerprint(entry["orig_osp"],native_audit_capture)
+                                summary["fingerprint"] = fp
+                                if fp["engine_hash"] != summary["engine"]:
+                                    raise RuntimeError("Engine changed during native patch capture")
+                                report = ws5_native_patch.run(Path(out)/"converted",native_audit_capture,
+                                    Bench,Converter,MorphEngine,directory,Metrics,judge_snapshot,pack.get("scoring",{}),
+                                    lock_masks,movement_groups,build_midline_model,args.probe_row_budget,
+                                    strain_guard=args.native_patch_strain_guard,
+                                    geometry_audit=args.native_patch_geometry_audit,
+                                    existing_strain_guard=args.native_patch_existing_strain_guard,
+                                    surface_direction=args.native_patch_surface_direction)
+                                atlas = report["visual_comparison"]["atlas"]
+                            elif args.native_endpoint_replay:
+                                report = ws5_native_endpoint.run(Path(out)/"converted",native_audit_capture,
+                                    Bench,Converter,MorphEngine,directory,Metrics,judge_snapshot,pack.get("scoring",{}),
+                                    lock_masks,movement_groups,build_midline_model,args.probe_row_budget,
+                                    serialization_repair=args.native_endpoint_serialization_repair)
+                                atlas = report["visual_comparison"]["atlas"]
+                            elif args.native_context_replay:
+                                report = ws5_native_context.run(Path(out)/"converted",native_audit_capture,
+                                    Bench,Converter,MorphEngine,directory,Metrics,judge_snapshot,pack.get("scoring",{}))
+                                atlas = report["visual_comparison"]["atlas"]
+                            else:
+                                report = ws5_native_audit.run(Path(out)/"converted",native_audit_capture,
+                                    Bench,Converter,MorphEngine,directory)
+                                atlas = report["atlas"]
+                            results[native_audit_capture["key"]].update(report)
+                        except Exception as exc:
+                            import traceback
+                            summary["native_audit_error"] = dict(type=type(exc).__name__,message=str(exc),
+                                traceback=traceback.format_exc())
+                            raise
+                    if args.bodyslide_preview and not failed and len(results)==1 and (args.stress_full_weight or "regional" in next(iter(results.values()))):
+                        try:
+                            summary["bodyslide_preview"] = ws5_native.export_native(Path(out)/"converted",
+                                Path(directory)/"bodyslide_preview",native_capture,Converter)
+                        except (ValueError,OSError) as exc:
+                            summary["bodyslide_preview_error"] = str(exc)
+                            print("BodySlide preview refused:",exc,file=console,flush=True)
 
         if args.panel_audit:
             found={part.casefold() for k in results for part in k.split(" / ")}
@@ -1889,7 +2018,26 @@ def main():
                 judge_totals=v["judge_totals"]) for key,v in data.get("scales",{}).items()})
             for name,data in compact["shapes"].items()}
 
-        if args.native_patch_repair:
+        if args.native_correction_trace:
+            ledger["trace_source"] = summary.get("trace_source")
+            ledger["correction_source"] = summary.get("correction_source")
+            if "timing" in summary:
+                ledger["timing"] = summary["timing"]
+            if "peak_working_set_bytes" in summary:
+                ledger["peak_working_set_bytes"] = summary["peak_working_set_bytes"]
+            for name, data in compact["shapes"].items():
+                ledger["shapes"][name].update({
+                    k: data[k] for k in (
+                        "byte_parity",
+                        "guard_count",
+                        "counts",
+                        "reconstruction",
+                        "stage_totals",
+                        "serialization_drift_totals",
+                        "native_judge",
+                    ) if k in data
+                })
+        elif args.native_patch_repair:
             ledger["patch_source"] = summary.get("patch_source")
             if args.native_patch_geometry_audit:
                 ledger["geometry_audit_source"] = summary.get("geometry_audit_source")
@@ -1897,8 +2045,10 @@ def main():
                 patch = data.get("native_judge",{}).get("patch",{})
                 ledger["shapes"][name].update({k:patch[k] for k in
                     ("h9b_totals","candidate_totals","strict_shadow_pass") if k in patch})
+        fp_ledger = summary.get("fingerprint", fp) if args.native_correction_trace else fp
         Report.append_experiment(os.path.join(Bench.BENCH_DIR, "experiments.jsonl"), run,
-            (patch_hypothesis if args.native_patch_repair else
+            ("Verify traced/untraced native OSD byte parity and decompose signed per-pose stage corrections with complete fixed context" if args.native_correction_trace else
+             patch_hypothesis if args.native_patch_repair else
              "Revert coupled groups with serialized base drift and recheck unchanged P9b guards" if args.native_endpoint_serialization_repair else
              "Full-endpoint native-context replay and group-protected base-preserving transfer" if args.native_endpoint_replay else
              "Attribute on-disk morph mismatch and replay unchanged stress with complete fixed native slider context" if args.native_context_replay else
@@ -1942,6 +2092,7 @@ def main():
              "Compare 24 and 192 iterations of the same bounded residual after H9b"
              if args.convergence_check else
              "Test a bounded joint residual after H9b on the unchanged pre-stress grid"),
+            "tools/ws5_probe.py, tools/ws5_pre_stress_trace.py, tools/ws5_native_correction.py" if args.native_correction_trace else
             patch_sources if args.native_patch_repair else
             "tools/ws5_probe.py, tools/ws5_native_endpoint.py" if args.native_endpoint_replay else
             "tools/ws5_probe.py, tools/ws5_native_context.py" if args.native_context_replay else
@@ -1950,8 +2101,9 @@ def main():
             "tools/ws5_probe.py, tools/ws5_upstream.py" if args.stress_full_weight else
             "tools/ws5_probe.py, tools/ws5_stress_trace.py" if args.stress_trace else
             "tools/ws5_probe.py, tools/ws5_regional.py" if args.regional_hard_lp else
-            "tools/ws5_probe.py, SolverV2.py, Converter.py", fp, fp, ledger,
-            verdict, author="agent", task=(patch_task if args.native_patch_repair else
+            "tools/ws5_probe.py, SolverV2.py, Converter.py", fp_ledger, fp_ledger, ledger,
+            verdict, author="agent", task=("WS5:A2-P11b-native-correction-trace" if args.native_correction_trace else
+                patch_task if args.native_patch_repair else
                 "WS5:A2-P9b1-native-endpoint-serialization-repair" if args.native_endpoint_serialization_repair else "WS5:A2-P9b-native-endpoint" if args.native_endpoint_replay else "WS5:A2-P9a-native-context" if args.native_context_replay else "WS5:A2-P8b-native-visibility" if args.native_visibility_audit else "WS5:A2-P8a-surface-visibility" if args.surface_visibility_audit else "WS5:A2-P7c-base-preserving" if args.stress_base_preserving else "WS5:A2-P7b-full-weight-training" if args.stress_full_weight else "WS5:A2-P7a-stress-trace" if args.stress_trace else "WS5:A2-P6h-edge-backtrack" if args.edge_backtrack else "WS5:A2-P6g-edge-repair" if args.edge_repair else "WS5:A2-P6f-panel-audit" if args.panel_audit else "WS5:A2-P6e-spike-guards" if args.spike_guards else "WS5:A2-P6d-visual-pose-guards" if args.visual_pose_guards else "WS5:A2-P6c-visual-audit" if args.visual_audit else "WS5:A2-P6b-reverse-witnesses" if args.reverse_witnesses else "WS5:A2-P6a-adaptive" if args.adaptive_guards else "WS5:A2-residual-P5d-cross-outfit" if explicit_target else "WS5:A2-residual-P5c-repair-search" if args.regional_repair_search else "WS5:A2-residual-P5b-fold-guard" if args.regional_fold_guard else "WS5:A2-residual-P5a-local-hard-lp" if args.regional_hard_lp else "WS5:A2-residual-P4d-local" if args.tucked_local_comparison else
                 "WS5:A2-residual-P4d-hard-tucked" if args.hard_tucked else
                 "WS5:A2-residual-P4c-hard-edges" if args.hard_edge_limits else
@@ -1968,6 +2120,10 @@ def main():
             if not any(outcomes):
                 status=", ".join(sorted({data["reason"] for data in results.values()}))
         suffix=f" | Atlas {Path(atlas).name}" if atlas else ""
+        if args.native_correction_trace and verdict=="observed" and "timing" in summary:
+            suffix+=f" | Overhead {summary['timing']['overhead_pct']:.1f}%"
+            if summary.get("peak_working_set_bytes"):
+                suffix+=f" | RSS {summary['peak_working_set_bytes'] / (1024 ** 2):.0f} MiB"
         if verdict=="error" and log_path.exists():
             suffix+=f" | Log {log_path.name}"
         print(f"WS5 {status} | Summary {compact_path}{suffix}",flush=True)

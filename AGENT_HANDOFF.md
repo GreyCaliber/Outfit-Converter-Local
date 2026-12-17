@@ -8,14 +8,14 @@ H9b remains production. P10d is the latest completed native experiment. It teste
 
 ## Next experiment
 
-**P11a is scoped for Gemini and awaits implementation.** WS5 now focuses on attributing defects in the original morph engine. The existing observer captures fields after single-slider conforming and stretch limiting. P11a adds synthetic-tested capture of those earlier stages. P11b plans native replay and parity checks with complete fixed-field context. P11c uses those captures to identify where defects first appear. Start with the [Gemini handoff](docs/GEMINI_WS5.md).
+**P11a is complete and synced (`tools/ws5_pre_stress_trace.py`, synthetic-tested); P11b (`--native-correction-trace` in `tools/ws5_probe.py`, `tools/ws5_native_correction.py`) is wired and ready for native canary verification.** WS5 now focuses on attributing defects in the original morph engine. The existing observer captures fields after single-slider conforming and stretch limiting. P11a captures those earlier stages; P11b verifies traced/untraced OSD byte parity and runs signed per-pose stage decomposition across all 27 native guards with complete fixed-field context. P11c uses those captures to identify where defects first appear. Start with the [Gemini handoff](docs/GEMINI_WS5.md).
 
 The working hypothesis is that some converter-generated corrections accumulate or conflict across shared sliders. The actual OBody + WinterWeight stack, including signed weights and values above 1, is required. Choose any rewrite scope after a harmful stage is isolated and reproduced.
 
 ## Working rules
 
 - Use [`ws5/solver-v2-prototype`](https://github.com/GreyCaliber/Outfit-Converter-Local/tree/ws5/solver-v2-prototype). H9b on main is engine `ac79f3`, canary `ws4_h9b_cord_z_guard_20261215_132621_777_p13416`, fingerprint `5f532ce1a946`. The shadow harness uses observer-aware engine `5bd0c127821a`. Verify replay parity, judge, config, and inputs before comparing.
-- Codex plans and reviews. Gemini implements the scoped diagnostics and runs synthetic tests. The owner runs native tests and pushes commits.
+- Request Codex review only when likely to add worthwhile insights, rather than as a mandatory gate on every step. Gemini implements the scoped diagnostics and runs synthetic tests. The owner runs native tests and pushes commits.
 - Run one hypothesis at a time. Preserve `.dv_bench/experiments.jsonl`, original assets, and per-shape fallback. Default probe output lists the run, result, and compact report or atlas. Use `--verbose` for console detail, or open `probe.json` and `conversion.log` for diagnosis. Treat conversion or target-match errors as harness failures.
 - Favor fit at full WW while preserving garment appearance and intentional contact. Large holes and severe folding or stretch matter more than small skirt clipping. Edit existing per-slider XYZ deltas and evaluate existing fixed fields without editing them. Preserve weights, topology, tucked and inward-lining protections, charms, rims, knots, weld/seam/tube coupling, one-sided midline rules, and Tier 3 isolation, especially BVoreL/R.
 - Sweep base + t × WW at t=0…1 in .1 steps for BustierXL and PlusOnBaphomet. Add configured WinterOnBustier (.70), configured PlusOnBaphomet (.75), PlusXLOnly, and two Tier 3 poses for 27 native guards. Use raw weights, including values above 1.
