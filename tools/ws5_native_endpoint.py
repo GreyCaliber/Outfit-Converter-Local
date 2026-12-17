@@ -175,8 +175,11 @@ def visualize(cloth,ref,body,disk,raw,full,half,schedule,stack,directory,spacing
             grid=grid_for(v,spacing)
             row=[]
             view={}
-            for k,q,b in zip(COLUMNS,v,[nb,nb,nb,nb,rb,rb]):
-                im,m=native.render((native.project(b[0],a),b[1]),(q,tris),grid,front,spacing)
+            bodies=[nb,nb,nb,nb,rb,rb]
+            prepared=native.prepare_panel_bodies(bodies,a,grid)
+            for k,q,b in zip(COLUMNS,v,bodies):
+                projected,buffer=prepared[id(b)]
+                im,m=native.render(projected,(q,tris),grid,front,spacing,prepared_body=buffer)
                 row.append(im)
                 view[k]=m
             record[str(int(a))]=view

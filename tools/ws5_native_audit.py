@@ -56,15 +56,23 @@ def shade(v,t,ids,base):
     return np.clip(col[np.maximum(ids,0)],0,255).astype(np.uint8)
 
 
-def render(body,cloth,grid,front_faces,spacing):
+def prepare_render_body(body,grid):
+    """Cache the depth/colour buffers for one body on one camera grid."""
+    bd,bi=raster_depth(*body,*grid)
+    bvalid=bi>=0
+    img=np.full((*bi.shape,3),[32,35,40],dtype=np.uint8)
+    img[bvalid]=shade(*body,bi,[213,205,192])[bvalid]
+    return bd,bi,img
+
+
+def render(body,cloth,grid,front_faces,spacing,*,prepared_body=None):
     x,z=grid
-    bd,bi=raster_depth(*body,x,z)
+    bd,bi,body_rgb=prepare_render_body(body,grid) if prepared_body is None else prepared_body
     cd,ci=raster_depth(*cloth,x,z)
     bvalid=bi>=0
     cvalid=ci>=0
     cvis=cvalid & (~bvalid | (cd>=bd))
-    img=np.full((*ci.shape,3),[32,35,40],dtype=np.uint8)
-    img[bvalid]=shade(*body,bi,[213,205,192])[bvalid]
+    img=body_rgb.copy()
     img[cvis]=shade(*cloth,ci,[76,164,170])[cvis]
     front=cvalid&front_faces[np.maximum(ci,0)] if len(front_faces) else np.zeros_like(cvalid)
     # Row span only where source-front cloth occurs on both sides of midline.
@@ -87,6 +95,20 @@ def render(body,cloth,grid,front_faces,spacing):
         buried_front_cloth_area=area(buried),missing_front_cloth_area=area(uncovered),
         largest_exposed_patch=round(float(counts.max(initial=0))*spacing**2,3),
         projected_cloth_area=area(cvalid),visible_cloth_area=area(cvis))
+
+
+def prepare_panel_bodies(bodies,angle,grid):
+    """One raster per distinct body object, local to this pose and camera.
+
+    Keep the original tuple identity as the cache key; do not share across
+    poses or grids. The renderer copies the RGB buffer before drawing cloth.
+    """
+    prepared={}
+    for b in bodies:
+        if id(b) not in prepared:
+            projected=(project(b[0],angle),b[1])
+            prepared[id(b)]=(projected,prepare_render_body(projected,grid))
+    return prepared
 
 
 def atlas(rows,path):
@@ -232,15 +254,17 @@ def run(converted,capture,bench,converter,morph,directory,spacing=.20):
             transformed=[project(q,angle) for q in positions]
             grid=grid_for(transformed,spacing)
             row,view=[],{}
+            prepared=prepare_panel_bodies(bodies,angle,grid)
             for key,b,q in zip(COLUMNS,bodies,transformed):
-                im,metrics=render((project(b[0],angle),b[1]),(q,tris),grid,front_faces,spacing)
+                projected,buffer=prepared[id(b)]
+                im,metrics=render(projected,(q,tris),grid,front_faces,spacing,prepared_body=buffer)
                 row.append(im)
                 view[key]=metrics
             # Compare body depth directly in the H9b garment's projected center.
             # Exclude rays where either surface is absent, and report those separately.
             x,z=grid
-            rd,ri=raster_depth(project(ref_body[0],angle),ref_body[1],x,z)
-            ad,ai=raster_depth(project(actual_body[0],angle),actual_body[1],x,z)
+            rd,ri,_=prepared[id(ref_body)][1]
+            ad,ai,_=prepared[id(actual_body)][1]
             _,ci=raster_depth(transformed[3],tris,x,z)
             roi=(ci>=0)&(np.abs(x)[None,:]<=4.5)
             common=roi&(ri>=0)&(ai>=0)

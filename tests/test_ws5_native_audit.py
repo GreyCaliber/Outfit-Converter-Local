@@ -67,6 +67,23 @@ class TestNativeAudit(unittest.TestCase):
             self.assertEqual(view["h9b_native"]["buried_front_cloth_area"],8.)
             self.assertEqual(view["body_center_depth_comparison"]["native_minus_reference_median"],2.)
 
+    def test_cached_render_is_pixel_identical_and_not_mutated(self):
+        body=rectangle(-3,3,-1,1,1.)
+        cloth=rectangle(-2,2,-1,1,2.)
+        other=rectangle(-2,2,-1,1,0.)
+        grid=grid_for([cloth[0]],.2)
+        with patch.object(a,"raster_depth",wraps=a.raster_depth) as raster:
+            prepared=a.prepare_panel_bodies([body,body,body],0.,grid)
+            self.assertEqual(raster.call_count,1)
+        mesh,buf=prepared[id(body)]
+        original=buf[2].copy()
+        for garment in (cloth,other,cloth):
+            direct,m0=a.render(body,garment,grid,np.ones(2,bool),.2)
+            cached,m1=a.render(mesh,garment,grid,np.ones(2,bool),.2,prepared_body=buf)
+            np.testing.assert_array_equal(cached,direct)
+            self.assertEqual(m0,m1)
+            np.testing.assert_array_equal(buf[2],original)
+
     def test_no_body(self):
         cloth=rectangle(-2,2,-1,1,0)
         im,m=a.render(a.join_meshes([]),cloth,grid_for([cloth[0]]),np.ones(2,bool),.2)

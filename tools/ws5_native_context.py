@@ -102,7 +102,8 @@ def native_ref(parts):
     if not len(t):
         raise ValueError("Native body has no active triangles")
     names=set().union(*(b["fields"].keys() for b in parts))
-    fields={s:np.concatenate([b["fields"].get(s,np.zeros_like(b["v"])) for b in parts]) for s in sorted(names)}
+    zeros=[np.zeros_like(b["v"]) for b in parts]
+    fields={s:np.concatenate([b["fields"].get(s,z) for b,z in zip(parts,zeros)]) for s in sorted(names)}
     return SimpleNamespace(base_verts=v,base_tri_arr=t,base_normals=None,body_eval_deltas=fields)
 
 
@@ -124,8 +125,10 @@ def visualize(cloth,ref,body,observed,disk,candidate,schedule,stack,directory,sp
             grid=grid_for(v,spacing)
             row=[]
             view={}
+            prepared=native.prepare_panel_bodies(bs,a,grid)
             for k,q,b in zip(COLUMNS,v,bs):
-                im,m=native.render((native.project(b[0],a),b[1]),(q,tris),grid,front,spacing)
+                projected,buffer=prepared[id(b)]
+                im,m=native.render(projected,(q,tris),grid,front,spacing,prepared_body=buffer)
                 row.append(im)
                 view[k]=m
             record[str(int(a))]=view
