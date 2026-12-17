@@ -78,3 +78,63 @@ def guard_anchors(schedule):
     if (extras not in (0,3) or len(schedule)!=22+extras or sum(anchors)!=8+extras):
         raise ValueError("Unexpected adaptive guard schedule")
     return anchors
+
+
+
+def panel_schedule(sweep, stress):
+    """Keep configured stacks separate from the two actual sweep endpoints."""
+    chosen = {p["name"]:p["weights"] for p in stress}
+    result = [dict(pose_key=n+"Configured",weights=chosen[n])
+              for n in ("WinterOnBustier","PlusOnBaphomet")]
+    ends = {p["pose_key"]:p for p in sweep}
+    return result+[ends["BustierXL@1"],ends["PlusOnBaphomet@1"]]
+
+
+def panel_audit(sg, fields, legacy, schedule, rest, surfaces, scoring, metrics, stack):
+    """Measure the same material points before and after stress calibration."""
+    v = np.asarray(sg.verts,dtype=float)
+    t = sg.tris
+    eps = float(scoring.get("eps",metrics.DEFAULT_VISIBILITY_EPS))
+    oracle = metrics.build_rest_oracle(v,t,rest,
+        eps_rest=float(scoring.get("eps_rest",metrics.DEFAULT_EPS_REST)))
+    a,b = metrics.unique_edges(t)
+    lengths = np.linalg.norm(v[a]-v[b],axis=1)
+    # Reference-space midline band is a diagnostic proxy, not a mesh label.
+    band = np.abs(v[:,0]) <= 4.5
+    edge_ids = np.flatnonzero((band[a] | band[b]) & (lengths>1e-6))
+    rest_sd = oracle["rest_signed"]
+    out = dict(reason="panel_audit_only",vertices=len(v),midline_vertices=int(band.sum()),
+               midline_half_width=4.5,stages={})
+    for p in schedule:
+        w,key=p["weights"],p["pose_key"]
+        stages=out["stages"][key]={}
+        for label,deltas in (("pre_stress",fields),("h9b",legacy)):
+            move=stack(deltas,w,sg.verts)
+            posed=v+move
+            q=metrics.query_signed_distance(posed,surfaces[key],eps=eps)
+            sd=q["signed_dist"]
+            extra=np.maximum(0.,np.minimum(rest_sd,0.)-sd)
+            hit=q["confirmed"]
+            focus=band & hit
+            idx=np.flatnonzero(focus)
+            worst=idx[np.argsort(-extra[idx],kind="stable")[:3]]
+            record=stages[label]=dict(raw_hits=int(hit.sum()),center_hits=len(idx),
+                center_rest_excluded=int((focus & ~oracle["vert_ok"]).sum()),
+                center_deeper_than_rest=int((focus & (extra>eps)).sum()),
+                max_added_depth=round(float(extra[focus].max(initial=0.)),4),
+                worst_hits=[dict(id=int(i),rest_sd=round(float(rest_sd[i]),4),
+                    posed_sd=round(float(sd[i]),4),rest_xyz=v[i].round(2).tolist()) for i in worst])
+            if band.any():
+                i=int(np.flatnonzero(band)[np.argmin(move[band,2])])
+                contributions=sorted(((name,float(weight)*float(deltas[name][i,2]))
+                    for name,weight in w.items() if name in deltas and weight),
+                    key=lambda x:-abs(x[1]))
+                record.update(lowest_dz=round(float(move[i,2]),4),lowest_dz_id=i,
+                    lowest_dz_rest_xyz=v[i].round(2).tolist(),
+                    dz_drivers=[[name,round(val,4)] for name,val in contributions[:4]])
+            if len(edge_ids):
+                diff=np.linalg.norm(posed[a[edge_ids]]-posed[b[edge_ids]],axis=1)-lengths[edge_ids]
+                j=edge_ids[np.argmax(diff)]
+                record.update(max_edge_growth=round(float(diff.max()),4),
+                    edge=[int(a[j]),int(b[j])],p95_edge_growth=round(float(np.percentile(diff,95)),4))
+    return out

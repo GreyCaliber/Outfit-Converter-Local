@@ -1310,9 +1310,15 @@ def main():
     parser.add_argument("--bodyslide-preview",action="store_true",help="Keep separate H9b and diagnostic candidate BodySlide mod folders for manual MO2 testing")
     parser.add_argument("--spike-guards",action="store_true",help="P6e: add corner edge and local-deviation tangent guards to exact visual-pose regional trial")
     parser.add_argument("--visual-pose-guards",action="store_true",help="P6d: retain full 22-pose sweep and add exact WinterOnBustier, PlusOnBaphomet and PlusXLOnly@1 guards")
+    parser.add_argument("--panel-audit",nargs="+",metavar="SHAPE",help="Compare pre-stress and H9b at configured stacks and 1.0x endpoints for exact shape names")
     parser.add_argument("--visual-audit",action="store_true",help="Read-only H9b audit on exact configured WinterOnBustier, PlusOnBaphomet and standalone PlusXL; use --probe-shape * for all non-helper shapes")
     parser.add_argument("--verbose",action="store_true",help="Show full conversion output instead of writing it to conversion.log")
     args = parser.parse_args()
+    if args.panel_audit:
+        if args.probe_shape or args.visual_audit or not args.probe_osp:
+            parser.error("Use --panel-audit with --probe-osp and no other shape selector")
+        args.visual_audit = True
+        args.probe_shape = "*"
     if args.visual_audit and any((args.spike_guards,args.visual_pose_guards,args.reverse_witnesses,args.adaptive_guards,args.regional_hard_lp,
             args.regional_fold_guard,args.regional_repair_search,args.preview,args.bodyslide_preview,
             args.convergence_check,args.eligible_rows,args.midline_inequality,args.outer_relinearize,
@@ -1403,7 +1409,7 @@ def main():
     start = time.perf_counter()
     results = {}
     native_capture = {} if args.bodyslide_preview else None
-    experiment = "P6e_spike_guards" if args.spike_guards else "P6d_visual_pose_guards" if args.visual_pose_guards else "P6c_visual_mismatch_audit" if args.visual_audit else "P6b_reverse_witnesses" if args.reverse_witnesses else "P6a_adaptive_guards" if args.adaptive_guards else "P5d_cross_outfit" if explicit_target else "P5c_regional_repair_search" if args.regional_repair_search else "P5b_regional_fold_guard" if args.regional_fold_guard else "P5a_regional_hard_lp" if args.regional_hard_lp else "P4d_tucked_local" if args.tucked_local_comparison else (
+    experiment = "P6f_panel_audit" if args.panel_audit else "P6e_spike_guards" if args.spike_guards else "P6d_visual_pose_guards" if args.visual_pose_guards else "P6c_visual_mismatch_audit" if args.visual_audit else "P6b_reverse_witnesses" if args.reverse_witnesses else "P6a_adaptive_guards" if args.adaptive_guards else "P5d_cross_outfit" if explicit_target else "P5c_regional_repair_search" if args.regional_repair_search else "P5b_regional_fold_guard" if args.regional_fold_guard else "P5a_regional_hard_lp" if args.regional_hard_lp else "P4d_tucked_local" if args.tucked_local_comparison else (
         "P4d_tucked" if args.hard_tucked else "P4c_edges" if args.hard_edge_limits else "other")
     print("WS5 experiment", experiment, flush=True)
     summary = dict(run=run, shapes=results, experiment=experiment, options=vars(args),
@@ -1423,7 +1429,7 @@ def main():
         audit_surfaces = {}
         audit_schedule = []
         audit_rest = None
-        if args.visual_audit or args.visual_pose_guards:
+        if (args.visual_audit and not args.panel_audit) or args.visual_pose_guards:
             _, plus_schedule = Bench.build_sweep_schedule(Bench._resolve_sweep_bases("PlusXLOnly"),step=1.)
             plus_only = plus_schedule[-1]
         def observe(engine, sg, fields, editable, stress, target, shape, legacy=None):
@@ -1432,6 +1438,8 @@ def main():
                 return
             if args.ws3_fixable:
                 matched = any(probe_name_key(name)==probe_name_key(shape_query) for name in (target,shape))
+            elif args.panel_audit:
+                matched = any(q.casefold() in (target.casefold(),shape.casefold()) for q in args.panel_audit)
             elif args.visual_audit and shape_query=="*":
                 matched = True
             elif explicit_target:
@@ -1452,12 +1460,19 @@ def main():
                     chosen={p["name"]:p for p in stress}
                     audit_schedule.extend(dict(pose_key=n,weights=chosen[n]["weights"])
                         for n in ("WinterOnBustier","PlusOnBaphomet"))
-                    audit_schedule.append(plus_only)
+                    if args.panel_audit:
+                        audit_schedule[:] = ws5_visual_audit.panel_schedule(schedule,stress)
+                    else:
+                        audit_schedule.append(plus_only)
                     ref=engine.ref
                     audit_rest=Metrics.prepare_body_surface(ref.base_verts,ref.base_tri_arr,ref.base_normals)
                     for pose in audit_schedule:
                         body=ref.base_verts+MorphEngine.stack_weighted_deltas(ref.body_eval_deltas,pose["weights"],ref.base_verts)
                         audit_surfaces[pose["pose_key"]]=Metrics.prepare_body_surface(body,ref.base_tri_arr)
+                if args.panel_audit:
+                    results[key]=ws5_visual_audit.panel_audit(sg,fields,legacy,audit_schedule,audit_rest,
+                        audit_surfaces,pack.get("scoring",{}),Metrics,MorphEngine.stack_weighted_deltas)
+                    return
                 results[key]=ws5_visual_audit.shape_audit(sg,legacy,audit_schedule,audit_rest,
                     audit_surfaces,pack.get("scoring",{}),Metrics,MorphEngine.stack_weighted_deltas,judge_snapshot)
                 return
@@ -1484,6 +1499,11 @@ def main():
                     summary["bodyslide_preview_error"] = str(exc)
                     print("BodySlide preview refused:",exc,file=console,flush=True)
 
+        if args.panel_audit:
+            found={part.casefold() for k in results for part in k.split(" / ")}
+            summary["missing_panels"]=[q for q in args.panel_audit if q.casefold() not in found]
+            if summary["missing_panels"]:
+                print("Missing panels",summary["missing_panels"])
         if failed or not results:
             raise RuntimeError("Conversion failed or no requested shape matched: "+shape_query)
         if args.tucked_local_comparison and any(
@@ -1524,7 +1544,8 @@ def main():
             for name,data in compact["shapes"].items()}
 
         Report.append_experiment(os.path.join(Bench.BENCH_DIR, "experiments.jsonl"), run,
-            ("Add judge-aligned corner edge and local-deviation tangent spike guards" if args.spike_guards else
+            ("Compare midline collision depth and edge growth before and after stress" if args.panel_audit else
+             "Add judge-aligned corner edge and local-deviation tangent spike guards" if args.spike_guards else
              "Add exact visual presets to unchanged full-sweep regional guard set" if args.visual_pose_guards else
              "Read-only comparison of exact visual presets and collision eligibility" if args.visual_audit else
              "Test judge-matched reverse body-poke gains using unchanged regional guards" if args.reverse_witnesses else
@@ -1558,7 +1579,7 @@ def main():
              "Test a bounded joint residual after H9b on the unchanged pre-stress grid"),
             "tools/ws5_probe.py, tools/ws5_regional.py" if args.regional_hard_lp else
             "tools/ws5_probe.py, SolverV2.py, Converter.py", fp, fp, ledger,
-            verdict, author="agent", task=("WS5:A2-P6e-spike-guards" if args.spike_guards else "WS5:A2-P6d-visual-pose-guards" if args.visual_pose_guards else "WS5:A2-P6c-visual-audit" if args.visual_audit else "WS5:A2-P6b-reverse-witnesses" if args.reverse_witnesses else "WS5:A2-P6a-adaptive" if args.adaptive_guards else "WS5:A2-residual-P5d-cross-outfit" if explicit_target else "WS5:A2-residual-P5c-repair-search" if args.regional_repair_search else "WS5:A2-residual-P5b-fold-guard" if args.regional_fold_guard else "WS5:A2-residual-P5a-local-hard-lp" if args.regional_hard_lp else "WS5:A2-residual-P4d-local" if args.tucked_local_comparison else
+            verdict, author="agent", task=("WS5:A2-P6f-panel-audit" if args.panel_audit else "WS5:A2-P6e-spike-guards" if args.spike_guards else "WS5:A2-P6d-visual-pose-guards" if args.visual_pose_guards else "WS5:A2-P6c-visual-audit" if args.visual_audit else "WS5:A2-P6b-reverse-witnesses" if args.reverse_witnesses else "WS5:A2-P6a-adaptive" if args.adaptive_guards else "WS5:A2-residual-P5d-cross-outfit" if explicit_target else "WS5:A2-residual-P5c-repair-search" if args.regional_repair_search else "WS5:A2-residual-P5b-fold-guard" if args.regional_fold_guard else "WS5:A2-residual-P5a-local-hard-lp" if args.regional_hard_lp else "WS5:A2-residual-P4d-local" if args.tucked_local_comparison else
                 "WS5:A2-residual-P4d-hard-tucked" if args.hard_tucked else
                 "WS5:A2-residual-P4c-hard-edges" if args.hard_edge_limits else
                 "WS5:A2-residual-P4b-reg-convergence" if args.regularized_convergence else
