@@ -1,0 +1,97 @@
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace as NS
+from unittest.mock import patch
+
+import numpy as np
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"tools"))
+import ws5_native_patch as p
+
+
+def plane(y):
+    return np.array([[-1.,y,-1.],[1.,y,-1.],[1.,y,1.],[-1.,y,1.]])
+
+
+FACES=np.array([[0,1,2],[0,2,3]])
+
+
+class NativePatchTests(unittest.TestCase):
+    def test_connected_witnesses_and_camera_direction(self):
+        v=plane(0.)
+        grid=p.grid_for([v])
+        body=p.raster_depth(plane(.2),FACES,*grid)
+        front=np.ones(2,bool)
+        rows=p.witnesses(v,FACES,front,grid,body)
+        self.assertEqual(rows.report["components"],1)
+        _,render=p.native.render((plane(.2),FACES),(v,FACES),grid,front,p.SPACING)
+        self.assertAlmostEqual(rows.report["area"],render["buried_front_cloth_area"])
+        j,i=np.nonzero(rows.mask)
+        points=np.einsum("ij,ijk->ik",rows.bary,v[rows.ids])
+        np.testing.assert_allclose(points[:,[0,2]],np.column_stack((grid[0][i],grid[1][j])))
+        query=lambda pts,s: dict(signed_dist=np.full(len(pts),s))
+        metrics=NS(query_signed_distance=query)
+        step=p.patch_step(rows,v,np.array([0.,1.,1.,1.]),-.1,metrics)
+        np.testing.assert_array_equal(step[0],0.)
+        view=p.native.project(step,p.ANGLE)
+        np.testing.assert_allclose(view[:,[0,2]],0.,atol=1e-12)
+        self.assertTrue((view[1:,1]>0.).all())
+        np.testing.assert_array_equal(p.patch_step(rows,v,np.ones(4),.1,metrics),0.)
+        empty=p.witnesses(plane(.3),FACES,front,grid,body)
+        self.assertEqual(empty.report["area"],0.)
+
+    def test_distinct_violations_and_edge_swap(self):
+        v=plane(0.)
+        old=np.zeros_like(v)
+        old[0,0]=-3
+        new=np.zeros_like(v)
+        new[2,0]=3
+        new[2,1]=-.5
+        metrics=NS(SPIKE_REST_FLOOR=.1,SPIKE_MIN_RATIO=2.,SPIKE_MIN_LEN=1.,
+            prepare_body_surface=lambda *args:None,
+            query_signed_distance=lambda q,s,eps:dict(signed_dist=q[:,1],confirmed=q[:,1]<0.))
+        body=NS(base_verts=v,body_eval_deltas=np.zeros_like(v),base_tri_arr=FACES)
+        guards=[dict(weights={},pose_key=k) for k in ("a","b")]
+        frozen,report=p.violations(v,(np.array([0,2]),np.array([1,3])),body,guards,
+            old,new,metrics,lambda f,w,v:f,.01,np.ones(4,bool),np.array([0,1,2,1]))
+        self.assertEqual(report["distinct"],dict(strain=1,confirmed=1,tucked=1))
+        np.testing.assert_array_equal(frozen,[False,True,True,True])
+
+    def test_native_patch_synthetic_pipeline(self):
+        v=plane(.2)
+        fields={k:np.zeros_like(v) for k in "abcd"}
+        fields["d"][:,1]=-.4
+        guards=[dict(pose_key=k,weights={s:1.}) for k,s in zip(p.endpoint.FIT,fields)]
+        ref=NS(base_verts=plane(0.),base_tri_arr=FACES,body_eval_deltas={},base_normals=None)
+        sg=NS(verts=v,tris=FACES)
+        capture=dict(sg=sg,ref=ref,engine=None,guards=guards,stress=[],editable=list(fields),
+                     legacy=fields,fields=fields,schedule=guards)
+        cloth=dict(v=v,t=FACES,t_active=FACES,xf=None,fields=fields,zap=np.zeros(len(v),bool))
+        morph=NS(stack_weighted_deltas=lambda f,w,v:sum((f[k]*a for k,a in w.items() if k in f),np.zeros_like(v)),
+                 apply_xf_deltas=lambda q,*a,**kw:q,sparse_osd_from_dense=lambda q:(np.arange(len(q)),q),
+                 dense_delta_from_osd_block=lambda n,i,q:q)
+        metrics=NS(SPIKE_MIN_LEN=3.,SPIKE_MIN_RATIO=2.,SPIKE_REST_FLOOR=.1,DEFAULT_VISIBILITY_EPS=.01,
+            unique_edges=lambda t:(np.arange(4),np.roll(np.arange(4),1)),
+            prepare_body_surface=lambda *args:None,
+            query_signed_distance=lambda q,s,**kw:dict(signed_dist=q[:,1],confirmed=q[:,1]<0.))
+        bounds=(-np.ones((4,4)),np.ones((4,4)))
+        score=dict(poses={},h9b_totals={},candidate_totals={},raw_vertex_audit={},judge_regressions={},
+                   individual_slider_geometry_regressions={},endpoint_results={})
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(p.native,"load_outfit",return_value=(cloth,[ref],{})), \
+             patch.object(p.context,"native_ref",return_value=ref), \
+             patch.object(p.ws5_upstream,"evaluate",return_value=score):
+            result=p.run(None,capture,None,None,morph,directory,metrics,None,{},
+                lambda *a:dict(front_chest=None),lambda *a:(np.arange(4),np.ones(4),None),
+                lambda *a:dict(slider=bounds,pose=bounds),1000)
+            json.dumps(result,allow_nan=False)
+            self.assertFalse(result["accepted"])
+            self.assertEqual(result["selected"],"h9b")
+            self.assertTrue(Path(result["visual_comparison"]["atlas"]).is_file())
+            self.assertEqual(result["final_guard"]["groups"],0)
+            self.assertTrue(result["projection"]["serialized_valid"])
+            self.assertEqual(result["projection"]["anchor_drift"],[0.,0.,0.])
+            self.assertGreater(result["projection"]["retained_vertices"],0)

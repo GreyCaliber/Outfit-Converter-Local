@@ -1362,6 +1362,26 @@ def select_fixable_probe(entries, ceiling):
     return entry,info
 
 
+def patch_fingerprint(osp, capture):
+    """Fingerprint the matched P10 input independently of the engine preflight."""
+    sg = capture["sg"]
+    osp_hash = Report.hash_file(osp)
+    mesh_hash = Report.hash_mesh_bytes(sg.verts.astype(np.float32).tobytes(),
+                                       sg.tris.astype(np.int32).tobytes())
+    # Report hashes OSP paths only. Bind the file content to the shape key
+    # while keeping the mesh digest identical to Bench's geometry convention.
+    identity = json.dumps([osp_hash,capture["target"],capture["shape"]])
+    guards = [dict(name=p["pose_key"],weights=p["weights"]) for p in capture["guards"]]
+    fp = Report.build_fingerprint(input_osps=[osp], shape_hashes={identity:mesh_hash},
+                                  judge_version=Metrics.JUDGE_VERSION, check_mode="P10:native",
+                                  resolved_presets=[*capture["stress"],*guards])
+    fp.update(osp_hash=osp_hash, target=capture["target"], shape=capture["shape"],
+              mesh_hash=mesh_hash, guard_count=len(guards),
+              scope="Original OSP, observed garment rest vertices and triangles, resolved stress and guard weights. "
+                    "Excludes native body and morph file contents, scoring settings and diagnostic source.")
+    return fp
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--expect-anchor", choices=["post_stress_h9b"])
@@ -1407,6 +1427,8 @@ def main():
     parser.add_argument("--edge-repair",action="store_true",help="P6g: contract stress-amplified edges with unchanged hard guards")
     parser.add_argument("--spike-guards",action="store_true",help="P6e: add corner edge and local-deviation tangent guards to exact visual-pose regional trial")
     parser.add_argument("--visual-pose-guards",action="store_true",help="P6d: retain full 22-pose sweep and add exact WinterOnBustier, PlusOnBaphomet and PlusXLOnly@1 guards")
+    parser.add_argument("--native-patch-repair",action="store_true",
+                        help="P10: target connected buried cloth patches on the native full Plus body (shadow only)")
     parser.add_argument("--native-endpoint-replay",action="store_true",help="P9b: full endpoint native-context training and protected base-preserving transfer")
     parser.add_argument("--native-endpoint-serialization-repair",action="store_true",
                         help="P9b1: revert coupled groups with serialized base drift and recheck all guards")
@@ -1420,6 +1442,13 @@ def main():
     parser.add_argument("--visual-audit",action="store_true",help="Read-only H9b audit on exact configured WinterOnBustier, PlusOnBaphomet and standalone PlusXL; use --probe-shape * for all non-helper shapes")
     parser.add_argument("--verbose",action="store_true",help="Show full conversion output instead of writing it to conversion.log")
     args = parser.parse_args()
+    if args.native_patch_repair:
+        if any((args.native_endpoint_replay,args.native_endpoint_serialization_repair,
+                args.native_context_replay,args.native_visibility_audit,args.surface_visibility_audit,
+                args.stress_full_weight,args.stress_base_preserving)):
+            parser.error("Run --native-patch-repair separately from replay and visibility audits")
+        # Reuse P9's H9b parity and guard capture only. No endpoint retraining.
+        args.native_context_replay = True
     if args.native_endpoint_serialization_repair and not args.native_endpoint_replay:
         parser.error("--native-endpoint-serialization-repair requires --native-endpoint-replay")
     if args.native_endpoint_replay:
@@ -1549,8 +1578,9 @@ def main():
     results = {}
     native_capture = {} if args.bodyslide_preview else None
     native_audit_capture = {}
-    experiment = "P9b1_native_endpoint_serialization_repair" if args.native_endpoint_serialization_repair else "P9b_native_endpoint" if args.native_endpoint_replay else "P9a_native_context" if args.native_context_replay else "P8b_native_visibility" if args.native_visibility_audit else "P8a_surface_visibility" if args.surface_visibility_audit else "P7c_base_preserving" if args.stress_base_preserving else "P7b_full_weight_training" if args.stress_full_weight else "P7a_stress_trace" if args.stress_trace else "P6h_edge_backtrack" if args.edge_backtrack else "P6g_edge_repair" if args.edge_repair else "P6f_panel_audit" if args.panel_audit else "P6e_spike_guards" if args.spike_guards else "P6d_visual_pose_guards" if args.visual_pose_guards else "P6c_visual_mismatch_audit" if args.visual_audit else "P6b_reverse_witnesses" if args.reverse_witnesses else "P6a_adaptive_guards" if args.adaptive_guards else "P5d_cross_outfit" if explicit_target else "P5c_regional_repair_search" if args.regional_repair_search else "P5b_regional_fold_guard" if args.regional_fold_guard else "P5a_regional_hard_lp" if args.regional_hard_lp else "P4d_tucked_local" if args.tucked_local_comparison else (
-        "P4d_tucked" if args.hard_tucked else "P4c_edges" if args.hard_edge_limits else "other")
+    experiment = ("P10_native_patch_repair" if args.native_patch_repair else
+                  "P9b1_native_endpoint_serialization_repair" if args.native_endpoint_serialization_repair else "P9b_native_endpoint" if args.native_endpoint_replay else "P9a_native_context" if args.native_context_replay else "P8b_native_visibility" if args.native_visibility_audit else "P8a_surface_visibility" if args.surface_visibility_audit else "P7c_base_preserving" if args.stress_base_preserving else "P7b_full_weight_training" if args.stress_full_weight else "P7a_stress_trace" if args.stress_trace else "P6h_edge_backtrack" if args.edge_backtrack else "P6g_edge_repair" if args.edge_repair else "P6f_panel_audit" if args.panel_audit else "P6e_spike_guards" if args.spike_guards else "P6d_visual_pose_guards" if args.visual_pose_guards else "P6c_visual_mismatch_audit" if args.visual_audit else "P6b_reverse_witnesses" if args.reverse_witnesses else "P6a_adaptive_guards" if args.adaptive_guards else "P5d_cross_outfit" if explicit_target else "P5c_regional_repair_search" if args.regional_repair_search else "P5b_regional_fold_guard" if args.regional_fold_guard else "P5a_regional_hard_lp" if args.regional_hard_lp else "P4d_tucked_local" if args.tucked_local_comparison else (
+        "P4d_tucked" if args.hard_tucked else "P4c_edges" if args.hard_edge_limits else "other"))
     print("WS5 experiment", experiment, flush=True)
     summary = dict(run=run, shapes=results, experiment=experiment, options=vars(args),
                    source=Report.hash_file(__file__),
@@ -1564,6 +1594,9 @@ def main():
     previous_workers = Converter.PARALLEL_WORKERS
     console = sys.stdout
     try:
+        if args.native_patch_repair:
+            import ws5_native_patch
+            summary["patch_source"] = Report.hash_file(ws5_native_patch.__file__)
         bases = Bench._resolve_sweep_bases("BustierXL,PlusOnBaphomet")
         _, schedule = Bench.build_sweep_schedule(bases, step=0.1)
         audit_surfaces = {}
@@ -1609,7 +1642,8 @@ def main():
                         fields=fields,legacy=legacy,editable=editable,stress=stress,guards=guards,
                         rounds=pre_capture.rounds,schedule=ws5_visual_audit.panel_schedule(schedule,stress),
                         target=target,shape=shape)
-                    results[key]=dict(reason="pending_native_context_replay")
+                    results[key]=dict(reason="pending_native_patch_repair" if args.native_patch_repair
+                                      else "pending_native_context_replay")
                     return
                 alternative,training_audit = ws5_upstream.full_training(stress,schedule)
                 candidate = ws5_upstream.replay(Converter,engine,pre_sg,fields,editable,alternative,rounds=pre_capture.rounds)
@@ -1709,7 +1743,16 @@ def main():
                         only_sliderset=sorted(entry["slidersets"] or ()))
             if args.native_visibility_audit and not failed and native_audit_capture:
                 try:
-                    if args.native_endpoint_replay:
+                    if args.native_patch_repair:
+                        fp = patch_fingerprint(entry["orig_osp"],native_audit_capture)
+                        summary["fingerprint"] = fp
+                        if fp["engine_hash"] != summary["engine"]:
+                            raise RuntimeError("Engine changed during native patch capture")
+                        report = ws5_native_patch.run(Path(out)/"converted",native_audit_capture,
+                            Bench,Converter,MorphEngine,directory,Metrics,judge_snapshot,pack.get("scoring",{}),
+                            lock_masks,movement_groups,build_midline_model,args.probe_row_budget)
+                        atlas = report["visual_comparison"]["atlas"]
+                    elif args.native_endpoint_replay:
                         report = ws5_native_endpoint.run(Path(out)/"converted",native_audit_capture,
                             Bench,Converter,MorphEngine,directory,Metrics,judge_snapshot,pack.get("scoring",{}),
                             lock_masks,movement_groups,build_midline_model,args.probe_row_budget,
@@ -1786,8 +1829,15 @@ def main():
                 judge_totals=v["judge_totals"]) for key,v in data.get("scales",{}).items()})
             for name,data in compact["shapes"].items()}
 
+        if args.native_patch_repair:
+            ledger["patch_source"] = summary.get("patch_source")
+            for name,data in compact["shapes"].items():
+                patch = data.get("native_judge",{}).get("patch",{})
+                ledger["shapes"][name].update({k:patch[k] for k in
+                    ("h9b_totals","candidate_totals","strict_shadow_pass") if k in patch})
         Report.append_experiment(os.path.join(Bench.BENCH_DIR, "experiments.jsonl"), run,
-            ("Revert coupled groups with serialized base drift and recheck unchanged P9b guards" if args.native_endpoint_serialization_repair else
+            ("Directly target connected buried front cloth area at full Plus on the native body" if args.native_patch_repair else
+             "Revert coupled groups with serialized base drift and recheck unchanged P9b guards" if args.native_endpoint_serialization_repair else
              "Full-endpoint native-context replay and group-protected base-preserving transfer" if args.native_endpoint_replay else
              "Attribute on-disk morph mismatch and replay unchanged stress with complete fixed native slider context" if args.native_context_replay else
              "Compare serialized outfit body/cloth with reference geometry and visualize central openings" if args.native_visibility_audit else
@@ -1830,6 +1880,7 @@ def main():
              "Compare 24 and 192 iterations of the same bounded residual after H9b"
              if args.convergence_check else
              "Test a bounded joint residual after H9b on the unchanged pre-stress grid"),
+            "tools/ws5_probe.py, tools/ws5_native_patch.py" if args.native_patch_repair else
             "tools/ws5_probe.py, tools/ws5_native_endpoint.py" if args.native_endpoint_replay else
             "tools/ws5_probe.py, tools/ws5_native_context.py" if args.native_context_replay else
             "tools/ws5_probe.py, tools/ws5_native_audit.py" if args.native_visibility_audit else
@@ -1838,7 +1889,8 @@ def main():
             "tools/ws5_probe.py, tools/ws5_stress_trace.py" if args.stress_trace else
             "tools/ws5_probe.py, tools/ws5_regional.py" if args.regional_hard_lp else
             "tools/ws5_probe.py, SolverV2.py, Converter.py", fp, fp, ledger,
-            verdict, author="agent", task=("WS5:A2-P9b1-native-endpoint-serialization-repair" if args.native_endpoint_serialization_repair else "WS5:A2-P9b-native-endpoint" if args.native_endpoint_replay else "WS5:A2-P9a-native-context" if args.native_context_replay else "WS5:A2-P8b-native-visibility" if args.native_visibility_audit else "WS5:A2-P8a-surface-visibility" if args.surface_visibility_audit else "WS5:A2-P7c-base-preserving" if args.stress_base_preserving else "WS5:A2-P7b-full-weight-training" if args.stress_full_weight else "WS5:A2-P7a-stress-trace" if args.stress_trace else "WS5:A2-P6h-edge-backtrack" if args.edge_backtrack else "WS5:A2-P6g-edge-repair" if args.edge_repair else "WS5:A2-P6f-panel-audit" if args.panel_audit else "WS5:A2-P6e-spike-guards" if args.spike_guards else "WS5:A2-P6d-visual-pose-guards" if args.visual_pose_guards else "WS5:A2-P6c-visual-audit" if args.visual_audit else "WS5:A2-P6b-reverse-witnesses" if args.reverse_witnesses else "WS5:A2-P6a-adaptive" if args.adaptive_guards else "WS5:A2-residual-P5d-cross-outfit" if explicit_target else "WS5:A2-residual-P5c-repair-search" if args.regional_repair_search else "WS5:A2-residual-P5b-fold-guard" if args.regional_fold_guard else "WS5:A2-residual-P5a-local-hard-lp" if args.regional_hard_lp else "WS5:A2-residual-P4d-local" if args.tucked_local_comparison else
+            verdict, author="agent", task=("WS5:A2-P10-native-patch-repair" if args.native_patch_repair else
+                "WS5:A2-P9b1-native-endpoint-serialization-repair" if args.native_endpoint_serialization_repair else "WS5:A2-P9b-native-endpoint" if args.native_endpoint_replay else "WS5:A2-P9a-native-context" if args.native_context_replay else "WS5:A2-P8b-native-visibility" if args.native_visibility_audit else "WS5:A2-P8a-surface-visibility" if args.surface_visibility_audit else "WS5:A2-P7c-base-preserving" if args.stress_base_preserving else "WS5:A2-P7b-full-weight-training" if args.stress_full_weight else "WS5:A2-P7a-stress-trace" if args.stress_trace else "WS5:A2-P6h-edge-backtrack" if args.edge_backtrack else "WS5:A2-P6g-edge-repair" if args.edge_repair else "WS5:A2-P6f-panel-audit" if args.panel_audit else "WS5:A2-P6e-spike-guards" if args.spike_guards else "WS5:A2-P6d-visual-pose-guards" if args.visual_pose_guards else "WS5:A2-P6c-visual-audit" if args.visual_audit else "WS5:A2-P6b-reverse-witnesses" if args.reverse_witnesses else "WS5:A2-P6a-adaptive" if args.adaptive_guards else "WS5:A2-residual-P5d-cross-outfit" if explicit_target else "WS5:A2-residual-P5c-repair-search" if args.regional_repair_search else "WS5:A2-residual-P5b-fold-guard" if args.regional_fold_guard else "WS5:A2-residual-P5a-local-hard-lp" if args.regional_hard_lp else "WS5:A2-residual-P4d-local" if args.tucked_local_comparison else
                 "WS5:A2-residual-P4d-hard-tucked" if args.hard_tucked else
                 "WS5:A2-residual-P4c-hard-edges" if args.hard_edge_limits else
                 "WS5:A2-residual-P4b-reg-convergence" if args.regularized_convergence else

@@ -1,0 +1,281 @@
+"""P10 shadow probe. Solve for full Plus directly on the native outfit body."""
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+from scipy.ndimage import label
+
+import ws5_native_audit as native
+import ws5_native_context as context
+import ws5_native_endpoint as endpoint
+import ws5_upstream
+from ws5_surface_audit import grid_for, raster_depth
+
+
+ANGLE=28.
+SPACING=.20
+
+
+def witnesses(projected,tris,front,grid,body_raster):
+    """Same central opening and source-front test as native.render, before image flip."""
+    x,z=grid
+    bd,bi=body_raster
+    cd,ci=raster_depth(projected,tris,x,z)
+    cloth=(ci>=0)&front[np.maximum(ci,0)]
+    bracket=np.zeros_like(cloth)
+    for j,row in enumerate(cloth):
+        ix=np.flatnonzero(row)
+        if len(ix)>1 and x[ix[0]]<0<x[ix[-1]]:
+            bracket[j,ix[0]:ix[-1]+1]=True
+    buried=bracket&(np.abs(x)[None,:]<=4.5)&(bi>=0)&cloth&(bd>cd)
+    patches,n=label(buried)
+    counts=np.bincount(patches[buried],minlength=n+1)
+    j,i=np.nonzero(buried)
+    ids=tris[ci[j,i]]
+    abc=projected[ids][:,:,[0,2]]
+    uv=np.linalg.solve((abc[:,1:]-abc[:,:1]).transpose(0,2,1),
+                       (np.column_stack((x[i],z[j]))-abc[:,0])[:,:,None])[:,:,0]
+    bary=np.maximum(np.column_stack((1.-uv.sum(axis=1),uv)),0.)
+    bary/=bary.sum(axis=1,keepdims=True)
+    pixel=SPACING**2
+    report=dict(area=float(pixel*len(j)),components=n,largest=float(pixel*counts.max()))
+    return SimpleNamespace(mask=buried,visible=cloth&(cd>=bd),ids=ids,bary=bary,
+        depth=bd[buried]-cd[buried],areas=pixel*counts[patches[buried]],report=report)
+
+
+def patch_step(rows,posed,cap,surface,metrics):
+    """Mass-lumped barycentric update. Larger coherent patches carry more weight."""
+    ids,b=rows.ids,rows.bary
+    step=np.zeros_like(posed,dtype=float)
+    if not len(ids):
+        return step
+    points=np.einsum("ij,ijc->ic",b,posed[ids])
+    sd=metrics.query_signed_distance(points,surface)["signed_dist"]
+    # Occlusion alone is insufficient evidence for pushing a garment out.
+    active=sd<0.
+    fixed=cap[ids]<=0.
+    support=np.unique(ids[b>0.])
+    rows.report.update(locked_support_fraction=float(np.mean(cap[support]<=0.)),
+        locked_barycentric_fraction=float((fixed*b).sum()/len(ids)),
+        immovable_area=float(np.sum(np.all(fixed|(b==0.),axis=1))*SPACING**2),
+        penetrating_area=float(np.sum(active)*SPACING**2))
+    weights=SPACING**2*rows.areas/rows.areas.max()*active
+    # Unit trust region per linearization, plus existing per-slider caps.
+    target=np.minimum(rows.depth+.01,1.)
+    mass=(weights[:,None]*b).ravel()
+    total=np.bincount(ids.ravel(),weights=mass,minlength=len(step))
+    rhs=np.bincount(ids.ravel(),weights=mass*np.repeat(target,3),minlength=len(step))
+    # One pixel of zero displacement regularizes isolated / low-area support.
+    amount=rhs/(total+SPACING**2)
+    a=np.deg2rad(ANGLE)
+    step[cap>0]=amount[cap>0,None]*np.array([0.,np.cos(a),np.sin(a)])
+    return step
+
+
+def serialized(x,disk,names,cloth,morph,weights,group,cap,midline,guard_w,report):
+    trial=endpoint.serialized_trial(disk,names,x,1.,cloth["xf"],morph)
+    trial,repair=endpoint.repair_serialized_drift(disk,trial,names,x,1.,cloth["xf"],
+        morph,group,weights,cloth["v"])
+    stack=morph.stack_weighted_deltas
+    v=cloth["v"]
+    drift=[float(np.linalg.norm(stack(trial,w,v)-stack(disk,w,v),axis=1).max()) for w in weights]
+    actual=np.stack([(trial[s]-disk[s]).astype(float) for s in names])
+    norms=np.linalg.norm(actual,axis=2)
+    errors=dict(fixed=float(norms[:,cap<=0].max(initial=0.)),
+                coupled=float(np.linalg.norm(actual-actual[:,group],axis=2).max()),
+                cap=float((norms-cap).max(initial=0.)))
+    for k,d in (("slider",actual[:,:,0]),("pose",guard_w@actual[:,:,0])):
+        lo,hi=midline[k]
+        errors[k+"_midline"]=float(np.maximum(d-hi,lo-d).max(initial=0.))
+    valid=bool(np.isfinite(actual).all() and max(errors.values())<=1e-5 and
+               all(d<=endpoint.BASE_DRIFT_LIMIT for d in drift))
+    report.update(serialization_repair=repair,anchor_drift=drift,errors=errors,
+                  retained_vertices=int((norms>0).any(axis=0).sum()),serialized_valid=valid)
+    return trial if valid else None
+
+
+def violations(v,edges,body,guards,disk,trial,metrics,stack,eps,tucked,group):
+    """Identify every new confirmed vertex, worsened tuck and new bad edge."""
+    a,b=edges
+    def lengths(p):
+        q=p.astype(float)
+        return np.linalg.norm(q[a]-q[b],axis=1)
+    threshold=np.maximum(metrics.SPIKE_MIN_LEN,
+        metrics.SPIKE_MIN_RATIO*np.maximum(lengths(v),metrics.SPIKE_REST_FLOOR))
+    hits=dict(confirmed=np.zeros(len(v),bool),tucked=np.zeros(len(v),bool),
+              strain=np.zeros(len(a),bool))
+    poses={}
+    for p in guards:
+        w=p["weights"]
+        old,new=(v+stack(f,w,v) for f in (disk,trial))
+        moved=np.any(old!=new,axis=1)
+        if not moved.any():
+            continue
+        surface=metrics.prepare_body_surface(body.base_verts+stack(body.body_eval_deltas,w,body.base_verts),
+                                             body.base_tri_arr)
+        before,after=(metrics.query_signed_distance(q[moved],surface,eps=eps) for q in (old,new))
+        confirm=after["confirmed"]&~before["confirmed"]
+        worse=tucked[moved]&(after["signed_dist"]<before["signed_dist"]-1e-5)
+        strain=(lengths(old)<=threshold)&(lengths(new)>threshold)
+        hits["confirmed"][moved]|=confirm
+        hits["tucked"][moved]|=worse
+        hits["strain"]|=strain
+        if confirm.any() or worse.any() or strain.any():
+            poses[p["pose_key"]]=dict(confirmed=int(confirm.sum()),tucked=int(worse.sum()),
+                                      strain=int(strain.sum()))
+    affected=hits["confirmed"]|hits["tucked"]
+    affected[a[hits["strain"]]]=True
+    affected[b[hits["strain"]]]=True
+    roots=np.unique(group[affected])
+    return np.isin(group,roots),dict(distinct={k:int(m.sum()) for k,m in hits.items()},
+                                    poses=poses,groups=int(roots.size))
+
+
+def visualize(cloth,body,trial,schedule,stack,directory):
+    columns=["h9b_native","patch_native"]
+    tris=cloth["t_active"]
+    front=cloth["v"][tris,1].mean(axis=1)>=-.5
+    images=[]
+    labels=[]
+    poses={}
+    for p in schedule:
+        key,w=p["pose_key"],p["weights"]
+        posed=body.base_verts+stack(body.body_eval_deltas,w,body.base_verts)
+        poses[key]={}
+        for angle in native.ANGLES:
+            views=[native.project(cloth["v"]+stack(f,w,cloth["v"]),angle)
+                   for f in (cloth["fields"],trial)]
+            grid=grid_for(views,SPACING)
+            mesh=(native.project(posed,angle),body.base_tri_arr)
+            buffer=native.prepare_render_body(mesh,grid)
+            row=[]
+            result={}
+            for name,q in zip(columns,views):
+                im,result[name]=native.render(mesh,(q,tris),grid,front,SPACING,prepared_body=buffer)
+                row.append(im)
+            poses[key][str(int(angle))]=result
+            images.append(row)
+            labels.append(f"{key} / elevation {angle:g}")
+    h=max(row[0].shape[0] for row in images)+6
+    width=max(row[0].shape[1] for row in images)+6
+    canvas=np.full((len(images)*h,2*width,3),[12,14,18],dtype=np.uint8)
+    for j,row in enumerate(images):
+        for i,im in enumerate(row):
+            a=j*h+(h-im.shape[0])//2
+            b=i*width+(width-im.shape[1])//2
+            canvas[a:a+im.shape[0],b:b+im.shape[1]]=im
+    path=Path(directory)/"native_patch_atlas.png"
+    native.write_png(path,np.repeat(np.repeat(canvas,2,axis=0),2,axis=1))
+    return dict(atlas=str(path),columns=columns,rows=labels,poses=poses)
+
+
+def run(converted,capture,bench,converter,morph,directory,metrics,judge,scoring,
+        lock_masks,movement_groups,build_midline_model,row_budget):
+    cloth,parts,info=native.load_outfit(converted,capture,bench,converter,morph)
+    sg,ref,engine=capture["sg"],capture["ref"],capture["engine"]
+    v,faces=cloth["v"],cloth["t_active"]
+    if not np.array_equal(cloth["t"],sg.tris) or not np.allclose(v,sg.verts,atol=1e-5,rtol=0):
+        raise ValueError("Serialized target geometry differs from observer")
+    if not parts or cloth["zap"].any():
+        raise ValueError("Native body and unzapped garment required")
+    body=context.native_ref(parts)
+    disk,stack=cloth["fields"],morph.stack_weighted_deltas
+    guards,stress,editable=capture["guards"],capture["stress"],capture["editable"]
+    _,attr=context.reconcile(capture["fields"],capture["legacy"],disk,editable,stress+guards,v)
+    result=dict(reason="native_patch_shadow_only",selected="h9b",accepted=False,
+        attribution=attr,native=info,replay_parity=True,iterations=[],native_judge={},poses={},
+        limitation="Geometry-only visibility. Adaptive checks cover native vertices and edges. "
+                   "Dense exterior and individual slider clearance remain untested. No adoption.")
+
+    def finish(candidate,reason=None):
+        if reason:
+            result["reason"]=reason
+        if candidate is not disk:
+            score=ws5_upstream.evaluate(SimpleNamespace(ref=body),sg,disk,candidate,guards,
+                scoring,metrics,stack,judge,candidate_label="patch")
+            outcome=endpoint.outcome(score)
+            outcome["aggregate_judge_pass"]=outcome["strict_shadow_pass"]
+            outcome["strict_shadow_pass"] &= result["final_guard"]["groups"]==0
+            result["native_judge"]["patch"]=outcome
+            result["poses"]["patch"]=score["poses"]
+        result["visual_comparison"]=visualize(cloth,body,candidate,capture["schedule"],stack,directory)
+        result["visual_comparison"]["fallback"]=candidate is disk
+        return result
+
+    if attr["editable_parity_failures"]:
+        return finish(disk,"editable_serialization_mismatch")
+    peak=context.peak_weights(guards)
+    allowed=(set(disk)&set(editable))-context.tier3_sliders(stress)
+    names=sorted(s for s in allowed if peak.get(s,0.)>=.05)
+    fit={p["pose_key"]:p["weights"] for p in guards}
+    anchors=[fit[k] for k in endpoint.FIT]
+    W=np.array([[w.get(s,0.) for s in names] for w in anchors],float)
+    if not names or np.linalg.matrix_rank(W)<4:
+        return finish(disk,"rank_deficient")
+    masks=lock_masks(engine,sg)
+    group,cap,_=movement_groups(engine,sg,masks)
+    midline=build_midline_model(sg,masks["front_chest"],group,disk,names,guards)
+    guard_w=np.array([[p["weights"].get(s,0.) for s in names] for p in guards],float)
+    edges=metrics.unique_edges(sg.tris)
+    rest=[metrics.prepare_body_surface(r.base_verts,r.base_tri_arr,r.base_normals) for r in (ref,body)]
+    tucked=metrics.query_signed_distance(v,rest[1])["signed_dist"]<-.05
+    w=anchors[-1]
+    target=body.base_verts+stack(body.body_eval_deltas,w,body.base_verts)
+    surface=metrics.prepare_body_surface(target,body.base_tri_arr)
+    baseline=v+stack(disk,w,v)
+    grid=grid_for([native.project(baseline,ANGLE)],SPACING)
+    raster=raster_depth(native.project(target,ANGLE),body.base_tri_arr,*grid)
+    front=v[faces,1].mean(axis=1)>=-.5
+    def observe(posed):
+        return witnesses(native.project(posed,ANGLE),faces,front,grid,raster)
+    original=observe(baseline)
+    def measure(posed):
+        rows=observe(posed)
+        rows.report["original_area_recovered"]=float((rows.visible&original.mask).sum()*SPACING**2)
+        return rows.report
+    result.update(target=endpoint.FIT[-1],angle=ANGLE,guard_count=len(guards),
+                  anchor_order=list(endpoint.FIT[:3]),active=names)
+    trial=disk
+    for _ in range(2):
+        posed=v+stack(trial,w,v)
+        rows=observe(posed)
+        if not len(rows.ids):
+            break
+        positions=(v+stack(f,p["weights"],v) for f in (disk,trial) for p in guards)
+        frozen,audit=endpoint.protect_support(v,faces,positions,group,ref,body,metrics,row_budget)
+        # The irregular raster samples can fall between regular material rows.
+        material=np.einsum("ij,ijc->ic",rows.bary,v[rows.ids])
+        hidden=np.logical_or.reduce([metrics.query_signed_distance(material,r)["signed_dist"]<-.05
+                                     for r in rest])
+        support=rows.ids[hidden][rows.bary[hidden]>0.]
+        cap=np.where(frozen|np.isin(group,group[support]),0.,cap)
+        desired=np.zeros((4,len(v),3))
+        desired[-1]=posed.astype(float)-baseline+patch_step(rows,posed,cap,surface,metrics)
+        x,report=endpoint.project_corrections(np.zeros((len(names),len(v),3)),W,desired,
+            group,cap,np.column_stack(edges),guard_w,midline)
+        entry=dict(before=rows.report,grid=audit,tucked_pixels=int(hidden.sum()),projection=report)
+        result["iterations"].append(entry)
+        result["projection"]=report
+        trial=serialized(x,disk,names,cloth,morph,anchors[:3],group,cap,midline,guard_w,report)
+        if trial is None:
+            return finish(disk,"invalid_serialization")
+        entry["before_guard"]=measure(v+stack(trial,w,v))
+        freeze,entry["guard"]=violations(v,edges,body,guards,disk,trial,metrics,stack,
+            float(scoring.get("eps",metrics.DEFAULT_VISIBILITY_EPS)),tucked,group)
+        if freeze.any():
+            cap=np.where(freeze,0.,cap)
+            x[:,freeze]=0.
+            report={}
+            entry["post_guard_serialization"]=report
+            result["projection"]=report
+            trial=serialized(x,disk,names,cloth,morph,anchors[:3],group,cap,midline,guard_w,report)
+            if trial is None:
+                return finish(disk,"invalid_guard_serialization")
+        entry["after_guard"]=measure(v+stack(trial,w,v))
+    if trial is disk or not result["projection"]["retained_vertices"]:
+        return finish(disk,"no_retained_patch")
+    # Rechecking edge identities catches new strain at rollback boundaries,
+    # even if aggregate bad-edge counts handed to the judge are unchanged.
+    _,result["final_guard"]=violations(v,edges,body,guards,disk,trial,metrics,stack,
+        float(scoring.get("eps",metrics.DEFAULT_VISIBILITY_EPS)),tucked,group)
+    return finish(trial)

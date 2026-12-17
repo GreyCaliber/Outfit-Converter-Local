@@ -1,7 +1,10 @@
+import sys
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"tools"))
 from tools import ws5_probe as probe
 from tests.test_morph_engine import _make_grid_patch, _make_synthetic_engine, _make_binding
 
@@ -37,9 +40,49 @@ class TestProbe(unittest.TestCase):
         self.assertEqual(result["reason"], "row_exceeds_delta_bounds")
         np.testing.assert_array_equal(fields["A"], np.full_like(verts, 0.001))
 
+    def test_native_patch_fingerprint(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            osp = Path(tmp)/"test.osp"
+            osp.write_bytes(b"first")
+            sg = SimpleNamespace(verts=np.eye(3),tris=np.array([[0,1,2]]))
+            capture = dict(sg=sg,target="T",shape="S",stress=[dict(name="stress",weights={"A":1.2})],
+                           guards=[dict(pose_key="Plus@1",weights={"B":.5})])
+            first = probe.patch_fingerprint(osp,capture)
+            self.assertEqual(first["judge_version"],str(probe.Metrics.JUDGE_VERSION))
+            self.assertEqual((first["osp_count"],first["shape_count"],first["guard_count"]),(1,1,1))
+            osp.write_bytes(b"second")
+            second = probe.patch_fingerprint(osp,capture)
+            self.assertNotEqual(first["inputs_hash"],second["inputs_hash"])
+            self.assertEqual(first["mesh_hash"],second["mesh_hash"])
+            sg.verts[0,0] += .1
+            self.assertNotEqual(second["mesh_hash"],probe.patch_fingerprint(osp,capture)["mesh_hash"])
+            capture["stress"][0]["weights"]["A"] = .75
+            self.assertNotEqual(first["config_hash"],probe.patch_fingerprint(osp,capture)["config_hash"])
+
+    def test_native_patch_cli_isolated(self):
+        import io
+        from unittest.mock import patch
+        args = ["probe", "--expect-engine", "abcdef", "--native-patch-repair",
+                "--probe-osp", "Light", "--probe-shape", "Cloak-main"]
+        with (patch.object(probe.Report, "build_fingerprint", return_value={"engine_hash":"123456"}) as fp,
+              patch.object(sys, "stderr", io.StringIO())):
+            for other in ("--native-endpoint-replay", "--native-endpoint-serialization-repair",
+                          "--native-context-replay", "--stress-full-weight", "--edge-repair",
+                          "--bodyslide-preview", "--surface-visibility-audit", "--native-visibility-audit"):
+                with self.subTest(other=other), patch.object(sys, "argv", [*args,other]):
+                    with self.assertRaises(SystemExit) as error:
+                        probe.main()
+                    self.assertEqual(error.exception.code, 2)
+            with patch.object(sys, "argv", [*args[:-1],"*"]), self.assertRaises(SystemExit):
+                probe.main()
+            fp.assert_not_called()
+            with patch.object(sys, "argv", args), self.assertRaisesRegex(SystemExit, "Engine mismatch"):
+                probe.main()
+            fp.assert_called_once()
+
     def test_probe_cli_isolated(self):
-        import tempfile, json, sys
-        from pathlib import Path
+        import tempfile, json
         from unittest.mock import patch
         with tempfile.TemporaryDirectory() as tmp:
             run = Path(tmp)/"runs"/"example"

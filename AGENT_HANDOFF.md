@@ -34,7 +34,8 @@ The complete chronological record, including failed trials, commands, run IDs an
 | P8 | Reference-only visibility audit missed the owner's large holes. Native on-disk reconstruction reproduced them. Observer vs actual OSD cloth positions differed .779–.955u max, .315–.381u RMS; localized body depth mismatch also existed. |
 | P9a | Missing fixed weighted garment fields were identified as the dominant discrepancy for Cloak-main. Adding them to shadow context significantly improved native visibility at configured Plus, but geometry and tucked gates failed. Rejected. |
 | P9b | Raw replay reduced central burial but failed safety checks. Both protected candidates exceeded the serialized base drift limit and fell back to H9b before scoring. |
-| P9b1 | Group rollback cleared serialization. Both protected candidates failed the native guards. **Next proposed experiment is P10, option 2 below.** |
+| P9b1 | Group rollback cleared serialization. Both protected candidates failed the native guards. |
+| P10 | Direct native patch repair failed geometry guards. See section 4 for P10b, the next proposed experiment. |
 
 `SolverV2.py` exists as a standalone prototype; the planned production `SOLVER_V2` flag/integration is not an adopted path. Observer and probe are diagnostics only; actual converted output is H9b. No production behavior change has been authorized.
 
@@ -78,9 +79,23 @@ P9b shares exact H9b control and native fixed-context reconciliation, trains Win
 
 Read atlas columns in documented order (verify JSON metadata): `h9b_native`, `full_native`, `protected_native`, `protected_half_native`, `full_reference`, `protected_reference`. Compare matching preset and 0°/28° views at the same scale. Compare central buried area/largest patch, coverage, full visible shape, configured and full endpoints, and all native guard metrics. Inspect projection errors/base drift, frozen groups, caps, individual geometry and native judge regressions. An attractive endpoint alone is insufficient. Reproduce in real BodySlide before adoption.
 
-### Next proposed experiment — P10
+### P10 rejected — keep H9b
 
-Follow option 2. Stop endpoint tuning. Directly target the area of connected buried cloth patches on the native body with full Plus as the priority. Retain all existing guards and per-shape fallback. P10 has yet to be implemented.
+Run `ws5_probe_20261217_122949_401_p29132` targeted the connected buried patch at full Plus 28°. Buried area went from 74.80 to 60.56u². Eight distinct edges crossed the strain threshold after rollback. The validation agent still saw a large gap and jagged edges in `native_patch_atlas.png` (H9b left, patch right). No owner preview warranted. The first fingerprint inherited an empty input list and default judge label 1.0 despite running Metrics 1.4.
+
+Use repeat `ws5_probe_20261217_123230_177_p32044` for P10 comparisons. The corrected fingerprint `141dffe30ff0` records engine `5bd0c127821a`, judge 1.4, one OSP, one mesh and 27 guards. It excludes native body and morph contents, scoring settings and diagnostic source. The Cloak-main JSON matched except for atlas path and the PNG was byte-identical. Separately, 124 tests passed.
+
+Reproduce P10 with the following command.
+
+```powershell
+python tools\ws5_probe.py --expect-engine 5bd0c1 --probe-osp "Bikini Rep-Imp Light" --probe-shape "Cloak-main" --native-patch-repair
+```
+
+### Next proposed experiment — P10b
+
+Astra plans and reviews. Delegate implementation and validation to separate agents. During the spatial solve, before rollback, assign each coupled movement group one retention factor in [0,1] shared across all its sliders. Across all 27 poses, for each edge passing at H9b, require the length of the H9b edge vector plus the difference of the two scaled endpoint displacements to stay within the existing strain threshold. Zero retention everywhere is feasible. Recheck incident edges after freezes and serialization. Reject residual violations and preserve all existing guards and per-shape fallback. Compare buried area and distinct new bad edges before and after repair per pass against P10. Keep iteration count fixed.
+
+### Historical P9b decision tree
 
 1. **Raw improves and protected improves safely:** test native context parity and protected approach on other shapes (Gorget; Breastplate (Bouncy); Skirt/T1-strap; Blades T4; WenchChest/Nordic T3). Assess user-visible impact, then full canary and pack gates. Do not overfit one cloak.
 2. **Raw improves but protected loses the gain:** quantify locked/tucked supports, attenuation, residual endpoint error, and geometry conflicts. Rather than another endpoint-proxy tuning loop, try a direct joint native visibility objective (area-weighted coherent buried patches, not raw row counts), anchor poses with adaptive violated-row guards, smooth regional displacement, relinearize and validate all poses with native geometry, tuck/midline/strain constraints. Keep per-shape fallback and existing slider fields only.

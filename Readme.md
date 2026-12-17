@@ -146,5 +146,5 @@
 ### Current goal (WS5, experimental branch)
 - H9b remains production. Joint/regional optimization and stress replay candidates are shadow only; previous visual candidates were rejected or indistinguishable from H9b.
 - Native visibility reconstruction found that fixed OSD slider fields absent from the solver pose sum dominate the Imperial Light Cloak-main configured Plus clipping discrepancy. P9a improved visible buried area from 42.56 to 6.96u², but worsened geometry and tucked protections; not adopted.
-- P9b raw replay reduced full Plus burial but failed safety checks. P9b1 cleared serialization for both protected variants, which then failed native guards. P10 proposes targeting connected buried cloth patches directly. Keep H9b.
+- P9b and P9b1 failed safety checks. P10 targeted connected buried cloth patches directly but left eight newly strained edges after rollback. Keep H9b. P10b proposes constraining coupled edge movement across all 27 poses during the solve.
 - Preserve existing fields, R1–R7, Tier 3, full sweep and owner approval. Do not treat the native atlas as a complete textured BodySlide preview.
