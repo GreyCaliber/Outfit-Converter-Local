@@ -1099,6 +1099,60 @@ def check_regional(rows, weights, model, stats, sg, schedule, legacy, *, names,
     report["seconds"] = round(time.perf_counter()-start,3)
 
 
+def upstream_base_projection(engine,sg,fields,editable,stress,guarded,legacy,alternative,row_budget):
+    """Transfer full-weight improvements into the existing protected slider space."""
+    names=select_sliders(fields,editable,stress,guarded)
+    lookup={p["pose_key"]:p for p in guarded}
+    fit_keys=("BustierXL@0","PlusOnBaphomet@0","BustierXL@1","PlusOnBaphomet@1")
+    fit=[lookup[k] for k in fit_keys]
+    W=np.array([[p["weights"].get(s,0.) for s in names] for p in fit])
+    rank=int(np.linalg.matrix_rank(W)) if names else 0
+    if rank<4:
+        return legacy,dict(status="rank_deficient",rank=rank,active=names)
+    masks=lock_masks(engine,sg)
+    group,cap,_=movement_groups(engine,sg,masks)
+    # Freeze every support of a rest-tucked material point on the same
+    # pre-stress grids as earlier WS5 experiments, across all guard poses.
+    ref=engine.ref
+    rest=Metrics.prepare_body_surface(ref.base_verts,ref.base_tri_arr,ref.base_normals)
+    roots=np.zeros(len(group),dtype=bool)
+    total,tucked_count=0,0
+    for p in guarded:
+        posed=sg.verts+MorphEngine.stack_weighted_deltas(fields,p["weights"],sg.verts)
+        ids,bary=samples(posed,sg.tris)
+        total+=len(ids)
+        if total>row_budget:
+            raise ValueError("Base-preserving protection grid exceeds row budget")
+        original=np.einsum("ij,ijc->ic",bary,sg.verts[ids])
+        tucked=Metrics.query_signed_distance(original,rest)["signed_dist"]<-.05
+        support=ids[tucked][bary[tucked]>0.]
+        roots[group[support]]=True
+        tucked_count+=int(tucked.sum())
+    protect=roots[group]
+    cap=np.where(protect,0.,cap)
+    midline=build_midline_model(sg,masks["front_chest"],group,legacy,names,guarded)
+    all_w=np.array([[p["weights"].get(s,0.) for s in names] for p in guarded])
+    desired=np.zeros((4,len(sg.verts),3))
+    for i,p in enumerate(fit[2:],2):
+        w=p["weights"]
+        desired[i]=MorphEngine.stack_weighted_deltas(alternative,w,sg.verts).astype(float)-MorphEngine.stack_weighted_deltas(legacy,w,sg.verts).astype(float)
+    correction,audit=ws5_upstream.endpoint_projection(W,desired,group,cap,all_w,midline)
+    audit.update(active=names,protection_rows=total,tucked_rows=tucked_count,
+        tucked_support_vertices=int(protect.sum()),movable_vertices=int((cap>0.).sum()),
+        fit_poses=list(fit_keys))
+    if correction is None:
+        return legacy,audit
+    candidate={s:d.copy() for s,d in legacy.items()}
+    for s,x in zip(names,correction):
+        candidate[s]=(legacy[s].astype(float)+x).astype(legacy[s].dtype)
+    audit["actual_base_max_displacement"]={}
+    for p in fit[:2]:
+        w=p["weights"]
+        d=MorphEngine.stack_weighted_deltas(candidate,w,sg.verts)-MorphEngine.stack_weighted_deltas(legacy,w,sg.verts)
+        audit["actual_base_max_displacement"][p["pose_key"]]=float(np.linalg.norm(d,axis=1).max(initial=0.))
+    return candidate,audit
+
+
 def probe(engine, sg, fields, editable, stress, schedule, *, trial=False, legacy=None,
           convergence=False, filter_rows=False, scoring=None, midline_inequality=False, outer=False, regularize=False, reg_convergence=False, hard_limits=False, hard_tucked=False, local_finish=False, regional=False, fold_guard=False, repair_search=False, include_original=False, row_budget=650000, adaptive=False, reverse_witnesses=False, preview_dir=None, native_capture=None, spike_guard=False, edge_repair=False, edge_backtrack=False):
     names = select_sliders(fields, editable, stress, schedule)
@@ -1349,12 +1403,15 @@ def main():
     parser.add_argument("--edge-repair",action="store_true",help="P6g: contract stress-amplified edges with unchanged hard guards")
     parser.add_argument("--spike-guards",action="store_true",help="P6e: add corner edge and local-deviation tangent guards to exact visual-pose regional trial")
     parser.add_argument("--visual-pose-guards",action="store_true",help="P6d: retain full 22-pose sweep and add exact WinterOnBustier, PlusOnBaphomet and PlusXLOnly@1 guards")
+    parser.add_argument("--stress-base-preserving",action="store_true",help="P7c: preserve both base presets while transferring P7b endpoint corrections into protected sliders")
     parser.add_argument("--stress-full-weight",action="store_true",help="P7b: shadow replay of stress with both shared-stack training poses at full sweep weight")
     parser.add_argument("--stress-trace",nargs="+",metavar="SHAPE",help="P7a: trace actual stress calibration and limiter stages for named shapes")
     parser.add_argument("--panel-audit",nargs="+",metavar="SHAPE",help="Compare pre-stress and H9b at configured stacks and 1.0x endpoints for exact shape names")
     parser.add_argument("--visual-audit",action="store_true",help="Read-only H9b audit on exact configured WinterOnBustier, PlusOnBaphomet and standalone PlusXL; use --probe-shape * for all non-helper shapes")
     parser.add_argument("--verbose",action="store_true",help="Show full conversion output instead of writing it to conversion.log")
     args = parser.parse_args()
+    if args.stress_base_preserving:
+        args.stress_full_weight = True
     if args.stress_full_weight:
         if not (args.probe_osp and args.probe_shape) or args.probe_shape=="*":
             parser.error("Full-weight stress test requires a unique OSP and shape")
@@ -1471,7 +1528,7 @@ def main():
     start = time.perf_counter()
     results = {}
     native_capture = {} if args.bodyslide_preview else None
-    experiment = "P7b_full_weight_training" if args.stress_full_weight else "P7a_stress_trace" if args.stress_trace else "P6h_edge_backtrack" if args.edge_backtrack else "P6g_edge_repair" if args.edge_repair else "P6f_panel_audit" if args.panel_audit else "P6e_spike_guards" if args.spike_guards else "P6d_visual_pose_guards" if args.visual_pose_guards else "P6c_visual_mismatch_audit" if args.visual_audit else "P6b_reverse_witnesses" if args.reverse_witnesses else "P6a_adaptive_guards" if args.adaptive_guards else "P5d_cross_outfit" if explicit_target else "P5c_regional_repair_search" if args.regional_repair_search else "P5b_regional_fold_guard" if args.regional_fold_guard else "P5a_regional_hard_lp" if args.regional_hard_lp else "P4d_tucked_local" if args.tucked_local_comparison else (
+    experiment = "P7c_base_preserving" if args.stress_base_preserving else "P7b_full_weight_training" if args.stress_full_weight else "P7a_stress_trace" if args.stress_trace else "P6h_edge_backtrack" if args.edge_backtrack else "P6g_edge_repair" if args.edge_repair else "P6f_panel_audit" if args.panel_audit else "P6e_spike_guards" if args.spike_guards else "P6d_visual_pose_guards" if args.visual_pose_guards else "P6c_visual_mismatch_audit" if args.visual_audit else "P6b_reverse_witnesses" if args.reverse_witnesses else "P6a_adaptive_guards" if args.adaptive_guards else "P5d_cross_outfit" if explicit_target else "P5c_regional_repair_search" if args.regional_repair_search else "P5b_regional_fold_guard" if args.regional_fold_guard else "P5a_regional_hard_lp" if args.regional_hard_lp else "P4d_tucked_local" if args.tucked_local_comparison else (
         "P4d_tucked" if args.hard_tucked else "P4c_edges" if args.hard_edge_limits else "other")
     print("WS5 experiment", experiment, flush=True)
     summary = dict(run=run, shapes=results, experiment=experiment, options=vars(args),
@@ -1527,15 +1584,26 @@ def main():
                 candidate = ws5_upstream.replay(Converter,engine,pre_sg,fields,editable,alternative,rounds=pre_capture.rounds)
                 if candidate.keys()!=legacy.keys() or any(not np.isfinite(v).all() for v in candidate.values()):
                     raise ValueError("Invalid upstream candidate fields")
+                guards = ws5_visual_audit.extend_guard_schedule(schedule,stress,plus_only)
+                label="full_training"
+                projection=None
+                if args.stress_base_preserving:
+                    candidate,projection=upstream_base_projection(engine,sg,fields,editable,
+                        stress,guards,legacy,candidate,args.probe_row_budget)
+                    label="base_preserving"
                 changed = [s for s in legacy if not np.array_equal(candidate[s],legacy[s])]
                 if any(s not in editable for s in changed):
                     raise ValueError("Upstream candidate modified a noneditable slider")
-                guards = ws5_visual_audit.extend_guard_schedule(schedule,stress,plus_only)
                 results[key] = ws5_upstream.evaluate(engine,sg,legacy,candidate,guards,
-                    pack.get("scoring",{}),Metrics,MorphEngine.stack_weighted_deltas,judge_snapshot)
+                    pack.get("scoring",{}),Metrics,MorphEngine.stack_weighted_deltas,judge_snapshot,
+                    candidate_label=label)
                 results[key].update(training=training_audit,changed_sliders=len(changed))
+                if projection is not None:
+                    results[key]["projection"]=projection
+                    if projection.get("status")=="projected":
+                        results[key]["dense_sample_protections"]="tucked support fixed on pre-stress material grid; exterior dense recheck pending"
                 if native_capture is not None and changed:
-                    native_capture.update(key="full_weight_training",accepted=False,names=changed,
+                    native_capture.update(key="base_preserving" if args.stress_base_preserving else "full_weight_training",accepted=False,names=changed,
                         legacy=[legacy[s] for s in changed],candidate=[candidate[s] for s in changed],
                         target=target,shape=shape,xf=sg.applied_xf)
                 return
@@ -1646,7 +1714,8 @@ def main():
             for name,data in compact["shapes"].items()}
 
         Report.append_experiment(os.path.join(Bench.BENCH_DIR, "experiments.jsonl"), run,
-            ("Train both stacked stress poses at full sweep weights with exact H9b replay control" if args.stress_full_weight else
+            ("Jointly project full-weight endpoint corrections with zero base-pose increments and protected slider caps" if args.stress_base_preserving else
+             "Train both stacked stress poses at full sweep weights with exact H9b replay control" if args.stress_full_weight else
              "Trace actual stress-stage contributions to final worst edges" if args.stress_trace else
              "Evaluate region-aware edge progress and quarter-step backtracking with unchanged safety gates" if args.edge_backtrack else
              "Target stress-amplified edges with unchanged regional hard floors" if args.edge_repair else
@@ -1687,7 +1756,7 @@ def main():
             "tools/ws5_probe.py, tools/ws5_stress_trace.py" if args.stress_trace else
             "tools/ws5_probe.py, tools/ws5_regional.py" if args.regional_hard_lp else
             "tools/ws5_probe.py, SolverV2.py, Converter.py", fp, fp, ledger,
-            verdict, author="agent", task=("WS5:A2-P7b-full-weight-training" if args.stress_full_weight else "WS5:A2-P7a-stress-trace" if args.stress_trace else "WS5:A2-P6h-edge-backtrack" if args.edge_backtrack else "WS5:A2-P6g-edge-repair" if args.edge_repair else "WS5:A2-P6f-panel-audit" if args.panel_audit else "WS5:A2-P6e-spike-guards" if args.spike_guards else "WS5:A2-P6d-visual-pose-guards" if args.visual_pose_guards else "WS5:A2-P6c-visual-audit" if args.visual_audit else "WS5:A2-P6b-reverse-witnesses" if args.reverse_witnesses else "WS5:A2-P6a-adaptive" if args.adaptive_guards else "WS5:A2-residual-P5d-cross-outfit" if explicit_target else "WS5:A2-residual-P5c-repair-search" if args.regional_repair_search else "WS5:A2-residual-P5b-fold-guard" if args.regional_fold_guard else "WS5:A2-residual-P5a-local-hard-lp" if args.regional_hard_lp else "WS5:A2-residual-P4d-local" if args.tucked_local_comparison else
+            verdict, author="agent", task=("WS5:A2-P7c-base-preserving" if args.stress_base_preserving else "WS5:A2-P7b-full-weight-training" if args.stress_full_weight else "WS5:A2-P7a-stress-trace" if args.stress_trace else "WS5:A2-P6h-edge-backtrack" if args.edge_backtrack else "WS5:A2-P6g-edge-repair" if args.edge_repair else "WS5:A2-P6f-panel-audit" if args.panel_audit else "WS5:A2-P6e-spike-guards" if args.spike_guards else "WS5:A2-P6d-visual-pose-guards" if args.visual_pose_guards else "WS5:A2-P6c-visual-audit" if args.visual_audit else "WS5:A2-P6b-reverse-witnesses" if args.reverse_witnesses else "WS5:A2-P6a-adaptive" if args.adaptive_guards else "WS5:A2-residual-P5d-cross-outfit" if explicit_target else "WS5:A2-residual-P5c-repair-search" if args.regional_repair_search else "WS5:A2-residual-P5b-fold-guard" if args.regional_fold_guard else "WS5:A2-residual-P5a-local-hard-lp" if args.regional_hard_lp else "WS5:A2-residual-P4d-local" if args.tucked_local_comparison else
                 "WS5:A2-residual-P4d-hard-tucked" if args.hard_tucked else
                 "WS5:A2-residual-P4c-hard-edges" if args.hard_edge_limits else
                 "WS5:A2-residual-P4b-reg-convergence" if args.regularized_convergence else
@@ -1714,6 +1783,7 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
+
 
 
 

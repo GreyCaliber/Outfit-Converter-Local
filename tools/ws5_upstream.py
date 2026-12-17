@@ -103,7 +103,7 @@ def require_parity(control,legacy):
                          (len(different),error,", ".join(different[:5])))
 
 
-def evaluate(engine,sg,legacy,candidate,schedule,scoring,metrics,stack,judge):
+def evaluate(engine,sg,legacy,candidate,schedule,scoring,metrics,stack,judge,*,candidate_label="full_training"):
     """Independent all-pose diagnostics; deliberately no production acceptance."""
     ref=engine.ref
     rest=metrics.prepare_body_surface(ref.base_verts,ref.base_tri_arr,ref.base_normals)
@@ -116,7 +116,7 @@ def evaluate(engine,sg,legacy,candidate,schedule,scoring,metrics,stack,judge):
     center=np.abs(v[:,0])<=4.5
     edges=np.flatnonzero((center[a]|center[b])&(lengths>1e-6))
     tucked=oracle["rest_signed"]<-.05
-    totals={k:{m:0 for m in MEASURES} for k in ("h9b","full_training")}
+    totals={k:{m:0 for m in MEASURES} for k in ("h9b",candidate_label)}
     regressions={m:[] for m in MEASURES}
     raw_totals=dict(new_raw_vertex_confirmed=0,tucked_vertex_depth_worsened=0)
     poses,ends={},{}
@@ -126,7 +126,7 @@ def evaluate(engine,sg,legacy,candidate,schedule,scoring,metrics,stack,judge):
         surface=metrics.prepare_body_surface(body,ref.base_tri_arr)
         info={}
         raw={}
-        for label,fields in (("h9b",legacy),("full_training",candidate)):
+        for label,fields in (("h9b",legacy),(candidate_label,candidate)):
             posed=sg.verts+stack(fields,w,sg.verts)
             measures=judge(sg,posed,surface,rest,oracle,scoring,name)
             info[label]={m:measures[m] for m in MEASURES}
@@ -141,9 +141,9 @@ def evaluate(engine,sg,legacy,candidate,schedule,scoring,metrics,stack,judge):
                 growth=np.linalg.norm(posed[a[edges]]-posed[b[edges]],axis=1)-lengths[edges]
                 info[label]["center_max_edge_growth"]=float(growth.max(initial=0.))
         for m in MEASURES:
-            if info["full_training"][m]>info["h9b"][m]+1e-6:
+            if info[candidate_label][m]>info["h9b"][m]+1e-6:
                 regressions[m].append(name)
-        old,new=raw["h9b"],raw["full_training"]
+        old,new=raw["h9b"],raw[candidate_label]
         audit=dict(new_raw_vertex_confirmed=int((new["confirmed"]&~old["confirmed"]).sum()),
                   tucked_vertex_depth_worsened=int((tucked & (new["signed_dist"]<old["signed_dist"]-1e-5)).sum()))
         for k,n in audit.items():
@@ -162,8 +162,72 @@ def evaluate(engine,sg,legacy,candidate,schedule,scoring,metrics,stack,judge):
         if bad:
             sliders[name]=bad
     return dict(reason="upstream_shadow_only",selected="h9b",replay_parity=True,
-                h9b_totals=totals["h9b"],candidate_totals=totals["full_training"],
+                h9b_totals=totals["h9b"],candidate_totals=totals[candidate_label],
                 judge_regressions=regressions,raw_vertex_audit=raw_totals,
                 individual_slider_geometry_regressions=sliders,
                 individual_slider_clearance="not_tested",dense_sample_protections="not_tested",
                 endpoint_results=ends,poses=poses,accepted=False)
+
+
+
+def endpoint_projection(weights, desired, group, caps, guard_weights, midline):
+    """Joint least-norm endpoint fit with exact zero base increments.
+
+    Common scalar attenuation per seam/tube group enforces every cap and
+    midline interval without breaking base cancellation or group coupling.
+    Desired has rows [base A, base B, endpoint A, endpoint B].
+    """
+    weights=np.asarray(weights,dtype=float)
+    desired=np.asarray(desired,dtype=float)
+    group=np.asarray(group,dtype=int)
+    caps=np.asarray(caps,dtype=float)
+    n=len(group)
+    if desired.shape!=(4,n,3) or weights.shape[0]!=4 or np.any(desired[:2]):
+        raise ValueError("Expected two zero base targets and two endpoint increments")
+    sv=np.linalg.svd(weights,compute_uv=False)
+    rank=int(np.linalg.matrix_rank(weights)) if weights.shape[1] else 0
+    if rank!=4:
+        return None,dict(status="rank_deficient",rank=rank,singular_values=sv.tolist())
+    x=np.einsum("sk,kvc->svc",np.linalg.pinv(weights),desired)
+    if not np.isfinite(x).all():
+        raise ValueError("Nonfinite endpoint fit")
+    # Average shared corrections before applying common group caps.
+    root_sum=np.zeros_like(x)
+    for s in range(len(x)):
+        np.add.at(root_sum[s],group,x[s])
+    counts=np.bincount(group,minlength=n)
+    x=root_sum[:,group,:]/counts[group][None,:,None]
+    maxima=np.linalg.norm(x,axis=2).max(axis=0)
+    alpha=np.minimum(1.,caps/np.maximum(maxima,1e-30))
+    alpha[caps<=0]=0.
+    def interval_limit(dx,lo,hi):
+        if np.any(lo>1e-10) or np.any(hi< -1e-10):
+            raise ValueError("Anchor not in midline interval")
+        limit=np.ones_like(dx)
+        over=dx>hi
+        under=dx<lo
+        limit[over]=hi[over]/dx[over]
+        limit[under]=lo[under]/dx[under]
+        return np.clip(limit,0.,1.).min(axis=0)
+    alpha=np.minimum(alpha,interval_limit(x[:,:,0],*midline["slider"]))
+    pose_dx=guard_weights@x[:,:,0]
+    alpha=np.minimum(alpha,interval_limit(pose_dx,*midline["pose"]))
+    root_alpha=np.ones(n)
+    np.minimum.at(root_alpha,group,alpha)
+    x*=root_alpha[group][None,:,None]
+    got=np.einsum("ks,svc->kvc",weights,x)
+    base_error=float(np.abs(got[:2]).max(initial=0.))
+    max_cap=float(np.maximum(np.linalg.norm(x,axis=2)-caps[None,:],0.).max(initial=0.))
+    if base_error>1e-7 or max_cap>1e-7:
+        raise ValueError("Endpoint correction violates base or vector cap")
+    for value,(lo,hi) in ((x[:,:,0],midline["slider"]),(guard_weights@x[:,:,0],midline["pose"])):
+        if np.any(value<lo-1e-7) or np.any(value>hi+1e-7):
+            raise ValueError("Endpoint correction violates midline")
+    return x,dict(status="projected",rank=rank,singular_values=sv.tolist(),
+        base_linear_max_abs=base_error,max_cap_violation=max_cap,
+        moved_vertices=int(np.any(x!=0.,axis=(0,2)).sum()),
+        max_slider_increment=float(np.linalg.norm(x,axis=2).max(initial=0.)),
+        endpoint_fit=[dict(target_norm=float(np.linalg.norm(d)),
+                actual_norm=float(np.linalg.norm(g)),residual_norm=float(np.linalg.norm(d-g)),
+                relative_error=float(np.linalg.norm(d-g)/max(np.linalg.norm(d),1e-12)))
+            for d,g in zip(desired[2:],got[2:])])
