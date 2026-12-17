@@ -69,6 +69,7 @@ Archived from the execution plan on 2026-12-16, when P9b was implemented but had
 - **P10c residuals.** The five worst-edge regressions were on the same BustierXL edge and grew by at most `5.59e-6`u. At full Plus, worst-edge stretch was 8.93784 / 9.51291 / 8.87535u and folds were 24 / 33 / 23 for H9b / P10b / P10c. No individual slider regressed. The atlas showed a modest Plus change and no visible Winter change.
 - **P10c serialization and decision.** The continuous solve met the old-edge caps within `1e-9`u. After serialization, 109 edges grew by more than `1e-6`u across 416 edge-pose occurrences, with maximum growth of `9.03325e-5`u. No new confirmed penetration, tucked regression, or strain threshold crossing. Correcting serialized growth alone would leave fold regressions and the loss of most of P10b's burial reduction. Keep H9b. An owner preview is unnecessary for this rejected candidate.
 - **P10c repeat.** `ws5_probe_20261217_130613_168_p16752`, 71.90s, 1,081,692,160 bytes peak. The fingerprint, atlas bytes, and full shape report matched apart from the atlas path.
+- **P10d hypothesis.** Preserve P10c's witness selection, requested magnitudes, solve, and all 27 guards. Use the interpolated outward normal of the nearest native body triangle as each sample's correction direction. Test whether this clears more of the full Plus patch within the same strain and fold constraints. Compare the serialized atlas, fold counts, existing-edge growth and full strict gate with P10c. Native result pending.
 - **Probe output cleanup.** Quiet replay `ws5_probe_20261217_130836_718_p18588` took 69.57s and peaked at 1,079,283,712 bytes. The fingerprint, atlas bytes, and full shape report matched the earlier runs apart from the atlas path. Default console output took two lines and the compact summary fell from 56,261 to 22,386 bytes (60%). Use `--verbose` for progress detail and the full report or conversion log for diagnosis. Separately, 130 unit tests passed.
 
 ## Reproducing the Cloak-main runs
@@ -88,6 +89,7 @@ python -X utf8 tools\ws5_probe.py --expect-engine 5bd0c1 --probe-osp "Bikini Rep
 | P10b | `--native-patch-repair --native-patch-strain-guard` | `native_patch_atlas.png` |
 | P10b geometry attribution | `--native-patch-repair --native-patch-strain-guard --native-patch-geometry-audit` | `native_patch_atlas.png` |
 | P10c geometry attribution | `--native-patch-repair --native-patch-strain-guard --native-patch-existing-strain-guard --native-patch-geometry-audit` | `native_patch_atlas.png` |
+| P10d | `--native-patch-repair --native-patch-strain-guard --native-patch-existing-strain-guard --native-patch-geometry-audit --native-patch-surface-direction` | `native_patch_atlas.png` |
 
 Results are under `.dv_bench/runs/<run_id>/`. For P9b, verify the atlas column names against JSON metadata. The expected order is `h9b_native`, `full_native`, `protected_native`, `protected_half_native`, `full_reference`, `protected_reference`. Compare matching poses and elevations (0° and 28°) at the same scale. On the P9b attempt both protected columns show H9b fallback.
 

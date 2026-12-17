@@ -103,6 +103,11 @@ class TestProbe(unittest.TestCase):
                 with self.assertRaises(SystemExit) as error:
                     probe.main()
                 self.assertEqual(error.exception.code, 2)
+            with patch.object(sys, "argv", [*args,"--native-patch-strain-guard",
+                                            "--native-patch-surface-direction"]):
+                with self.assertRaises(SystemExit) as error:
+                    probe.main()
+                self.assertEqual(error.exception.code, 2)
             fp.assert_not_called()
             with patch.object(sys, "argv", args), self.assertRaisesRegex(SystemExit, "Engine mismatch"):
                 probe.main()

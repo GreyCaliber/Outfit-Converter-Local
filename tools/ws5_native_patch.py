@@ -47,32 +47,69 @@ def witnesses(projected,tris,front,grid,body_raster):
         depth=bd[buried]-cd[buried],areas=pixel*counts[patches[buried]],report=report)
 
 
-def patch_step(rows,posed,cap,surface,metrics):
+def witness_surface_directions(points,nearest,active,surface,metrics):
+    """Reconstruct the nearest triangle's smooth outward normal."""
+    directions=np.zeros_like(points,dtype=float)
+    indices=np.flatnonzero(active&(nearest>=0)&(nearest<len(surface.tris)))
+    if not len(indices):
+        return directions
+    triangles=nearest[indices]
+    ids=surface.tris[triangles]
+    corners=surface.verts[ids]
+    _,*weights=metrics.closest_points_on_triangles(
+        points[indices],corners[:,0:1],corners[:,1:2],corners[:,2:3])
+    bary=np.column_stack(weights)
+    normals=np.einsum("ij,ijc->ic",bary,surface.vert_normals[ids])
+    small=np.linalg.norm(normals,axis=1)<=1e-8
+    normals[small]=surface.face_normals[triangles[small]]
+    length=np.linalg.norm(normals,axis=1)
+    valid=np.isfinite(length)&(length>1e-8)
+    directions[indices[valid]]=normals[valid]/length[valid,None]
+    return directions
+
+
+def patch_step(rows,posed,cap,surface,metrics,*,surface_direction=False):
     """Mass-lumped barycentric update. Larger coherent patches carry more weight."""
     ids,b=rows.ids,rows.bary
     step=np.zeros_like(posed,dtype=float)
     if not len(ids):
         return step
     points=np.einsum("ij,ijc->ic",b,posed[ids])
-    sd=metrics.query_signed_distance(points,surface)["signed_dist"]
+    query=metrics.query_signed_distance(points,surface)
     # Occlusion alone is insufficient evidence for pushing a garment out.
-    active=sd<0.
+    active=query["signed_dist"]<0.
     fixed=cap[ids]<=0.
     support=np.unique(ids[b>0.])
     rows.report.update(locked_support_fraction=float(np.mean(cap[support]<=0.)),
         locked_barycentric_fraction=float((fixed*b).sum()/len(ids)),
         immovable_area=float(np.sum(np.all(fixed|(b==0.),axis=1))*SPACING**2),
         penetrating_area=float(np.sum(active)*SPACING**2))
+    a=np.deg2rad(ANGLE)
+    ray=np.array([0.,np.cos(a),np.sin(a)])
+    if surface_direction:
+        directions=witness_surface_directions(points,query["nearest_tri"],active,surface,metrics)
+        valid=np.any(directions!=0.,axis=1)
+        cosines=np.clip(directions[valid]@ray,-1.,1.)
+        rows.report["surface_direction"]=dict(
+            samples=int(valid.sum()),skipped=int((active&~valid).sum()),
+            mean_angle_deg=float(np.rad2deg(np.arccos(cosines)).mean()) if len(cosines) else None)
+        active=valid
     weights=SPACING**2*rows.areas/rows.areas.max()*active
     # Unit trust region per linearization, plus existing per-slider caps.
     target=np.minimum(rows.depth+.01,1.)
     mass=(weights[:,None]*b).ravel()
     total=np.bincount(ids.ravel(),weights=mass,minlength=len(step))
+    if surface_direction:
+        proposed=target[:,None]*directions
+        rhs=np.column_stack([
+            np.bincount(ids.ravel(),weights=mass*np.repeat(axis,3),minlength=len(step))
+            for axis in proposed.T])
+        step[cap>0]=rhs[cap>0]/(total[cap>0,None]+SPACING**2)
+        return step
     rhs=np.bincount(ids.ravel(),weights=mass*np.repeat(target,3),minlength=len(step))
     # One pixel of zero displacement regularizes isolated / low-area support.
     amount=rhs/(total+SPACING**2)
-    a=np.deg2rad(ANGLE)
-    step[cap>0]=amount[cap>0,None]*np.array([0.,np.cos(a),np.sin(a)])
+    step[cap>0]=amount[cap>0,None]*ray
     return step
 
 
@@ -307,7 +344,7 @@ def visualize(cloth,body,trial,schedule,stack,directory):
 
 def run(converted,capture,bench,converter,morph,directory,metrics,judge,scoring,
         lock_masks,movement_groups,build_midline_model,row_budget,*,strain_guard=False,
-        geometry_audit=False,existing_strain_guard=False):
+        geometry_audit=False,existing_strain_guard=False,surface_direction=False):
     cloth,parts,info=native.load_outfit(converted,capture,bench,converter,morph)
     sg,ref,engine=capture["sg"],capture["ref"],capture["engine"]
     v,faces=cloth["v"],cloth["t_active"]
@@ -327,6 +364,8 @@ def run(converted,capture,bench,converter,morph,directory,metrics,judge,scoring,
         result["strain_guard"]=True
     if existing_strain_guard:
         result["existing_strain_guard"]=True
+    if surface_direction:
+        result["surface_direction"]=True
 
     def finish(candidate,reason=None):
         if reason:
@@ -413,7 +452,8 @@ def run(converted,capture,bench,converter,morph,directory,metrics,judge,scoring,
         support=rows.ids[hidden][rows.bary[hidden]>0.]
         cap=np.where(frozen|np.isin(group,group[support]),0.,cap)
         desired=np.zeros((4,len(v),3))
-        desired[-1]=posed.astype(float)-baseline+patch_step(rows,posed,cap,surface,metrics)
+        desired[-1]=posed.astype(float)-baseline+patch_step(
+            rows,posed,cap,surface,metrics,surface_direction=surface_direction)
         x,report=endpoint.project_corrections(np.zeros((len(names),len(v),3)),W,desired,
             group,cap,np.column_stack(edges),guard_w,midline)
         entry=dict(before=rows.report,grid=audit,tucked_pixels=int(hidden.sum()),projection=report)

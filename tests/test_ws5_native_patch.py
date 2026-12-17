@@ -7,6 +7,7 @@ from types import SimpleNamespace as NS
 from unittest.mock import patch
 
 import numpy as np
+from bench import Metrics
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"tools"))
 import ws5_native_patch as p
@@ -100,6 +101,33 @@ class NativePatchTests(unittest.TestCase):
         np.testing.assert_array_equal(p.patch_step(rows,v,np.ones(4),.1,metrics),0.)
         empty=p.witnesses(plane(.3),FACES,front,grid,body)
         self.assertEqual(empty.report["area"],0.)
+
+    def test_surface_direction_rotates_each_witness_with_same_amount(self):
+        vertices=np.array([[0.,0.,0.],[1.,0.,0.],[0.,0.,1.]])
+        points=vertices.copy()
+        points[:,1]=-.1
+        triangles=np.array([[0,1,2]])
+        normals=np.array([[0.,1.,0.],[1.,1.,0.],[0.,0.,0.]])
+        surface=NS(verts=vertices,tris=triangles,vert_normals=normals,
+                   face_normals=np.array([[0.,1.,0.]]))
+        rows=NS(ids=np.repeat(triangles,3,axis=0),bary=np.eye(3),report={},
+                areas=np.ones(3),depth=np.full(3,.49))
+        metrics=NS(query_signed_distance=lambda pts,s:dict(signed_dist=np.full(3,-.1),
+                                                           nearest_tri=np.zeros(3,int)),
+                   closest_points_on_triangles=Metrics.closest_points_on_triangles)
+        camera=p.patch_step(rows,points,np.ones(3),surface,metrics)
+        a=np.deg2rad(p.ANGLE)
+        np.testing.assert_allclose(camera,np.tile([0.,.25*np.cos(a),.25*np.sin(a)],(3,1)))
+        native=p.patch_step(rows,points,np.ones(3),surface,metrics,surface_direction=True)
+        np.testing.assert_allclose(native,.25*np.array(
+            [[0.,1.,0.],[2**-.5,2**-.5,0.],[0.,1.,0.]]))
+        np.testing.assert_allclose(np.linalg.norm(camera,axis=1),np.linalg.norm(native,axis=1))
+        self.assertEqual(rows.report["surface_direction"]["samples"],3)
+        metrics.query_signed_distance=lambda pts,s:dict(signed_dist=np.full(3,-.1),
+                                                        nearest_tri=np.array([0,0,-1]))
+        invalid=p.patch_step(rows,points,np.ones(3),surface,metrics,surface_direction=True)
+        np.testing.assert_array_equal(invalid[-1],0.)
+        self.assertEqual(rows.report["surface_direction"]["skipped"],1)
 
     def test_distinct_violations_and_edge_swap(self):
         v=plane(0.)

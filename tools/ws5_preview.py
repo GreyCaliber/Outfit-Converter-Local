@@ -103,7 +103,8 @@ def select_fields(mapping,*keys):
 def compact_patch(report):
     """Keep the patch decision and endpoint evidence in the default report."""
     item=select_fields(report,"reason","selected","accepted","replay_parity","guard_count",
-                       "target","strain_guard","existing_strain_guard","native_judge","visual_comparison")
+                       "target","strain_guard","existing_strain_guard","surface_direction",
+                       "native_judge","visual_comparison")
     if "attribution" in report:
         item["attribution"]=select_fields(report["attribution"],"editable_parity_failures",
                                           "fixed_fields_completed")
@@ -135,7 +136,7 @@ def compact_patch(report):
             kept={}
             for phase in ("before","before_strain_guard","before_guard","after_guard"):
                 if phase in entry:
-                    kept[phase]=select_fields(entry[phase],"area","original_area_recovered")
+                    kept[phase]=select_fields(entry[phase],"area","original_area_recovered","surface_direction")
             for phase in ("strain_guard","post_freeze_strain_guard"):
                 if phase in entry:
                     guard=entry[phase]
@@ -152,7 +153,7 @@ def compact_report(summary):
     result["detail_file"] = "probe.json"
     result["shapes"] = {}
     for name,data in summary.get("shapes",{}).items():
-        if summary.get("experiment","").startswith(("P10_","P10b_","P10c_")):
+        if summary.get("experiment","").startswith(("P10_","P10b_","P10c_","P10d_")):
             result["shapes"][name]=compact_patch(data)
             continue
         item = {k:data[k] for k in ("reason","rows","beyond_bounds","weight_matrix",

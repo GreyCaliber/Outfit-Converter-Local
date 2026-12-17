@@ -1442,6 +1442,8 @@ def main():
                         help="P10b: constrain coupled patch movement against native strain guards")
     parser.add_argument("--native-patch-existing-strain-guard",action="store_true",
                         help="P10c: also cap already strained edges at their H9b lengths")
+    parser.add_argument("--native-patch-surface-direction",action="store_true",
+                        help="P10d: use native body normals for buried patch displacement")
     parser.add_argument("--native-patch-geometry-audit",action="store_true",
                         help="Attribute P10b edge and fold regressions on serialized garment geometry")
     parser.add_argument("--native-endpoint-replay",action="store_true",help="P9b: full endpoint native-context training and protected base-preserving transfer")
@@ -1457,6 +1459,8 @@ def main():
     parser.add_argument("--visual-audit",action="store_true",help="Read-only H9b audit on exact configured WinterOnBustier, PlusOnBaphomet and standalone PlusXL; use --probe-shape * for all non-helper shapes")
     parser.add_argument("--verbose",action="store_true",help="Show full conversion output instead of writing it to conversion.log")
     args = parser.parse_args()
+    if args.native_patch_surface_direction and not args.native_patch_existing_strain_guard:
+        parser.error("--native-patch-surface-direction requires --native-patch-existing-strain-guard")
     if args.native_patch_existing_strain_guard and not (args.native_patch_repair and args.native_patch_strain_guard):
         parser.error("--native-patch-existing-strain-guard requires --native-patch-repair and --native-patch-strain-guard")
     if args.native_patch_geometry_audit and not (args.native_patch_repair and args.native_patch_strain_guard):
@@ -1606,7 +1610,11 @@ def main():
         patch_sources = "tools/ws5_probe.py, tools/ws5_native_patch.py"
         if args.native_patch_geometry_audit:
             patch_sources += ", tools/ws5_patch_geometry.py"
-        if args.native_patch_existing_strain_guard:
+        if args.native_patch_surface_direction:
+            patch_experiment = "P10d_native_patch_surface_direction"
+            patch_task = "WS5:A2-P10d-native-patch-surface-direction"
+            patch_hypothesis = "Align buried patch displacement with native body surface normals"
+        elif args.native_patch_existing_strain_guard:
             patch_experiment = "P10c_native_patch_existing_strain_guard"
             patch_task = "WS5:A2-P10c-native-patch-existing-strain-guard"
             patch_hypothesis = "Cap growth on already strained H9b edge poses in the coupled native patch solve"
@@ -1802,7 +1810,8 @@ def main():
                             lock_masks,movement_groups,build_midline_model,args.probe_row_budget,
                             strain_guard=args.native_patch_strain_guard,
                             geometry_audit=args.native_patch_geometry_audit,
-                            existing_strain_guard=args.native_patch_existing_strain_guard)
+                            existing_strain_guard=args.native_patch_existing_strain_guard,
+                            surface_direction=args.native_patch_surface_direction)
                         atlas = report["visual_comparison"]["atlas"]
                     elif args.native_endpoint_replay:
                         report = ws5_native_endpoint.run(Path(out)/"converted",native_audit_capture,

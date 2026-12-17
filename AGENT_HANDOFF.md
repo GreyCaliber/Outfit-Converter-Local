@@ -8,6 +8,8 @@ H9b remains production. P10c capped already-strained edges during the coupled so
 
 The continuous solve met P10c's caps, while 109 already-strained edges grew by more than the audit tolerance after serialization. The burial and fold trade-off remains unresolved even if serialization is corrected. An owner preview is unnecessary for this rejected candidate. Winter still shows a pointed central fold and Gorget also clips or folds.
 
+P10d tests one change to P10c. Each buried sample follows the local native body normal with the same requested displacement magnitude. This tests whether the camera direction was spending the strain budget on motion along the body surface. The owner runs the [native comparison](docs/WS5_EXPERIMENT_HISTORY.md#reproducing-the-cloak-main-runs).
+
 ## Working rules
 
 - Use [`ws5/solver-v2-prototype`](https://github.com/GreyCaliber/Outfit-Converter-Local/tree/ws5/solver-v2-prototype). H9b on main is engine `ac79f3`, canary `ws4_h9b_cord_z_guard_20261215_132621_777_p13416`, fingerprint `5f532ce1a946`. The shadow harness uses observer-aware engine `5bd0c127821a`. Verify replay parity, judge, config, and inputs before comparing.
