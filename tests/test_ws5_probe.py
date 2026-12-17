@@ -219,7 +219,8 @@ class TestProbe(unittest.TestCase):
                                            base_tri_arr=np.array([[0, 1, 2]], np.int32),
                                            body_eval_deltas={})
 
-            def _compute_pushout_vector(self, armor_verts, *args, **kwargs):
+            def _compute_pushout_vector(self, armor_verts, armor_normals, armor_tris,
+                                        topo, binding, body_surf, morphed_armor, **kwargs):
                 p = np.zeros_like(armor_verts)
                 p[0, 2] = 0.2
                 return p, 1
@@ -229,7 +230,9 @@ class TestProbe(unittest.TestCase):
                 if existing_delta is None:
                     base = np.zeros_like(armor_verts)
                     base[:, 1] = 0.1
-                    push, _ = self._compute_pushout_vector(armor_verts)
+                    push, _ = self._compute_pushout_vector(
+                        armor_verts, armor_normals, armor_tris, topo, binding, None, armor_verts + base
+                    )
                     return base + push
                 return existing_delta.copy()
 
