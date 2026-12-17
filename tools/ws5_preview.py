@@ -25,10 +25,39 @@ def write_obj(path, body, body_tris, cloth, cloth_tris):
             offset += len(verts)
 
 
+def edge_selection_summary(measurements, judge_totals, baseline_totals, *, regional=False):
+    """Measure real edge lengths; a safe patch need not contain the global worst edge."""
+    reduction = sum(v["target_growth_reduction"] for v in measurements.values())
+    safe = all(v["max_after"] <= v["max_before"]+1e-6 and
+               v["max_target_after"] <= v["max_target_before"]+1e-6
+               for v in measurements.values())
+    worst_gain = any(v["max_target_after"] < v["max_target_before"]-1e-4
+                     for v in measurements.values())
+    # A distributed correction must demonstrate an independent improvement,
+    # not merely shorten edges that were already safe. Acceptance still also
+    # requires the caller's unchanged full-sweep, raw and slider gates.
+    judge_gain = any(judge_totals[k] < baseline_totals[k]-1e-6
+                     for k in ("pen_confirmed","pen_tris","body_poke","spike_verts",
+                               "fold_tris","crush","smear","stretch_edges"))
+    endpoints = {k:v for k,v in measurements.items() if k.endswith("@1")}
+    return dict(target_growth_reduction=reduction,no_max_growth_regression=safe,
+                improved=bool(reduction>1e-4 and (worst_gain or (regional and judge_gain))),
+                worst_target_improved=worst_gain,independent_judge_improved=judge_gain,
+                regional_selection=regional,
+                endpoint_max_target_reduction=sum(v["max_target_before"]-v["max_target_after"]
+                                                  for v in endpoints.values()),endpoints=endpoints)
+
+
 def preview_rank(key, info):
     """Prefer accepted trials, then endpoint/sweep clearance (not adoption)."""
     if "edge_repair" in info:
         edge = info["edge_repair"]
+        if edge.get("regional_selection"):
+            return (not info["accepted"],not info["no_judge_regression"],
+                    bool(info["individual_slider_geometry_regressions"]),
+                    any(info["raw_totals"][k] for k in ("new_confirmed","new_tucked_deficits","tucked_worsened")),
+                    not edge["no_max_growth_regression"],-edge["endpoint_max_target_reduction"],
+                    -edge["target_growth_reduction"],key)
         return (not info["accepted"],not edge["no_max_growth_regression"],
                 -edge["target_growth_reduction"],key)
     keys = ("pen_confirmed","pen_tris","body_poke")
@@ -99,5 +128,6 @@ def compact_report(summary):
             item.update({k:v for k,v in data.items() if k not in ("poses",)})
         result["shapes"][name] = item
     return result
+
 
 
