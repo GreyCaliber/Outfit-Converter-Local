@@ -136,7 +136,7 @@ def _run_pipeline(converter, engine, sg_selected, sg_same_size, sg_body, *, obse
             d = engine.conform_single_slider_delta(
                 sg.verts, None, sg.tris, sg.topo, {}, s, existing_delta=inp, is_body=is_body
             )
-            if mutate_inputs:
+            if mutate_inputs and d is not inp:
                 inp[:] = -99.0
             deltas[name][s] = d
             if not is_body and s != "AuthoredUnchanged":
@@ -149,9 +149,6 @@ def _run_pipeline(converter, engine, sg_selected, sg_same_size, sg_body, *, obse
         for s in sorted(editable[name]):
             d = deltas[name][s]
             new_d, n_changed = converter.limit_delta_stretch(sg.verts, sg.topo, d, 1.8)
-            if mutate_inputs:
-                # Simulates downstream mutation check via new array replacement.
-                d = d.copy()
             if n_changed:
                 deltas[name][s] = new_d
 
