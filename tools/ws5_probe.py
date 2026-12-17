@@ -24,6 +24,7 @@ import ws5_visual_audit
 import ws5_stress_trace
 import ws5_upstream
 import ws5_surface_audit
+import ws5_native_audit
 
 
 def samples(verts, tris, spacing=1.5):
@@ -1404,6 +1405,7 @@ def main():
     parser.add_argument("--edge-repair",action="store_true",help="P6g: contract stress-amplified edges with unchanged hard guards")
     parser.add_argument("--spike-guards",action="store_true",help="P6e: add corner edge and local-deviation tangent guards to exact visual-pose regional trial")
     parser.add_argument("--visual-pose-guards",action="store_true",help="P6d: retain full 22-pose sweep and add exact WinterOnBustier, PlusOnBaphomet and PlusXLOnly@1 guards")
+    parser.add_argument("--native-visibility-audit",action="store_true",help="P8b: audit serialized body/cloth and render a fixed-camera comparison atlas")
     parser.add_argument("--surface-visibility-audit",action="store_true",help="P8a: compare projected clipping area before stress, after first calibration, H9b and P7b")
     parser.add_argument("--stress-base-preserving",action="store_true",help="P7c: preserve both base presets while transferring P7b endpoint corrections into protected sliders")
     parser.add_argument("--stress-full-weight",action="store_true",help="P7b: shadow replay of stress with both shared-stack training poses at full sweep weight")
@@ -1412,6 +1414,8 @@ def main():
     parser.add_argument("--visual-audit",action="store_true",help="Read-only H9b audit on exact configured WinterOnBustier, PlusOnBaphomet and standalone PlusXL; use --probe-shape * for all non-helper shapes")
     parser.add_argument("--verbose",action="store_true",help="Show full conversion output instead of writing it to conversion.log")
     args = parser.parse_args()
+    if args.native_visibility_audit:
+        args.surface_visibility_audit = True
     if args.surface_visibility_audit and (args.stress_base_preserving or args.bodyslide_preview):
         parser.error("Isolate read-only visibility audit from projection and preview export")
     if args.stress_base_preserving or args.surface_visibility_audit:
@@ -1532,7 +1536,8 @@ def main():
     start = time.perf_counter()
     results = {}
     native_capture = {} if args.bodyslide_preview else None
-    experiment = "P8a_surface_visibility" if args.surface_visibility_audit else "P7c_base_preserving" if args.stress_base_preserving else "P7b_full_weight_training" if args.stress_full_weight else "P7a_stress_trace" if args.stress_trace else "P6h_edge_backtrack" if args.edge_backtrack else "P6g_edge_repair" if args.edge_repair else "P6f_panel_audit" if args.panel_audit else "P6e_spike_guards" if args.spike_guards else "P6d_visual_pose_guards" if args.visual_pose_guards else "P6c_visual_mismatch_audit" if args.visual_audit else "P6b_reverse_witnesses" if args.reverse_witnesses else "P6a_adaptive_guards" if args.adaptive_guards else "P5d_cross_outfit" if explicit_target else "P5c_regional_repair_search" if args.regional_repair_search else "P5b_regional_fold_guard" if args.regional_fold_guard else "P5a_regional_hard_lp" if args.regional_hard_lp else "P4d_tucked_local" if args.tucked_local_comparison else (
+    native_audit_capture = {}
+    experiment = "P8b_native_visibility" if args.native_visibility_audit else "P8a_surface_visibility" if args.surface_visibility_audit else "P7c_base_preserving" if args.stress_base_preserving else "P7b_full_weight_training" if args.stress_full_weight else "P7a_stress_trace" if args.stress_trace else "P6h_edge_backtrack" if args.edge_backtrack else "P6g_edge_repair" if args.edge_repair else "P6f_panel_audit" if args.panel_audit else "P6e_spike_guards" if args.spike_guards else "P6d_visual_pose_guards" if args.visual_pose_guards else "P6c_visual_mismatch_audit" if args.visual_audit else "P6b_reverse_witnesses" if args.reverse_witnesses else "P6a_adaptive_guards" if args.adaptive_guards else "P5d_cross_outfit" if explicit_target else "P5c_regional_repair_search" if args.regional_repair_search else "P5b_regional_fold_guard" if args.regional_fold_guard else "P5a_regional_hard_lp" if args.regional_hard_lp else "P4d_tucked_local" if args.tucked_local_comparison else (
         "P4d_tucked" if args.hard_tucked else "P4c_edges" if args.hard_edge_limits else "other")
     print("WS5 experiment", experiment, flush=True)
     summary = dict(run=run, shapes=results, experiment=experiment, options=vars(args),
@@ -1597,6 +1602,11 @@ def main():
                         raise ValueError("P7c reconstruction failed: "+str(projection.get("status")))
                     stages = {"pre_stress":fields,"after_first_calibration":first,"h9b":legacy,
                               "p7b":candidate,"p7c":projected}
+                    if args.native_visibility_audit:
+                        native_audit_capture.update(key=key,ref=engine.ref,sg=sg,stages=stages,
+                            schedule=ws5_visual_audit.panel_schedule(schedule,stress),target=target,shape=shape)
+                        results[key] = dict(reason="pending_native_visibility_audit",replay_parity=True)
+                        return
                     results[key] = ws5_surface_audit.audit(engine,sg,stages,
                         ws5_visual_audit.panel_schedule(schedule,stress),MorphEngine.stack_weighted_deltas)
                     results[key].update(first_calibration=first_name,replay_parity=True,
@@ -1675,6 +1685,17 @@ def main():
                     failed = Converter.main(mods=[entry["orig_osp"]], force_fresh=True, no_mo2=True,
                         out_dir_overrides={entry["orig_mod"]: os.path.join(out,"converted")},
                         only_sliderset=sorted(entry["slidersets"] or ()))
+            if args.native_visibility_audit and not failed and native_audit_capture:
+                try:
+                    report = ws5_native_audit.run(Path(out)/"converted",native_audit_capture,
+                        Bench,Converter,MorphEngine,directory)
+                    results[native_audit_capture["key"]].update(report)
+                    print("WS5 visual atlas",report["atlas"],file=console,flush=True)
+                except Exception as exc:
+                    import traceback
+                    summary["native_audit_error"] = dict(type=type(exc).__name__,message=str(exc),
+                        traceback=traceback.format_exc())
+                    raise
             if args.bodyslide_preview and not failed and len(results)==1 and (args.stress_full_weight or "regional" in next(iter(results.values()))):
                 try:
                     summary["bodyslide_preview"] = ws5_native.export_native(Path(out)/"converted",
@@ -1732,7 +1753,8 @@ def main():
             for name,data in compact["shapes"].items()}
 
         Report.append_experiment(os.path.join(Bench.BENCH_DIR, "experiments.jsonl"), run,
-            ("Compare actual front-view projected clipping area at identical camera coordinates before/after stress and P7b" if args.surface_visibility_audit else
+            ("Compare serialized outfit body/cloth with reference geometry and visualize central openings" if args.native_visibility_audit else
+             "Compare actual front-view projected clipping area at identical camera coordinates before/after stress and P7b" if args.surface_visibility_audit else
              "Jointly project full-weight endpoint corrections with zero base-pose increments and protected slider caps" if args.stress_base_preserving else
              "Train both stacked stress poses at full sweep weights with exact H9b replay control" if args.stress_full_weight else
              "Trace actual stress-stage contributions to final worst edges" if args.stress_trace else
@@ -1771,12 +1793,13 @@ def main():
              "Compare 24 and 192 iterations of the same bounded residual after H9b"
              if args.convergence_check else
              "Test a bounded joint residual after H9b on the unchanged pre-stress grid"),
+            "tools/ws5_probe.py, tools/ws5_native_audit.py" if args.native_visibility_audit else
             "tools/ws5_probe.py, tools/ws5_surface_audit.py, tools/ws5_upstream.py" if args.surface_visibility_audit else
             "tools/ws5_probe.py, tools/ws5_upstream.py" if args.stress_full_weight else
             "tools/ws5_probe.py, tools/ws5_stress_trace.py" if args.stress_trace else
             "tools/ws5_probe.py, tools/ws5_regional.py" if args.regional_hard_lp else
             "tools/ws5_probe.py, SolverV2.py, Converter.py", fp, fp, ledger,
-            verdict, author="agent", task=("WS5:A2-P8a-surface-visibility" if args.surface_visibility_audit else "WS5:A2-P7c-base-preserving" if args.stress_base_preserving else "WS5:A2-P7b-full-weight-training" if args.stress_full_weight else "WS5:A2-P7a-stress-trace" if args.stress_trace else "WS5:A2-P6h-edge-backtrack" if args.edge_backtrack else "WS5:A2-P6g-edge-repair" if args.edge_repair else "WS5:A2-P6f-panel-audit" if args.panel_audit else "WS5:A2-P6e-spike-guards" if args.spike_guards else "WS5:A2-P6d-visual-pose-guards" if args.visual_pose_guards else "WS5:A2-P6c-visual-audit" if args.visual_audit else "WS5:A2-P6b-reverse-witnesses" if args.reverse_witnesses else "WS5:A2-P6a-adaptive" if args.adaptive_guards else "WS5:A2-residual-P5d-cross-outfit" if explicit_target else "WS5:A2-residual-P5c-repair-search" if args.regional_repair_search else "WS5:A2-residual-P5b-fold-guard" if args.regional_fold_guard else "WS5:A2-residual-P5a-local-hard-lp" if args.regional_hard_lp else "WS5:A2-residual-P4d-local" if args.tucked_local_comparison else
+            verdict, author="agent", task=("WS5:A2-P8b-native-visibility" if args.native_visibility_audit else "WS5:A2-P8a-surface-visibility" if args.surface_visibility_audit else "WS5:A2-P7c-base-preserving" if args.stress_base_preserving else "WS5:A2-P7b-full-weight-training" if args.stress_full_weight else "WS5:A2-P7a-stress-trace" if args.stress_trace else "WS5:A2-P6h-edge-backtrack" if args.edge_backtrack else "WS5:A2-P6g-edge-repair" if args.edge_repair else "WS5:A2-P6f-panel-audit" if args.panel_audit else "WS5:A2-P6e-spike-guards" if args.spike_guards else "WS5:A2-P6d-visual-pose-guards" if args.visual_pose_guards else "WS5:A2-P6c-visual-audit" if args.visual_audit else "WS5:A2-P6b-reverse-witnesses" if args.reverse_witnesses else "WS5:A2-P6a-adaptive" if args.adaptive_guards else "WS5:A2-residual-P5d-cross-outfit" if explicit_target else "WS5:A2-residual-P5c-repair-search" if args.regional_repair_search else "WS5:A2-residual-P5b-fold-guard" if args.regional_fold_guard else "WS5:A2-residual-P5a-local-hard-lp" if args.regional_hard_lp else "WS5:A2-residual-P4d-local" if args.tucked_local_comparison else
                 "WS5:A2-residual-P4d-hard-tucked" if args.hard_tucked else
                 "WS5:A2-residual-P4c-hard-edges" if args.hard_edge_limits else
                 "WS5:A2-residual-P4b-reg-convergence" if args.regularized_convergence else
@@ -1803,6 +1826,7 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
+
 
 
 
