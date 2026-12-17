@@ -76,6 +76,8 @@ def compact_report(summary):
             item.update(selected=reg["selected"],h9b_totals=reg["h9b_totals"],
                         seconds=reg.get("seconds"),scales=reg["scales"],
                         solvers=reg.get("solvers",{"local":reg.get("solver")}))
+            if "visual_pose_results" in reg:
+                item["visual_pose_results"] = reg["visual_pose_results"]
             if "preview" in reg:
                 item["preview"] = reg["preview"]
             access = reg.get("vertex_access",{})
@@ -93,3 +95,4 @@ def compact_report(summary):
             item.update({k:v for k,v in data.items() if k not in ("poses",)})
         result["shapes"][name] = item
     return result
+

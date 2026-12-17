@@ -54,3 +54,27 @@ def shape_audit(sg, legacy, schedule, rest, surfaces, scoring, metrics, stack, j
                 upper_median=float(np.median(move[upper,2])),
                 lower_median=float(np.median(move[~upper,2])) if np.any(~upper) else None))
     return result
+
+
+def extend_guard_schedule(sweep, stress, plus_only):
+    """Retain every original pose; append exact owner-observed preset guards."""
+    if len(sweep)!=22 or plus_only["pose_key"]!="PlusXLOnly@1":
+        raise ValueError("Expected original 22 sweep poses and PlusXLOnly@1")
+    chosen = {p["name"]:p for p in stress}
+    extra = [dict(base=name+"Exact",t=1.,pose_key=name+"Exact@1",
+                  weights=dict(chosen[name]["weights"]),diagnostic=True,visual_guard=True)
+             for name in ("WinterOnBustier","PlusOnBaphomet")]
+    extra.append(dict(plus_only,weights=dict(plus_only["weights"]),visual_guard=True))
+    schedule = list(sweep)+extra
+    if len({p["pose_key"] for p in schedule})!=25:
+        raise ValueError("Duplicate visual guard pose key")
+    return schedule
+
+
+def guard_anchors(schedule):
+    """Original eight anchors; add the three explicit visual-preset guards."""
+    anchors = [float(p["t"]) in (0.,.5,.7,1.) or bool(p.get("visual_guard")) for p in schedule]
+    extras = sum(bool(p.get("visual_guard")) for p in schedule)
+    if (extras not in (0,3) or len(schedule)!=22+extras or sum(anchors)!=8+extras):
+        raise ValueError("Unexpected adaptive guard schedule")
+    return anchors

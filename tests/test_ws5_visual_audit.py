@@ -34,3 +34,19 @@ class TestVisualAudit(unittest.TestCase):
         self.assertFalse(seen[1][1])
         self.assertTrue(seen[2][0].all())
         self.assertEqual(a["visual_audit"]["test"]["z_motion"]["upper_median"],0.)
+
+    def test_extend_existing_sweep(self):
+        from tools.ws5_visual_audit import extend_guard_schedule,guard_anchors
+        p=[dict(pose_key=f"{b}@{t/10:g}",t=t/10,weights={"S":t/10})
+            for b in ("BustierXL","PlusOnBaphomet") for t in range(11)]
+        stress=[dict(name="WinterOnBustier",weights={"S":.77}),
+                dict(name="PlusOnBaphomet",weights={"S":.82})]
+        plus=dict(pose_key="PlusXLOnly@1",t=1.,weights={"T":1.})
+        self.assertEqual(sum(guard_anchors(p)),8)
+        full=extend_guard_schedule(p,stress,plus)
+        self.assertEqual(full[:22],p)
+        self.assertEqual([x["pose_key"] for x in full[-3:]],
+            ["WinterOnBustierExact@1","PlusOnBaphometExact@1","PlusXLOnly@1"])
+        self.assertEqual(full[-3]["weights"],{"S":.77})
+        self.assertEqual(sum(guard_anchors(full)),11)
+        self.assertTrue(all(guard_anchors(full)[-3:]))

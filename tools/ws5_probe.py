@@ -899,15 +899,13 @@ def check_regional(rows, weights, model, stats, sg, schedule, legacy, *, names,
     importance = np.array([2. if p["pose_key"].endswith("@1") else 1. for p in schedule])
     report = stats["regional"] = dict(tucked=tucked_audit,
         scope="alternative_patches_independent_h9b_shadow" if repair_search else
-        "single_patch_all_22_poses_shadow", scales={}, selected="h9b",
+        "single_patch_all_guard_poses_shadow", scales={}, selected="h9b",
         fold_guard=bool(fold_guard),repair_search=bool(repair_search),
         individual_slider_clearance="not_tested")
     anchors = None
     if adaptive:
-        anchors = [float(p["t"]) in (0.,.5,.7,1.) for p in schedule]
+        anchors = ws5_visual_audit.guard_anchors(schedule)
         report["anchor_poses"] = [p["pose_key"] for p,a in zip(schedule,anchors) if a]
-        if len(schedule)!=22 or sum(anchors)!=8:
-            raise ValueError("Expected eight anchors in a 22-pose sweep")
         group,old_cap,_ = model
         n = len(group)
         audit = {}
@@ -1049,6 +1047,11 @@ def check_regional(rows, weights, model, stats, sg, schedule, legacy, *, names,
             return tuple(info["endpoint_totals"][m] for m in measures)+tuple(
                 info["judge_totals"][m] for m in measures)+(key,)
         report["selected"] = min(accepted,key=rank)
+    if any(p.get("visual_guard") for p in schedule):
+        report["visual_pose_results"] = {
+            p["pose_key"]:dict(h9b=e["shape_judge"]["h9b"],
+                trials={k:e[k]["shape_judge"] for k in report["scales"] if k in e})
+            for p,e in zip(schedule,stats["poses"]) if p.get("visual_guard")}
     if native_capture is not None and preview_fields:
         key = min(preview_fields,key=lambda k:ws5_preview.preview_rank(k,report["scales"][k]))
         old = [legacy[name].copy() for name in names]
@@ -1075,7 +1078,7 @@ def probe(engine, sg, fields, editable, stress, schedule, *, trial=False, legacy
             raise ValueError("midline experiment requires filtered 24-step residual")
         midline = build_midline_model(sg, masks["front_chest"], model[0], legacy, names, schedule)
         stats["midline"] = dict(rule="one_sided_no_new_or_worsened_crossing",
-            cushion=.05, scope="selected_individual_sliders_and_22_poses",
+            cushion=.05, scope=f"selected_individual_sliders_and_{len(schedule)}_poses",
             exemptions="none_conservative", screen_model="original_x_freeze_for_comparability")
     locked = np.logical_or.reduce(list(masks.values()))
     stats["lock_counts_overlapping"] = {k: int(v.sum()) for k,v in masks.items()}
@@ -1305,15 +1308,18 @@ def main():
                         help="P6b: add judge-matched reverse body-poke objective; audit cannot_push")
     parser.add_argument("--preview",action="store_true",help="Export H9b and best measured regional trial to OBJ (even rejected; never game assets)")
     parser.add_argument("--bodyslide-preview",action="store_true",help="Keep separate H9b and diagnostic candidate BodySlide mod folders for manual MO2 testing")
+    parser.add_argument("--visual-pose-guards",action="store_true",help="P6d: retain full 22-pose sweep and add exact WinterOnBustier, PlusOnBaphomet and PlusXLOnly@1 guards")
     parser.add_argument("--visual-audit",action="store_true",help="Read-only H9b audit on exact configured WinterOnBustier, PlusOnBaphomet and standalone PlusXL; use --probe-shape * for all non-helper shapes")
     parser.add_argument("--verbose",action="store_true",help="Show full conversion output instead of writing it to conversion.log")
     args = parser.parse_args()
-    if args.visual_audit and any((args.reverse_witnesses,args.adaptive_guards,args.regional_hard_lp,
+    if args.visual_audit and any((args.visual_pose_guards,args.reverse_witnesses,args.adaptive_guards,args.regional_hard_lp,
             args.regional_fold_guard,args.regional_repair_search,args.preview,args.bodyslide_preview,
             args.convergence_check,args.eligible_rows,args.midline_inequality,args.outer_relinearize,
             args.spatial_regularization,args.regularized_convergence,args.hard_edge_limits,
             args.hard_tucked,args.tucked_local_comparison,args.ws3_fixable)):
         parser.error("Visual audit is a separate read-only mode")
+    if args.visual_pose_guards:
+        args.reverse_witnesses = True
     if args.reverse_witnesses:
         args.adaptive_guards = True
     if args.preview or args.bodyslide_preview:
@@ -1323,6 +1329,8 @@ def main():
     if args.probe_row_budget<=0:
         parser.error("Probe row budget must be positive")
     explicit_target = bool(args.probe_osp or args.probe_shape or args.probe_sliderset or args.ws3_fixable)
+    if args.visual_pose_guards and not (args.probe_osp and args.probe_shape):
+        parser.error("Visual pose guards require an explicit OSP and shape")
     if args.bodyslide_preview and not explicit_target:
         parser.error("BodySlide preview requires a unique explicit target or --ws3-fixable")
     if args.ws3_fixable and any((args.probe_osp,args.probe_shape,args.probe_sliderset)):
@@ -1392,7 +1400,7 @@ def main():
     start = time.perf_counter()
     results = {}
     native_capture = {} if args.bodyslide_preview else None
-    experiment = "P6c_visual_mismatch_audit" if args.visual_audit else "P6b_reverse_witnesses" if args.reverse_witnesses else "P6a_adaptive_guards" if args.adaptive_guards else "P5d_cross_outfit" if explicit_target else "P5c_regional_repair_search" if args.regional_repair_search else "P5b_regional_fold_guard" if args.regional_fold_guard else "P5a_regional_hard_lp" if args.regional_hard_lp else "P4d_tucked_local" if args.tucked_local_comparison else (
+    experiment = "P6d_visual_pose_guards" if args.visual_pose_guards else "P6c_visual_mismatch_audit" if args.visual_audit else "P6b_reverse_witnesses" if args.reverse_witnesses else "P6a_adaptive_guards" if args.adaptive_guards else "P5d_cross_outfit" if explicit_target else "P5c_regional_repair_search" if args.regional_repair_search else "P5b_regional_fold_guard" if args.regional_fold_guard else "P5a_regional_hard_lp" if args.regional_hard_lp else "P4d_tucked_local" if args.tucked_local_comparison else (
         "P4d_tucked" if args.hard_tucked else "P4c_edges" if args.hard_edge_limits else "other")
     print("WS5 experiment", experiment, flush=True)
     summary = dict(run=run, shapes=results, experiment=experiment, options=vars(args),
@@ -1412,7 +1420,7 @@ def main():
         audit_surfaces = {}
         audit_schedule = []
         audit_rest = None
-        if args.visual_audit:
+        if args.visual_audit or args.visual_pose_guards:
             _, plus_schedule = Bench.build_sweep_schedule(Bench._resolve_sweep_bases("PlusXLOnly"),step=1.)
             plus_only = plus_schedule[-1]
         def observe(engine, sg, fields, editable, stress, target, shape, legacy=None):
@@ -1450,7 +1458,8 @@ def main():
                 results[key]=ws5_visual_audit.shape_audit(sg,legacy,audit_schedule,audit_rest,
                     audit_surfaces,pack.get("scoring",{}),Metrics,MorphEngine.stack_weighted_deltas,judge_snapshot)
                 return
-            results[key] = probe(engine, sg, fields, editable, stress, schedule, trial=True, legacy=legacy, convergence=args.convergence_check,
+            guarded_schedule = ws5_visual_audit.extend_guard_schedule(schedule,stress,plus_only) if args.visual_pose_guards else schedule
+            results[key] = probe(engine, sg, fields, editable, stress, guarded_schedule, trial=True, legacy=legacy, convergence=args.convergence_check,
                 filter_rows=args.eligible_rows, scoring=pack.get("scoring", {}), midline_inequality=args.midline_inequality, outer=args.outer_relinearize, regularize=args.spatial_regularization, reg_convergence=args.regularized_convergence, hard_limits=args.hard_edge_limits, hard_tucked=args.hard_tucked, local_finish=args.tucked_local_comparison, regional=args.regional_hard_lp, fold_guard=args.regional_fold_guard, repair_search=args.regional_repair_search, include_original=explicit_target, row_budget=args.probe_row_budget, adaptive=args.adaptive_guards, reverse_witnesses=args.reverse_witnesses,
                 preview_dir=Path(directory)/("preview_"+str(len(results)+1)) if args.preview else None,
                 native_capture=native_capture)
@@ -1512,7 +1521,8 @@ def main():
             for name,data in compact["shapes"].items()}
 
         Report.append_experiment(os.path.join(Bench.BENCH_DIR, "experiments.jsonl"), run,
-            ("Read-only comparison of exact visual presets and collision eligibility" if args.visual_audit else
+            ("Add exact visual presets to unchanged full-sweep regional guard set" if args.visual_pose_guards else
+             "Read-only comparison of exact visual presets and collision eligibility" if args.visual_audit else
              "Test judge-matched reverse body-poke gains using unchanged regional guards" if args.reverse_witnesses else
              "Test anchor constraint generation with full LP audit and HiGHS IPM" if args.adaptive_guards else
              "Compare the guarded regional solver on another configured outfit/shape"
@@ -1544,7 +1554,7 @@ def main():
              "Test a bounded joint residual after H9b on the unchanged pre-stress grid"),
             "tools/ws5_probe.py, tools/ws5_regional.py" if args.regional_hard_lp else
             "tools/ws5_probe.py, SolverV2.py, Converter.py", fp, fp, ledger,
-            verdict, author="agent", task=("WS5:A2-P6c-visual-audit" if args.visual_audit else "WS5:A2-P6b-reverse-witnesses" if args.reverse_witnesses else "WS5:A2-P6a-adaptive" if args.adaptive_guards else "WS5:A2-residual-P5d-cross-outfit" if explicit_target else "WS5:A2-residual-P5c-repair-search" if args.regional_repair_search else "WS5:A2-residual-P5b-fold-guard" if args.regional_fold_guard else "WS5:A2-residual-P5a-local-hard-lp" if args.regional_hard_lp else "WS5:A2-residual-P4d-local" if args.tucked_local_comparison else
+            verdict, author="agent", task=("WS5:A2-P6d-visual-pose-guards" if args.visual_pose_guards else "WS5:A2-P6c-visual-audit" if args.visual_audit else "WS5:A2-P6b-reverse-witnesses" if args.reverse_witnesses else "WS5:A2-P6a-adaptive" if args.adaptive_guards else "WS5:A2-residual-P5d-cross-outfit" if explicit_target else "WS5:A2-residual-P5c-repair-search" if args.regional_repair_search else "WS5:A2-residual-P5b-fold-guard" if args.regional_fold_guard else "WS5:A2-residual-P5a-local-hard-lp" if args.regional_hard_lp else "WS5:A2-residual-P4d-local" if args.tucked_local_comparison else
                 "WS5:A2-residual-P4d-hard-tucked" if args.hard_tucked else
                 "WS5:A2-residual-P4c-hard-edges" if args.hard_edge_limits else
                 "WS5:A2-residual-P4b-reg-convergence" if args.regularized_convergence else
