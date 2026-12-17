@@ -66,6 +66,35 @@ class NativePatchTests(unittest.TestCase):
         self.assertEqual(report["existing_strain"]["after"]["edge_pose_occurrences"],0)
         self.assertEqual(report["after"]["edge_pose_occurrences"],0)
 
+    def test_surface_cut_roundoff_preserves_the_zero_witness(self):
+        limits=np.array([2.,3.])
+        report=dict(minimum_cut_rhs=None,roundoff_cut_count=0)
+        above=np.nextafter(2.,np.inf)
+        rhs=p.zero_feasible_cut_rhs(limits,np.array([above,2.]),report)
+        np.testing.assert_array_equal(rhs,[0.,1.])
+        self.assertEqual(report,dict(minimum_cut_rhs=2.-above,roundoff_cut_count=1))
+        self.assertIsNone(p.zero_feasible_cut_rhs(limits,np.array([2.01,2.]),report))
+        self.assertIsNone(p.zero_feasible_cut_rhs(limits,np.array([np.nan,2.]),report))
+
+    def test_surface_projection_retries_the_same_zero_feasible_lp(self):
+        baseline=np.array([[[0.,0.,0.],[2.,0.,0.]]])
+        x=np.array([[[-1.,0.,0.],[1.,0.,0.]]])
+        edges=(np.array([0]),np.array([1]))
+        with patch.object(p,"linprog",side_effect=[
+                NS(status=2,success=False,message="infeasible"),
+                NS(status=0,success=True,x=np.zeros(2))]) as solve, \
+             patch.object(p,"perf_counter",side_effect=[10.,11.]):
+            kept,report=p.retain_under_strain(
+                x,np.arange(2),np.ones((1,1)),baseline,edges,np.array([1.]),np.ones(1),
+                guard_existing=True,guard_cut_roundoff=True)
+        first,second=(call.kwargs for call in solve.call_args_list)
+        self.assertIs(first["A_ub"],second["A_ub"])
+        self.assertIs(first["b_ub"],second["b_ub"])
+        self.assertEqual(second["options"],dict(first["options"],presolve=False,time_limit=4.))
+        self.assertEqual(report["presolve_retries"],1)
+        self.assertEqual(report["status"],"feasible")
+        np.testing.assert_array_equal(kept,np.zeros_like(x))
+
     def test_serialized_existing_strain_reports_exact_and_gate_counts(self):
         edges=(np.array([0]),np.array([1]))
         baseline=np.array([[[0.,0.,0.],[2.,0.,0.]], [[0.,0.,0.],[2.,0.,0.]]])

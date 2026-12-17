@@ -1,5 +1,6 @@
 """P10 shadow probe. Solve for full Plus directly on the native outfit body."""
 from pathlib import Path
+from time import perf_counter
 from types import SimpleNamespace
 
 import numpy as np
@@ -143,8 +144,26 @@ def strain_threshold(v,edges,metrics):
         metrics.SPIKE_MIN_RATIO*np.maximum(length,metrics.SPIKE_REST_FLOOR))
 
 
+def zero_feasible_cut_rhs(limits,projection,report):
+    """Correct roundoff in a bound that is nonnegative by construction."""
+    rhs=limits-projection
+    finite=np.isfinite(rhs)
+    if finite.any():
+        lowest=float(rhs[finite].min())
+        previous=report["minimum_cut_rhs"]
+        report["minimum_cut_rhs"]=lowest if previous is None else min(previous,lowest)
+    # The plane normal has unit length and the working limit is at least
+    # the baseline norm. Cauchy–Schwarz gives a nonnegative RHS at zero.
+    rounding=8*np.finfo(np.float64).eps*np.maximum(np.abs(limits),np.abs(projection))
+    if not finite.all() or np.any(rhs < -rounding):
+        return None
+    report["roundoff_cut_count"]+=int((rhs<0.).sum())
+    return np.maximum(rhs,0.)
+
+
 def retain_under_strain(x,group,guard_w,baseline_poses,edges,threshold,target_w,
-                        *,guard_existing=False,max_solves=16,max_cuts=20000):
+                        *,guard_existing=False,guard_cut_roundoff=False,
+                        max_solves=16,max_cuts=20000):
     """Maximize retention of the patch under joint edge constraints.
 
     Each group scales every slider increment together. A supporting plane
@@ -182,6 +201,8 @@ def retain_under_strain(x,group,guard_w,baseline_poses,edges,threshold,target_w,
     cut_values,cut_columns,cut_bounds=[],[],[]
     report=dict(affected_passing_edge_poses=int(was_passing.sum()),active_groups=int(len(active)),
                 maximum_working_margin=margin)
+    if guard_cut_roundoff:
+        report.update(minimum_cut_rhs=None,roundoff_cut_count=0,presolve_retries=0)
     def record(key,length):
         report[key]=strain_hits(length[was_passing],limits[was_passing],edge_ids[was_passing])
         if guard_existing:
@@ -212,18 +233,39 @@ def retain_under_strain(x,group,guard_w,baseline_poses,edges,threshold,target_w,
             break
         normal=difference[bad]/length[bad,None]
         dot=lambda vectors: np.einsum("ij,ij->i",normal,vectors[bad])
+        projection=dot(baseline)
+        bounds=working[bad]-projection
+        if guard_cut_roundoff:
+            bounds=zero_feasible_cut_rhs(working[bad],projection,report)
+            if bounds is None:
+                status="invalid_cut_rhs"
+                break
         cut_values.append(np.column_stack((dot(du),-dot(dv))).ravel())
         cut_columns.append(np.column_stack((ia[bad],ib[bad])).ravel())
-        cut_bounds.append(working[bad]-dot(baseline))
+        cut_bounds.append(bounds)
         rhs=np.concatenate(cut_bounds)
         matrix=coo_matrix((np.concatenate(cut_values),
             (np.repeat(np.arange(len(rhs)),2),np.concatenate(cut_columns))),
-            shape=(len(rhs),len(retention))).tocsr()
-        solution=linprog(-priority,A_ub=matrix[:,:-1],b_ub=rhs,bounds=(0.,1.),
+            shape=(len(rhs),len(retention))).tocsr()[:,:-1]
+        solve_started=perf_counter() if guard_cut_roundoff else None
+        solution=linprog(-priority,A_ub=matrix,b_ub=rhs,bounds=(0.,1.),
                          method="highs",options=solver_options)
+        if (guard_cut_roundoff and solution.status==2 and np.isfinite(matrix.data).all()
+                and np.isfinite(rhs).all() and np.all(rhs>=0.)):
+            # Zero satisfies these exact LP rows. Retry the same LP within
+            # its budget to rule out a presolve classification error.
+            remaining=solver_options["time_limit"]-(perf_counter()-solve_started)
+            if remaining>0.:
+                report["presolve_retries"]+=1
+                report["presolve_failure"]=dict(status=int(solution.status),message=str(solution.message))
+                solution=linprog(-priority,A_ub=matrix,b_ub=rhs,bounds=(0.,1.),
+                                 method="highs",
+                                 options=dict(solver_options,presolve=False,time_limit=remaining))
         if not solution.success:
             status="linear_solver_failure"
             report["solver_status"]=int(solution.status)
+            if guard_cut_roundoff:
+                report["solver_message"]=str(solution.message)
             break
         retention[:-1]=np.clip(solution.x,0.,1.)
     record("attempt_after",length)
@@ -463,7 +505,8 @@ def run(converted,capture,bench,converter,morph,directory,metrics,judge,scoring,
             unbounded=x
             entry["before_strain_guard"]=measure(baseline+np.einsum("s,svc->vc",W[-1],x))
             x,entry["strain_guard"]=retain_under_strain(
-                x,group,guard_w,baseline_poses,edges,threshold,W[-1],guard_existing=existing_strain_guard)
+                x,group,guard_w,baseline_poses,edges,threshold,W[-1],
+                guard_existing=existing_strain_guard,guard_cut_roundoff=surface_direction)
             if entry["strain_guard"]["status"]!="feasible":
                 return finish(disk,"strain_projection_failed")
         trial=serialized(x,disk,names,cloth,morph,anchors[:3],group,cap,midline,guard_w,report)
@@ -479,7 +522,8 @@ def run(converted,capture,bench,converter,morph,directory,metrics,judge,scoring,
             x[:,freeze]=0.
             if strain_guard:
                 x,entry["post_freeze_strain_guard"]=retain_under_strain(
-                    x,group,guard_w,baseline_poses,edges,threshold,W[-1],guard_existing=existing_strain_guard)
+                    x,group,guard_w,baseline_poses,edges,threshold,W[-1],
+                    guard_existing=existing_strain_guard,guard_cut_roundoff=surface_direction)
                 if entry["post_freeze_strain_guard"]["status"]!="feasible":
                     return finish(disk,"post_freeze_strain_projection_failed")
             report={}

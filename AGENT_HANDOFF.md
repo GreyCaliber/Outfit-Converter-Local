@@ -8,12 +8,12 @@ H9b remains production. P10c capped already-strained edges during the coupled so
 
 The continuous solve met P10c's caps, while 109 already-strained edges grew by more than the audit tolerance after serialization. The burial and fold trade-off remains unresolved even if serialization is corrected. An owner preview is unnecessary for this rejected candidate. Winter still shows a pointed central fold and Gorget also clips or folds.
 
-P10d tests one change to P10c. Each buried sample follows the local native body normal with the same requested displacement magnitude. This tests whether the camera direction was spending the strain budget on motion along the body surface. The owner runs the [native comparison](docs/WS5_EXPERIMENT_HISTORY.md#reproducing-the-cloak-main-runs).
+P10d uses the local native body normal for each buried sample and keeps P10c's requested displacement magnitude. The first owner run fell back to H9b after the post-freeze projection returned a solver failure. No P10d candidate reached the final judge. See the [native comparison and run history](docs/WS5_EXPERIMENT_HISTORY.md#reproducing-the-cloak-main-runs).
 
 ## Working rules
 
 - Use [`ws5/solver-v2-prototype`](https://github.com/GreyCaliber/Outfit-Converter-Local/tree/ws5/solver-v2-prototype). H9b on main is engine `ac79f3`, canary `ws4_h9b_cord_z_guard_20261215_132621_777_p13416`, fingerprint `5f532ce1a946`. The shadow harness uses observer-aware engine `5bd0c127821a`. Verify replay parity, judge, config, and inputs before comparing.
-- Astra plans and reviews. Separate agents implement and validate. Push via Git commands or leave the local commit for the owner to push with GitHub Desktop.
+- Astra plans and reviews. Separate agents implement and validate. The owner runs native tests and pushes commits.
 - Run one hypothesis at a time. Preserve `.dv_bench/experiments.jsonl`, original assets, and per-shape fallback. Default probe output lists the run, result, and compact report or atlas. Use `--verbose` for console detail, or open `probe.json` and `conversion.log` for diagnosis. Treat conversion or target-match errors as harness failures.
 - Favor fit at full WW while preserving garment appearance and intentional contact. Large holes and severe folding or stretch matter more than small skirt clipping. Edit existing per-slider XYZ deltas and evaluate existing fixed fields without editing them. Preserve weights, topology, tucked and inward-lining protections, charms, rims, knots, weld/seam/tube coupling, one-sided midline rules, and Tier 3 isolation, especially BVoreL/R.
 - Sweep base + t × WW at t=0…1 in .1 steps for BustierXL and PlusOnBaphomet. Add configured WinterOnBustier (.70), configured PlusOnBaphomet (.75), PlusXLOnly, and two Tier 3 poses for 27 native guards. Use raw weights, including values above 1.
