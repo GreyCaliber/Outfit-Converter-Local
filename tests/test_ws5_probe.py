@@ -268,18 +268,23 @@ class TestProbe(unittest.TestCase):
                     if probe.Converter.WS5_OBSERVER is not None:
                         probe.Converter.WS5_OBSERVER(
                             eng, sg, pre_fields, {"Breasts"},
-                            [dict(name="BustierXL", weights={"Breasts": 1.0})],
+                            [
+                                dict(name="WinterOnBustier", weights={"Breasts": 1.0}),
+                                dict(name="PlusOnBaphomet", weights={"Breasts": 1.0}),
+                                dict(name="DevourmentBelly", weights={"Breasts": 0.5}),
+                            ],
                             t_name, shape_name, post_fields,
                         )
                 return False
 
+            sweep_22 = [dict(pose_key=f"Pose{i}", weights={"Breasts": 0.1 * (i % 11)}, t=0.1 * (i % 11)) for i in range(22)]
             fake_report = {
                 "reason": "native_correction_trace_only",
                 "selected": "h9b",
                 "accepted": False,
                 "replay_parity": True,
                 "byte_parity": {"passed": True, "generated_blocks_checked": 1, "editable_blocks_checked": 1},
-                "guard_count": 27,
+                "guard_count": 26,
                 "target": "CloakTarget",
                 "shape": "Cloak-main",
                 "sliderset": "Light",
@@ -314,7 +319,7 @@ class TestProbe(unittest.TestCase):
                   patch.object(probe.Bench, "_create_unique_run_dir", return_value=("p11b_test", str(run))),
                   patch.object(probe.Bench, "_resolve_sweep_bases", return_value=[]),
                   patch.object(probe.Bench, "build_sweep_schedule",
-                               side_effect=[([], []), ([], [dict(pose_key="PlusXLOnly@1", weights={})])]),
+                               side_effect=[([], sweep_22), ([], [dict(pose_key="PlusXLOnly@1", weights={"Breasts": 1.0})])]),
                   patch.object(probe.Bench, "is_ignored_helper_shape",
                                side_effect=lambda sh, tg: sh.endswith("_helper")),
                   patch.object(probe.Converter, "resolve_osp_input", return_value=("TEW", str(osp_file), None)),
