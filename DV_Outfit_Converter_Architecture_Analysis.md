@@ -1,10 +1,13 @@
 # DV Outfit Converter --- SolverV2 Technical Specification
 
-**Status:** Proposed WS5 design refinement; not implemented\
+**Status:** Original WS5 design specification; isolated Stage A1 prototype and Stage A2 shadow diagnostics exist, production adoption pending\
 **Scope:** Additive, flag-gated prototype\
 **Primary implementation target:** `SolverV2.py`\
 **Integration point:** `Converter.py`\
-**Default:** `Config.SOLVER_V2 = False`
+**Planned default:** `Config.SOLVER_V2 = False` (production flag/integration not adopted)
+
+For the actual current implementation, results and pending P9b run, see
+[AGENT_HANDOFF.md](AGENT_HANDOFF.md), the [execution plan](DV%20Outfit%20Converter%20-%20Agent%20Execution%20Plan.md) and the [WS5 experiment history](docs/WS5_EXPERIMENT_HISTORY.md). This document retains the design target, not a claim that all requirements are implemented.
 
 ------------------------------------------------------------------------
 

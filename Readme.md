@@ -1,5 +1,7 @@
 # Devourment / 3BAv2 BodySlide Outfit Auto-Converter — Technical Reference
 
+**Starting a new AI session?** Read [AGENT_HANDOFF.md](AGENT_HANDOFF.md) first. WS4 is closed with deferred issues; WS5 is experimental on `ws5/solver-v2-prototype`. See the [execution plan](DV%20Outfit%20Converter%20-%20Agent%20Execution%20Plan.md) and [WS5 history](docs/WS5_EXPERIMENT_HISTORY.md).
+
 ## 1. Environment & Commands
 - **Stack:** Windows, MO2, Python 3.10+ (`numpy`, `scipy`), `io_scene_nifly` (+ native DLLs in `io_scene_nifly/pyn`).
 - **Base Dir:** `D:\Modlists\Tools\Outfit Converter`
@@ -23,6 +25,8 @@
 - **`Converter.py`** — Workspace staging (`_WorkOSPs`/`_done`, `.dv_old` rollback), parallel per-`SliderSet` op-replay, 2-round stress calibration + `FinalCheck`, `SliderGroups` rebuild, MO2 `modlist.txt` update.
   - CLI: `py -3 Converter.py [mods_or_osps...] [--no-stress] [--out DIR] [--only-osp SUBSTR] [--test-copy] [--profile] [--rerun] [--no-mo2] [--no-last-run] [--only-sliderset NAME]`
 - **`MorphEngine.py`** — NIF/OSD I/O, `ReferenceSliderLibrary` (welded extremity rims, chest forward dir), `MorphConformEngine` (4-NN + barycentric surface-frame binding, single-slider conform with `base_signed` clearance cap, Pass A/B/C/D pushout, tubular coupling, harmonic cleavage strap bridge, midline X-clamp, rigid charms, stretch & spike limiters).
+
+- **`SolverV2.py`** — Isolated joint per-slider/per-vertex constrained projection prototype. Not an adopted production solver.
 
 ### Judge, Benchmarks & Reporting (`bench/`)
 - **`bench/Metrics.py`** (`JUDGE_VERSION="1.4"`) — **Independent geometry judge** (pure `numpy`/`scipy`; never imports `MorphEngine`, `Converter`, `Config`, or `pynifly`). Computes chunked (`4096`) signed-distance queries, rest-state oracle (`DEFAULT_EPS_REST=0.05` + `outer_cloth_verts` inward-lining exclusion when `>= 75%` inward-facing and `< 1.0u` from outer cloth), confirmed/suspect penetration, `DEFAULT_VISIBILITY_EPS=0.06`, cross-region overhang (`DEFAULT_OVERHANG_DZ=8.0` -> `pen_overhang`), adaptive barycentric face sampling (`<= 1.5u`), folds (`compute_folds`, `min_dev=0.75`), spikes (`compute_spikes`: `dev >= 3.0` + `>= 2` edges `> 4.0u & > 3.0x`, or corner `dev >= 2.5` + `>= 2.5u & >= 6.0x`), `smear` (`aniso > 4.0`), `crush` (`s_min < 0.2`), `body_poke` (`_body_poke_mask`: `interior > 0.02`, `bn_dot > 0.25`, `sd > eps`, `dists < 2.5`), and `landmark_label` (`0.68` chest/waist cutoff).
@@ -48,6 +52,9 @@
 - **`.dv_bench/` layout:** `baselines/fast.json`, `golden/default.json` (TEWOBA `Imp Light`, requires `ENABLE_COARSE_STRETCH_FIX=False` unless `--allow-coarse-stretch`), `runs/<run_id>/`, `ceiling_latest.json`/`.txt`, `status.md`, `experiments.jsonl`.
 
 ### Maintenance, Diagnostics & Launchers
+- **`tools/ws5_probe.py`** — Shadow-only solver and upstream replay harness; current P9b command is in the handoff.
+- **`tools/ws5_upstream.py`**, **`tools/ws5_native.py`** — H9b replay, stress tracing and native disk geometry reconstruction.
+- **`tools/ws5_surface_audit.py`**, **`tools/ws5_native_audit.py`**, **`tools/ws5_native_context.py`**, **`tools/ws5_native_endpoint.py`** — Reference/native visibility, fixed-field parity and P9a/P9b diagnostic replays. Matching synthetic tests live in `tests/`.
 - **`tools/Tools.py`** — `clean-groups`, `reconvert`, `deploy-followers`, `slidersets`.
 - **`tools/Debug.py`** — `shapes` distortion ranker + probes (`list|t3|shape|trace|visual|clamp`).
 - **`tools/ceiling.py`** — WS3 feasibility ceiling probe (`posed hit_fn` outward push + tube coupling), writing `.dv_bench/ceiling_latest.json`/`.txt`.
@@ -118,7 +125,7 @@
 - **WS1 (Judge 1.3 -> 1.4 Calibration):** Calibrated adaptive barycentric triangle face sampling (`<= 1.5u` on `> 2.5u` tris), `compute_folds` (`min_dev = 0.75`), and `_body_poke_mask` `overhang_dz = 8.0` in `1.3`; bumped to **`JUDGE_VERSION = "1.4"`** with `outer_cloth_verts` inward-lining exclusion (`inward_frac >= 0.75` and `>= 75%` within `1.0u` of outer cloth) so hidden linings (`QueenMarika_Dress_ClothInside`) are not falsely flagged.
 - **WS2 (Continuous Weight Sweep):** `Bench.py sweep` runs continuous `base + t * WW` sweeps (`t = 0.0..1.0` in `0.1` steps) on `BustierXL` and `PlusOnBaphomet` (with `WG1.2Only` and `PlusXLOnly` diagnostic views). Baseline sweep `sweep_20261212_214958_812_p24760` (582.2s, `fp=bfe5bcaff704`).
 - **WS3 (Feasibility Ceiling):** `tools/ceiling.py` implemented and verified (`ws3_ceiling_20261213_194756`, `742.3s`, `fp=ac728dbc1a25`): **`fixable=4 | mesh-limited=10 | needs-geometry=33`** across 47 grouped shapes (`1.4` judge). Confirmed coarse domes/arm-zones and `mesh-limited` candidates (`Gorget`, `Cloak-main`, `T1-nips`, `G1`, `Tas 1 main/cloth`, `WenchChestTrans`).
-- **WS4 (Phase 4 Completion):** In progress via `tools/ws4_canary.py` (35 grouped canary shapes across `Blades`, `Steel Pauldron`, `Wench dress 4`, `Imperial Light`, `Nordic Carved`, `Queen Marika's Dress`).
+- **WS4 (Phase 4 Completion):** Closed with owner-approved deferral; evaluated via `tools/ws4_canary.py` (35 grouped canary shapes across `Blades`, `Steel Pauldron`, `Wench dress 4`, `Imperial Light`, `Nordic Carved`, `Queen Marika's Dress`).
   - **Landed in `MorphEngine.py` (canary-verified, 0 regressions):**
     - Removed duplicate unfiltered Pass C loop in `_compute_pushout_vector` (`ws4_h0`).
     - Added inverted-normal guard (`inv_n`) in `_transport_binding_delta` (`MorphEngine.py`).
@@ -131,7 +138,13 @@
     - Pre-stress Cleavage Canyon Spikes: `Breastplate (Bouncy)` already has 151 spikes (`max=15.2u` at `v391`/`v389`) in `0_PreStress` before stress calibration runs, because `Breasts`/`BreastsNewSH`/`BreastGravity2` pull the center sternum `-Y` into the cleavage canyon while cups expand `+Y`.
     - Coarse-mesh inward over-smoothing (`Tas 1 back v148` at `SSBBW3`): `_smooth_delta_outliers` pulls curved coarse vertices from `+1.19` outside into `-1.11` skin, triggering large pushback while `max_edge_len=3.0` blocks feathering.
 
-### Next Goal & Rationale (WS4)
+### Deferred WS4 targets
 - **H11b (rejected):** Isolated guard `8c48db2c3ecb` (engine `536d96`) reduced total spikes 466→377 but regressed 23/35 shapes (0 better). H9b restored on main with exact engine `ac79f3`. Isolated implementation and dedicated guard tests remain on `ws4/isolate-h11b-skin-floor`. Owner approved closing WS4 with H12/H13 unresolved and beginning WS5 on 2026-12-16. H9b remains the comparison baseline.
 - **Subsequent Target (Target 2):** `Steel Pauldron / Breastplate (Bouncy)` Pass C `v437` (`+4.1u`) spike on `PlusOnBaphomet` and central tie spike.
 - **Pending Geometric Targets (Targets 3 & 4):** `Imperial Medium / Gorget` & `Blades / G1` collar tears (`z > z_max - 5.0` neck rim boundary), and `Imperial Light / Skirt` butt-cheek pokes (`112/150` back pokes on dense `1.73u` tris).
+
+### Current goal (WS5, experimental branch)
+- H9b remains production. Joint/regional optimization and stress replay candidates are shadow only; previous visual candidates were rejected or indistinguishable from H9b.
+- Native visibility reconstruction found that fixed OSD slider fields absent from the solver pose sum dominate the Imperial Light Cloak-main configured Plus clipping discrepancy. P9a improved visible buried area from 42.56 to 6.96u², but worsened geometry and tucked protections; not adopted.
+- P9b (corrected context + full endpoint training and protected joint projection) is implemented, pending owner run. See the handoff for exact command, interpretation and alternate strategies.
+- Preserve existing fields, R1–R7, Tier 3, full sweep and owner approval. Do not treat the native atlas as a complete textured BodySlide preview.
