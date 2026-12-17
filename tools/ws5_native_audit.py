@@ -139,6 +139,10 @@ def load_outfit(converted,capture,bench,converter,morph):
         if not is_target and not is_body:
             continue
         fields=bench._read_osp_shape_deltas(ss,str(root),folder,target,len(v),xf,None,cache)
+        # Zaps alter triangle visibility, not vertex displacements.
+        for sl in ss.findall("Slider"):
+            if sl.get("zap","false").lower()=="true":
+                fields.pop(sl.get("name"),None)
         item=dict(name=shape,target=target,v=v,t=t,xf=xf,fields=fields,zap=np.zeros(len(v),dtype=bool))
         targets[target]=item
         if is_target:
