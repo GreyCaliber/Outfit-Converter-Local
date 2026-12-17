@@ -56,6 +56,13 @@ export interface ShapeRecord {
   area_contact?: number;
   clusters?: ClusterFinding[];
   per_pose?: PoseRecord[];
+  sweep?: Record<
+    string,
+    {
+      diagnostic?: boolean;
+      first_fail_t?: Record<string, number | null>;
+    }
+  >;
 }
 
 export interface BenchRunData {
@@ -69,6 +76,7 @@ export interface BenchRunData {
 }
 
 export const DEFAULT_TEMP_PRESETS = new Set(['DevourmentBelly', 'BVore', 'HyperBVore']);
+export const DIAGNOSTIC_SWEEP_BASES = new Set(['WG1.2Only', 'PlusXLOnly']);
 export const DEFAULT_TEMP_CAPS: Record<string, [number, number]> = {
   BVore: [5.0, 13.0],
   HyperBVore: [5.0, 14.0],
@@ -203,6 +211,8 @@ export interface PoseCompareResult {
   crb: number;
   pka: number;
   pkb: number;
+  fla: number;
+  flb: number;
   ea: number;
   eb: number;
 }
@@ -229,6 +239,8 @@ export function classifyPoseChange(
   const eb = Number(poseB.worst_edge_stretch || 0);
   const pka = Number(poseA.body_poke || 0);
   const pkb = Number(poseB.body_poke || 0);
+  const fla = Number(poseA.fold_tris || 0);
+  const flb = Number(poseB.fold_tris || 0);
 
   let regressed = false;
   let improved = false;
@@ -283,8 +295,6 @@ export function classifyPoseChange(
       if (ohb !== oha) drift = true;
     }
     if (poseA.fold_tris !== undefined && poseB.fold_tris !== undefined) {
-      const fla = Number(poseA.fold_tris || 0);
-      const flb = Number(poseB.fold_tris || 0);
       const sigFl = Math.max(2.0, 0.1 * fla);
       if (flb - fla >= sigFl) regressed = true;
       else if (fla - flb >= sigFl) improved = true;
@@ -320,6 +330,8 @@ export function classifyPoseChange(
     crb,
     pka,
     pkb,
+    fla,
+    flb,
     ea,
     eb,
   };
@@ -359,8 +371,11 @@ export function compareRunsV2(runA: BenchRunData, runB: BenchRunData) {
   let totSpkB = 0;
   let totPokeA = 0;
   let totPokeB = 0;
+  let totFoldA = 0;
+  let totFoldB = 0;
   let totCrushA = 0;
   let totCrushB = 0;
+  const confDeltas: number[] = [];
 
   for (const key of keys) {
     const ga = mapA.get(key);
@@ -372,7 +387,8 @@ export function compareRunsV2(runA: BenchRunData, runB: BenchRunData) {
     }
     if (ga && !gb) {
       counts.missing += 1;
-      rows.push({ key, label: shortLabel(ga.rep, ga.aliases.length - 1), status: 'MISSING', poseCount: 0, regressions: 0 });
+      counts.regressions += 1;
+      rows.push({ key, label: shortLabel(ga.rep, ga.aliases.length - 1), status: 'MISSING', poseCount: 0, regressions: 1 });
       continue;
     }
     if (!ga || !gb) continue;
@@ -384,8 +400,11 @@ export function compareRunsV2(runA: BenchRunData, runB: BenchRunData) {
     totSpkB += Number(rb.spike_verts || 0);
     totPokeA += Number(ra.body_poke || 0);
     totPokeB += Number(rb.body_poke || 0);
+    totFoldA += Number(ra.fold_tris || 0);
+    totFoldB += Number(rb.fold_tris || 0);
     totCrushA += Number(ra.crush || 0);
     totCrushB += Number(rb.crush || 0);
+    confDeltas.push(Number(rb.pen_confirmed || 0) - Number(ra.pen_confirmed || 0));
 
     const posesA = new Map((ra.per_pose || []).map((p) => [p.pose_key, p]));
     const posesB = new Map((rb.per_pose || []).map((p) => [p.pose_key, p]));
@@ -394,20 +413,49 @@ export function compareRunsV2(runA: BenchRunData, runB: BenchRunData) {
     const results: PoseCompareResult[] = [];
     for (const pk of commonPoses) {
       const base = pk.split('@')[0];
+      const isDiag = DIAGNOSTIC_SWEEP_BASES.has(base);
       const isTemp = DEFAULT_TEMP_PRESETS.has(base);
-      results.push(
-        classifyPoseChange(posesA.get(pk)!, posesB.get(pk)!, isTemp, ra.n_contact || 0, rb.n_contact || 0),
+      const res = classifyPoseChange(
+        posesA.get(pk)!,
+        posesB.get(pk)!,
+        isTemp,
+        ra.n_contact || 0,
+        rb.n_contact || 0,
       );
+      if (isDiag) {
+        res.regressed = false;
+        res.improved = false;
+        if (res.status === 'WORSE' || res.status === 'MIXED' || res.status === 'BETTER') {
+          res.status = 'DRIFT';
+        }
+      }
+      results.push(res);
     }
 
     const regCount = results.filter((r) => r.regressed).length;
     const impCount = results.filter((r) => r.improved).length;
     const driftCount = results.filter((r) => r.drift).length;
 
+    let sweepReg = false;
+    let sweepImp = false;
+    const sweepA = ra.sweep || {};
+    const sweepB = rb.sweep || {};
+    for (const bname of Object.keys(sweepA)) {
+      if (!sweepB[bname] || sweepB[bname].diagnostic || DIAGNOSTIC_SWEEP_BASES.has(bname)) continue;
+      const fa = sweepA[bname].first_fail_t || {};
+      const fb = sweepB[bname].first_fail_t || {};
+      for (const cls of ['Conf', 'body_poke', 'Spk', 'Crsh', 'stretch']) {
+        const ea = fa[cls] === null || fa[cls] === undefined ? 2.0 : Number(fa[cls]);
+        const eb = fb[cls] === null || fb[cls] === undefined ? 2.0 : Number(fb[cls]);
+        if (eb < ea - 1e-6) sweepReg = true;
+        else if (eb > ea + 1e-6) sweepImp = true;
+      }
+    }
+
     let status: 'BETTER' | 'WORSE' | 'MIXED' | 'DRIFT' | 'SAME' = 'SAME';
-    if (regCount > 0 && impCount > 0) status = 'MIXED';
-    else if (regCount > 0) status = 'WORSE';
-    else if (impCount > 0) status = 'BETTER';
+    if ((regCount > 0 || sweepReg) && (impCount > 0 || sweepImp)) status = 'MIXED';
+    else if (regCount > 0 || sweepReg) status = 'WORSE';
+    else if (impCount > 0 || sweepImp) status = 'BETTER';
     else if (driftCount > 0) status = 'DRIFT';
 
     if (status === 'BETTER') counts.better += 1;
@@ -415,7 +463,7 @@ export function compareRunsV2(runA: BenchRunData, runB: BenchRunData) {
     else if (status === 'DRIFT') counts.drift += 1;
     else if (status === 'MIXED') counts.mixed += 1;
     else if (status === 'WORSE') counts.worse += 1;
-    if (regCount > 0) counts.regressions += 1;
+    if (regCount > 0 || sweepReg) counts.regressions += 1;
 
     const worstPose =
       results.find((r) => r.regressed) || results.find((r) => r.improved) || results[0];
@@ -430,6 +478,15 @@ export function compareRunsV2(runA: BenchRunData, runB: BenchRunData) {
     });
   }
 
+  confDeltas.sort((a, b) => a - b);
+  const mid = Math.floor(confDeltas.length / 2);
+  const medianConfDelta =
+    confDeltas.length === 0
+      ? 0
+      : confDeltas.length % 2 === 1
+        ? confDeltas[mid]
+        : (confDeltas[mid - 1] + confDeltas[mid]) / 2;
+
   return {
     counts,
     totals: {
@@ -439,8 +496,11 @@ export function compareRunsV2(runA: BenchRunData, runB: BenchRunData) {
       spikes_b: totSpkB,
       poke_a: totPokeA,
       poke_b: totPokeB,
+      fold_a: totFoldA,
+      fold_b: totFoldB,
       crush_a: totCrushA,
       crush_b: totCrushB,
+      median_conf_delta: medianConfDelta,
     },
     fingerprint_a: runA.fingerprint || null,
     fingerprint_b: runB.fingerprint || null,

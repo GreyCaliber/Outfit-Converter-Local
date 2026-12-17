@@ -5,8 +5,15 @@ import { fileURLToPath } from 'node:url';
 import { createServer as createViteServer } from 'vite';
 import {
   APPLIED_SPIKE_FIXES,
+  CHECKPOINT_INFO,
   DEFAULT_CONFIG,
+  NATIVE_GUARDS_SUMMARY,
+  PRESET_TIERS,
+  SOLVER_V2_SPEC,
   STRESS_PRESETS,
+  WORKSTREAMS,
+  WS5_CLOAK_TRIALS,
+  WS5_P11_PLAN,
   classifySlider,
   computeConfigHash,
 } from './src/engine/config.ts';
@@ -27,8 +34,8 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const BENCH_DIR = path.join(__dirname, '.dv_bench');
 
-function readJsonSafe<T>(relPath: string): T | null {
-  const full = path.join(BENCH_DIR, relPath);
+function readJsonSafe<T>(relPath: string, baseDir = BENCH_DIR): T | null {
+  const full = path.join(baseDir, relPath);
   if (!fs.existsSync(full)) return null;
   try {
     return JSON.parse(fs.readFileSync(full, 'utf-8')) as T;
@@ -37,8 +44,8 @@ function readJsonSafe<T>(relPath: string): T | null {
   }
 }
 
-function readTextSafe(relPath: string): string {
-  const full = path.join(BENCH_DIR, relPath);
+function readTextSafe(relPath: string, baseDir = BENCH_DIR): string {
+  const full = path.join(baseDir, relPath);
   if (!fs.existsSync(full)) return '';
   try {
     return fs.readFileSync(full, 'utf-8');
@@ -98,6 +105,11 @@ async function startServer() {
       configHash: computeConfigHash(),
       stressPresets: STRESS_PRESETS,
       appliedSpikeFixes: APPLIED_SPIKE_FIXES,
+      checkpoint: CHECKPOINT_INFO,
+      workstreams: WORKSTREAMS,
+      presetTiers: PRESET_TIERS,
+      nativeGuards: NATIVE_GUARDS_SUMMARY,
+      solverV2Spec: SOLVER_V2_SPEC,
       testPack,
       golden,
       statusMd,
@@ -217,10 +229,21 @@ async function startServer() {
   app.get('/api/experiments', (_req, res) => {
     const trace = readTextSafe('ws4_trace_latest.txt');
     const ablate = readTextSafe('ablate_latest.txt');
+    const handoffMd = readTextSafe('AGENT_HANDOFF.md', __dirname);
+    const geminiBriefMd = readTextSafe('docs/GEMINI_WS5.md', __dirname);
+    const ws5HistoryMd = readTextSafe('docs/WS5_EXPERIMENT_HISTORY.md', __dirname);
     res.json({
       experiments: [...inMemoryExperiments].reverse(),
       ws4Trace: trace,
       ablateLatest: ablate,
+      cloakTrials: WS5_CLOAK_TRIALS,
+      p11Plan: WS5_P11_PLAN,
+      solverV2Spec: SOLVER_V2_SPEC,
+      docs: {
+        handoffMd,
+        geminiBriefMd,
+        ws5HistoryMd,
+      },
     });
   });
 
