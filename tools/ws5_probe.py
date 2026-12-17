@@ -21,6 +21,7 @@ import SolverV2
 import ws5_preview
 import ws5_native
 import ws5_visual_audit
+import ws5_stress_trace
 
 
 def samples(verts, tris, spacing=1.5):
@@ -1347,10 +1348,15 @@ def main():
     parser.add_argument("--edge-repair",action="store_true",help="P6g: contract stress-amplified edges with unchanged hard guards")
     parser.add_argument("--spike-guards",action="store_true",help="P6e: add corner edge and local-deviation tangent guards to exact visual-pose regional trial")
     parser.add_argument("--visual-pose-guards",action="store_true",help="P6d: retain full 22-pose sweep and add exact WinterOnBustier, PlusOnBaphomet and PlusXLOnly@1 guards")
+    parser.add_argument("--stress-trace",nargs="+",metavar="SHAPE",help="P7a: trace actual stress calibration and limiter stages for named shapes")
     parser.add_argument("--panel-audit",nargs="+",metavar="SHAPE",help="Compare pre-stress and H9b at configured stacks and 1.0x endpoints for exact shape names")
     parser.add_argument("--visual-audit",action="store_true",help="Read-only H9b audit on exact configured WinterOnBustier, PlusOnBaphomet and standalone PlusXL; use --probe-shape * for all non-helper shapes")
     parser.add_argument("--verbose",action="store_true",help="Show full conversion output instead of writing it to conversion.log")
     args = parser.parse_args()
+    if args.stress_trace:
+        if args.panel_audit:
+            parser.error("Use one read-only mode at a time")
+        args.panel_audit = args.stress_trace
     if args.edge_backtrack:
         args.edge_repair = True
     if args.panel_audit:
@@ -1452,7 +1458,7 @@ def main():
     start = time.perf_counter()
     results = {}
     native_capture = {} if args.bodyslide_preview else None
-    experiment = "P6h_edge_backtrack" if args.edge_backtrack else "P6g_edge_repair" if args.edge_repair else "P6f_panel_audit" if args.panel_audit else "P6e_spike_guards" if args.spike_guards else "P6d_visual_pose_guards" if args.visual_pose_guards else "P6c_visual_mismatch_audit" if args.visual_audit else "P6b_reverse_witnesses" if args.reverse_witnesses else "P6a_adaptive_guards" if args.adaptive_guards else "P5d_cross_outfit" if explicit_target else "P5c_regional_repair_search" if args.regional_repair_search else "P5b_regional_fold_guard" if args.regional_fold_guard else "P5a_regional_hard_lp" if args.regional_hard_lp else "P4d_tucked_local" if args.tucked_local_comparison else (
+    experiment = "P7a_stress_trace" if args.stress_trace else "P6h_edge_backtrack" if args.edge_backtrack else "P6g_edge_repair" if args.edge_repair else "P6f_panel_audit" if args.panel_audit else "P6e_spike_guards" if args.spike_guards else "P6d_visual_pose_guards" if args.visual_pose_guards else "P6c_visual_mismatch_audit" if args.visual_audit else "P6b_reverse_witnesses" if args.reverse_witnesses else "P6a_adaptive_guards" if args.adaptive_guards else "P5d_cross_outfit" if explicit_target else "P5c_regional_repair_search" if args.regional_repair_search else "P5b_regional_fold_guard" if args.regional_fold_guard else "P5a_regional_hard_lp" if args.regional_hard_lp else "P4d_tucked_local" if args.tucked_local_comparison else (
         "P4d_tucked" if args.hard_tucked else "P4c_edges" if args.hard_edge_limits else "other")
     print("WS5 experiment", experiment, flush=True)
     summary = dict(run=run, shapes=results, experiment=experiment, options=vars(args),
@@ -1475,8 +1481,11 @@ def main():
         if (args.visual_audit and not args.panel_audit) or args.visual_pose_guards:
             _, plus_schedule = Bench.build_sweep_schedule(Bench._resolve_sweep_bases("PlusXLOnly"),step=1.)
             plus_only = plus_schedule[-1]
+        stage_trace = ws5_stress_trace.StressTrace(Converter,MorphEngine.stack_weighted_deltas,
+            lambda stress:ws5_visual_audit.panel_schedule(schedule,stress)) if args.stress_trace else None
         def observe(engine, sg, fields, editable, stress, target, shape, legacy=None):
             nonlocal audit_rest
+            snapshots = stage_trace.consume(sg,fields,legacy) if stage_trace is not None else None
             if explicit_target and Bench.is_ignored_helper_shape(shape,target):
                 return
             if args.ws3_fixable:
@@ -1512,6 +1521,10 @@ def main():
                     for pose in audit_schedule:
                         body=ref.base_verts+MorphEngine.stack_weighted_deltas(ref.body_eval_deltas,pose["weights"],ref.base_verts)
                         audit_surfaces[pose["pose_key"]]=Metrics.prepare_body_surface(body,ref.base_tri_arr)
+                if args.stress_trace:
+                    results[key]=ws5_stress_trace.trace_summary(sg,snapshots,audit_schedule,audit_rest,
+                        audit_surfaces,pack.get("scoring",{}),Metrics)
+                    return
                 if args.panel_audit:
                     results[key]=ws5_visual_audit.panel_audit(sg,fields,legacy,audit_schedule,audit_rest,
                         audit_surfaces,pack.get("scoring",{}),Metrics,MorphEngine.stack_weighted_deltas)
@@ -1528,7 +1541,7 @@ def main():
                 native_capture.update(target=target,shape=shape)
         Converter.PARALLEL_WORKERS = 1
         Converter.WS5_OBSERVER = observe
-        with tempfile.TemporaryDirectory(dir=directory) as out:
+        with (stage_trace.installed() if stage_trace else nullcontext()), tempfile.TemporaryDirectory(dir=directory) as out:
             with (nullcontext(None) if args.verbose else (Path(directory)/"conversion.log").open("w",encoding="utf-8")) as log:
                 with (nullcontext() if log is None else redirect_stdout(log)), (nullcontext() if log is None else redirect_stderr(log)):
                     failed = Converter.main(mods=[entry["orig_osp"]], force_fresh=True, no_mo2=True,
@@ -1559,6 +1572,8 @@ def main():
         if args.regional_repair_search and any("seed_selection" not in data["regional"]
                 for data in results.values()):
             raise RuntimeError("Incomplete regional search")
+        if args.stress_trace and (summary.get("missing_panels") or any("trace_overview" not in d for d in results.values())):
+            raise RuntimeError("Incomplete stress trace")
         verdict = "observed"
     finally:
         Converter.WS5_OBSERVER = None
@@ -1587,7 +1602,8 @@ def main():
             for name,data in compact["shapes"].items()}
 
         Report.append_experiment(os.path.join(Bench.BENCH_DIR, "experiments.jsonl"), run,
-            ("Evaluate region-aware edge progress and quarter-step backtracking with unchanged safety gates" if args.edge_backtrack else
+            ("Trace actual stress-stage contributions to final worst edges" if args.stress_trace else
+             "Evaluate region-aware edge progress and quarter-step backtracking with unchanged safety gates" if args.edge_backtrack else
              "Target stress-amplified edges with unchanged regional hard floors" if args.edge_repair else
              "Compare midline collision depth and edge growth before and after stress" if args.panel_audit else
              "Add judge-aligned corner edge and local-deviation tangent spike guards" if args.spike_guards else
@@ -1622,9 +1638,10 @@ def main():
              "Compare 24 and 192 iterations of the same bounded residual after H9b"
              if args.convergence_check else
              "Test a bounded joint residual after H9b on the unchanged pre-stress grid"),
+            "tools/ws5_probe.py, tools/ws5_stress_trace.py" if args.stress_trace else
             "tools/ws5_probe.py, tools/ws5_regional.py" if args.regional_hard_lp else
             "tools/ws5_probe.py, SolverV2.py, Converter.py", fp, fp, ledger,
-            verdict, author="agent", task=("WS5:A2-P6h-edge-backtrack" if args.edge_backtrack else "WS5:A2-P6g-edge-repair" if args.edge_repair else "WS5:A2-P6f-panel-audit" if args.panel_audit else "WS5:A2-P6e-spike-guards" if args.spike_guards else "WS5:A2-P6d-visual-pose-guards" if args.visual_pose_guards else "WS5:A2-P6c-visual-audit" if args.visual_audit else "WS5:A2-P6b-reverse-witnesses" if args.reverse_witnesses else "WS5:A2-P6a-adaptive" if args.adaptive_guards else "WS5:A2-residual-P5d-cross-outfit" if explicit_target else "WS5:A2-residual-P5c-repair-search" if args.regional_repair_search else "WS5:A2-residual-P5b-fold-guard" if args.regional_fold_guard else "WS5:A2-residual-P5a-local-hard-lp" if args.regional_hard_lp else "WS5:A2-residual-P4d-local" if args.tucked_local_comparison else
+            verdict, author="agent", task=("WS5:A2-P7a-stress-trace" if args.stress_trace else "WS5:A2-P6h-edge-backtrack" if args.edge_backtrack else "WS5:A2-P6g-edge-repair" if args.edge_repair else "WS5:A2-P6f-panel-audit" if args.panel_audit else "WS5:A2-P6e-spike-guards" if args.spike_guards else "WS5:A2-P6d-visual-pose-guards" if args.visual_pose_guards else "WS5:A2-P6c-visual-audit" if args.visual_audit else "WS5:A2-P6b-reverse-witnesses" if args.reverse_witnesses else "WS5:A2-P6a-adaptive" if args.adaptive_guards else "WS5:A2-residual-P5d-cross-outfit" if explicit_target else "WS5:A2-residual-P5c-repair-search" if args.regional_repair_search else "WS5:A2-residual-P5b-fold-guard" if args.regional_fold_guard else "WS5:A2-residual-P5a-local-hard-lp" if args.regional_hard_lp else "WS5:A2-residual-P4d-local" if args.tucked_local_comparison else
                 "WS5:A2-residual-P4d-hard-tucked" if args.hard_tucked else
                 "WS5:A2-residual-P4c-hard-edges" if args.hard_edge_limits else
                 "WS5:A2-residual-P4b-reg-convergence" if args.regularized_convergence else
@@ -1651,6 +1668,7 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
+
 
 
 

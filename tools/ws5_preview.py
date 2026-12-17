@@ -125,9 +125,10 @@ def compact_report(summary):
         else:
             # Old experiment types may have different schemas. Keep the
             # non-pose summaries, with full data available in probe.json.
-            item.update({k:v for k,v in data.items() if k not in ("poses",)})
+            item.update({k:v for k,v in data.items() if k not in ("poses","trace")})
         result["shapes"][name] = item
     return result
+
 
 
 
