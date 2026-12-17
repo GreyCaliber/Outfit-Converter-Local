@@ -75,6 +75,16 @@ Archived from the execution plan on 2026-12-16, when P9b was implemented but had
 - **P10d rejected.** Owner rerun `ws5_probe_20261217_133653_558_p31456` matched fingerprint `141dffe30ff0` and H9b replay parity (69.34 s, 1,079,046,144 bytes peak). Pass-one reprojection succeeded after two presolve retries. Full Plus 28° burial was 66.00u² after pass one and 63.88u² after pass two, compared with 64.72u² for P10c and 74.80u² for H9b. The unprojected second pass reached 20.20u². Configured Plus burial was 37.36u² versus 35.68u² for P10c. Across 27 poses, folds regressed in six poses and body poke in two. No new strain threshold crossings, raw confirmed penetrations, tucked regressions, or worst-edge regressions. Eleven edges already strained under H9b exceeded the serialized growth tolerance in 18 edge-pose occurrences (maximum 6.49e-6u). The full gate failed. The direction change recovered little visible area after projection, so keep H9b and close this trial.
 - **Probe output cleanup.** Quiet replay `ws5_probe_20261217_130836_718_p18588` took 69.57s and peaked at 1,079,283,712 bytes. The fingerprint, atlas bytes, and full shape report matched the earlier runs apart from the atlas path. Default console output took two lines and the compact summary fell from 56,261 to 22,386 bytes (60%). Use `--verbose` for progress detail and the full report or conversion log for diagnosis. Separately, 130 unit tests passed.
 
+- **P11b Blades T4 blocked.** Run `ws5_probe_20261217_171513_959_p23140` (fingerprint `17884cfffaa5`) passed the traced/untraced OSD block comparison, then failed observer-to-disk editable serialization parity for `Belly`, `BigBelly`, and `RibsMore_v2`. Both conversions completed. The traced conversion took 225.689 s versus 199.575 s untraced (13.08% overhead), with 1,633,538,048 bytes peak working set for the run. No signed stage results were produced. The source OSP points to distinct T4 blocks for these sliders. Compare the expected serialized blocks from the observer fields with the actual blocks to distinguish transforms, sparse encoding, and later writes before another canary.
+
+## Reproducing the P11b Blades T4 check
+
+```powershell
+python -X utf8 tools\ws5_probe.py --expect-engine 5bd0c1 --native-correction-trace --probe-osp "Bikini Rep-Blades" --probe-shape "T4"
+```
+
+On failure, `probe_summary.json` includes the traced/untraced parity result and the expected-versus-actual serialization evidence under `native_audit_error.diagnostics`. The strict parity check still stops stage scoring on a mismatch.
+
 ## Reproducing the Cloak-main runs
 
 Append the trial flags below to the shared command in PowerShell.

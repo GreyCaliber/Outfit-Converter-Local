@@ -1919,6 +1919,8 @@ def main():
                             message=str(exc),
                             traceback=traceback.format_exc(),
                         )
+                        if isinstance(exc, ws5_native_correction.EditableSerializationParityError):
+                            summary["native_audit_error"]["diagnostics"] = exc.diagnostics
                         raise
             else:
                 Converter.WS5_OBSERVER = observed

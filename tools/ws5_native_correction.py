@@ -224,6 +224,96 @@ def verify_generated_osd_byte_parity(untraced_dir, traced_dir, capture, *, morph
     }
 
 
+class EditableSerializationParityError(ValueError):
+    """An observer-to-disk mismatch with evidence from the temporary output."""
+
+    def __init__(self, failures, byte_parity, evidence):
+        names = ", ".join(row["slider"] for row in failures)
+        super().__init__(f"Editable serialization parity failure: {names}")
+        self.diagnostics = {
+            "traced_untraced_byte_parity": byte_parity,
+            "editable_serialization": evidence,
+        }
+
+
+def _osd_payload(indices, deltas):
+    count = min(len(indices), 65535)
+    entries = np.empty(count, dtype=OSD_DTYPE)
+    entries["idx"] = indices[:count]
+    entries["dx"], entries["dy"], entries["dz"] = deltas[:count].T
+    return struct.pack("<H", count) + entries.tobytes()
+
+
+def _max_xyz_error(expected, actual):
+    residual = np.asarray(expected, dtype=np.float64) - np.asarray(actual, dtype=np.float64)
+    if not np.isfinite(residual).all():
+        return None
+    return float(np.linalg.norm(residual, axis=1).max(initial=0.0))
+
+
+def editable_serialization_evidence(traced_dir, capture, cloth, morph, failures):
+    """Compare the observer's expected write with referenced OSD blocks."""
+    _, _, slider_map = _find_target_sliderset(traced_dir, capture["target"], capture["shape"])
+    sg = capture["sg"]
+    writer_xf = getattr(sg, "applied_xf", None)
+    reader_xf = cloth["xf"]
+    transforms_match = (
+        writer_xf is reader_xf
+        or (writer_xf is not None and reader_xf is not None
+            and writer_xf[0] == reader_xf[0] and np.array_equal(writer_xf[1], reader_xf[1]))
+    )
+    zero = np.zeros_like(sg.verts)
+    records = []
+    cached_blocks = {}
+    for failure in failures:
+        name = failure["slider"]
+        record = dict(failure)
+        records.append(record)
+        observer = capture["legacy"].get(name)
+        ref = slider_map.get(name)
+        record.update(observer_present=observer is not None, osp_data_present=ref is not None,
+                      disk_field_present=name in cloth["fields"])
+        if observer is None or ref is None:
+            continue
+
+        idx, delta = morph.sparse_osd_from_dense(morph.apply_xf_deltas(observer, writer_xf, invert=True))
+        expected = _osd_payload(idx, delta)
+        record.update(osd=ref["rel_osd"], block=ref["block_name"], inverted=ref["invert"],
+                      expected_count=len(idx), writer_skips_empty=len(idx) == 0)
+        path = ref["osd_path"]
+        if path not in cached_blocks:
+            cached_blocks[path] = read_osd_raw_blocks(path)[1]
+        actual = cached_blocks[path].get(ref["block_name"])
+        record["actual_count"] = None if actual is None else len(actual[1])
+        record["expected_payload_matches"] = None if not len(idx) or actual is None else expected == actual[0]
+
+        def reconstruct(indices, deltas):
+            dense = morph.dense_delta_from_osd_block(len(sg.verts), indices, deltas)
+            field = morph.apply_xf_deltas(dense, reader_xf)
+            return -field if ref["invert"] else field
+
+        disk = cloth["fields"].get(name, zero)
+        record["expected_roundtrip_max_error"] = _max_xyz_error(observer, reconstruct(idx, delta))
+        if actual is not None:
+            _, disk_idx, disk_delta = actual
+            common, expected_rows, actual_rows = np.intersect1d(idx, disk_idx, return_indices=True)
+            record.update(
+                expected_only_indices=len(np.setdiff1d(idx, disk_idx)),
+                actual_only_indices=len(np.setdiff1d(disk_idx, idx)),
+                shared_local_max_error=_max_xyz_error(delta[expected_rows], disk_delta[actual_rows]) if len(common) else None,
+                disk_reconstruction_max_error=_max_xyz_error(disk, reconstruct(disk_idx, disk_delta)),
+            )
+            source = capture["trace"]["sliders"].get(name, {}).get("authored_input")
+            if source is not None:
+                authored_idx, authored_delta = morph.sparse_osd_from_dense(
+                    morph.apply_xf_deltas(source, writer_xf, invert=True)
+                )
+                record["authored_payload_matches"] = (
+                    _osd_payload(authored_idx, authored_delta) == actual[0]
+                )
+    return {"writer_reader_transforms_match": bool(transforms_match), "sliders": records}
+
+
 def sum_signed_weighted_deltas(deltas_by_slider, weights, n_verts):
     """Accumulate signed weighted XYZ changes in float64 BEFORE taking vertex norms."""
     total = np.zeros((n_verts, 3), dtype=np.float64)
@@ -418,8 +508,9 @@ def run(
         pre, observed, disk, editable, stress + guards, sg.verts
     )
     if attribution["editable_parity_failures"]:
-        bad = ", ".join(r["slider"] for r in attribution["editable_parity_failures"])
-        raise ValueError(f"Editable serialization parity failure: {bad}")
+        failures = attribution["editable_parity_failures"]
+        evidence = editable_serialization_evidence(traced_dir, capture, cloth, morph, failures)
+        raise EditableSerializationParityError(failures, byte_parity, evidence)
 
     n_verts = len(sg.verts)
     fixed_context, reconciled_h9b, stage_maps, counts = _build_stage_maps(

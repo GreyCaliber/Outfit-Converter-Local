@@ -74,9 +74,15 @@ def _make_morph():
         idx = np.flatnonzero(norms > 1e-5)
         return idx, d[idx].astype(np.float32)
 
+    def dense_delta_from_osd_block(n, indices, deltas):
+        dense = np.zeros((n, 3), dtype=np.float32)
+        dense[indices] = deltas
+        return dense
+
     return SimpleNamespace(
         stack_weighted_deltas=stack,
         sparse_osd_from_dense=sparse_osd_from_dense,
+        dense_delta_from_osd_block=dense_delta_from_osd_block,
         apply_xf_deltas=lambda d, xf, invert=False: d,
     )
 
@@ -97,6 +103,36 @@ def _clean_judge(sg_eval, posed, surf, rest, oracle, scoring, pose_key):
 
 
 class TestNativeCorrection(unittest.TestCase):
+    def test_serialization_diagnostics_distinguish_skipped_write_from_wrong_payload(self):
+        with TemporaryDirectory() as converted:
+            names = ("Empty", "Different")
+            folder = _write_osp(converted, sliders=[
+                dict(name=n, block=n, osd="Test.osd") for n in names
+            ])
+            old = np.array([[0.0, 0.0, 0.0], [2.0, 0.0, 0.0]], dtype=np.float32)
+            _write_osd(folder / "Test.osd", {n: ([1], old[1:]) for n in names})
+            expected = np.array([[1.0, 0.0, 0.0], [1.5, 0.0, 0.0]], dtype=np.float32)
+            capture = dict(
+                target="Dress", shape="DressShape", sg=SimpleNamespace(verts=np.zeros_like(old)),
+                legacy={"Empty": np.zeros_like(old), "Different": expected},
+                trace={"sliders": {"Empty": {"authored_input": old}}},
+            )
+            cloth = dict(xf=None, fields={n: old for n in names})
+            evidence = nc.editable_serialization_evidence(
+                converted, capture, cloth, _make_morph(), [dict(slider=n) for n in names],
+            )
+            empty, different = evidence["sliders"]
+            self.assertTrue(evidence["writer_reader_transforms_match"])
+            self.assertTrue(empty["writer_skips_empty"])
+            self.assertTrue(empty["authored_payload_matches"])
+            self.assertIsNone(empty["expected_payload_matches"])
+            self.assertFalse(different["writer_skips_empty"])
+            self.assertFalse(different["expected_payload_matches"])
+            self.assertEqual(different["expected_only_indices"], 1)
+            self.assertEqual(different["shared_local_max_error"], 0.5)
+            self.assertEqual(different["expected_roundtrip_max_error"], 0.0)
+            self.assertEqual(different["disk_reconstruction_max_error"], 0.0)
+
     def test_signed_weighted_cancellation_before_norm(self):
         with TemporaryDirectory() as tmp:
             u_dir = Path(tmp) / "untraced"
@@ -599,6 +635,7 @@ class TestNativeCorrection(unittest.TestCase):
                 "t_active": tris.copy(),
                 "zap": np.zeros(3, dtype=bool),
                 "fields": {"GenA": delta.copy()},
+                "xf": None,
             }
             part_ok = {"v": verts.copy(), "t_active": tris.copy(), "fields": {}}
             info = {"sliderset": "TestSet"}
@@ -624,8 +661,13 @@ class TestNativeCorrection(unittest.TestCase):
             # 4. Editable parity failure (> TOL on disk vs observed)
             cloth_bad_disk = dict(cloth_ok, fields={"GenA": delta * 2.0})
             with patch.object(nc.native, "load_outfit", return_value=(cloth_bad_disk, [part_ok], info)):
-                with self.assertRaisesRegex(ValueError, "Editable serialization parity failure"):
+                with self.assertRaisesRegex(nc.EditableSerializationParityError, "Editable serialization parity failure") as err:
                     nc.run(u_dir, t_dir, make_capture(), None, None, _make_morph(), _make_metrics(), _clean_judge, {})
+                report = err.exception.diagnostics
+                self.assertTrue(report["traced_untraced_byte_parity"]["passed"])
+                field = report["editable_serialization"]["sliders"][0]
+                self.assertTrue(field["expected_payload_matches"])
+                self.assertGreater(field["disk_reconstruction_max_error"], 0.0)
 
             # 5. Judge NaN abort
             def nan_judge(sg_eval, posed, surf, rest, oracle, scoring, pose_key):

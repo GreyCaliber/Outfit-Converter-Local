@@ -12,6 +12,8 @@ H9b remains production. P10d is the latest completed native experiment. It teste
 
 The working hypothesis is that some converter-generated corrections accumulate or conflict across shared sliders. The actual OBody + WinterWeight stack, including signed weights and values above 1, is required. Choose any rewrite scope after a harmful stage is isolated and reproduced.
 
+The first P11b Blades T4 run passed the traced/untraced block comparison, then stopped on observer-to-disk mismatches for `Belly`, `BigBelly`, and `RibsMore_v2`. The owner can rerun Blades T4 with the added diagnostics. The failure summary now compares the expected and actual OSD payloads before temporary outputs are removed. See the [run history and command](docs/WS5_EXPERIMENT_HISTORY.md#reproducing-the-p11b-blades-t4-check).
+
 ## Working rules
 
 - Use [`ws5/solver-v2-prototype`](https://github.com/GreyCaliber/Outfit-Converter-Local/tree/ws5/solver-v2-prototype). H9b on main is engine `ac79f3`, canary `ws4_h9b_cord_z_guard_20261215_132621_777_p13416`, fingerprint `5f532ce1a946`. The shadow harness uses observer-aware engine `5bd0c127821a`. Verify replay parity, judge, config, and inputs before comparing.
