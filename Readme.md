@@ -41,7 +41,7 @@ Use a script's `--help` for its flags. Current config values, judge thresholds, 
 - **WinterWeight (`WG`) Additive Presets** (`(HXR) WBB ASTM WGXXL1.2.xml`, `(HXR) WBB ASTM WGXXL PLUS XL.xml`): In-game, WW **adds** `scale * WG` **on top of** the active OBody base (`stack_preset_xml` + `stack_scale`). `Converter.resolve_stress_poses` merges `base + stack_scale * WW` into a single dict:
   - `WinterOnBustier` (`BustierXL + t * WGXXL1.2`, calibrated at **`t = 0.70`**): `Breasts` `1.53 -> 3.357` (`t=1.0: 4.14`), `BreastsSmall` `-1.20 -> -3.44` (`t=1.0: -4.40`), `BreastsNewSH` `1.30 -> 2.805` (`t=1.0: 3.45`), `BreastCenter` `1.00 -> 1.728` (`t=1.0: 2.04`).
   - `PlusOnBaphomet` (`Baphomet Body Plus + t * WGXXL PLUS XL`, calibrated at **`t = 0.75`**): `Breasts` `1.50 -> 2.3625` (`t=1.0: 2.65`), `BreastsSmall` `-0.50 -> -1.625` (`t=1.0: -2.00`), `BreastsNewSH` `0.50 -> 1.25` (`t=1.0: 1.50`), `BreastCenter` `0.00 -> 0.75` (`t=1.0: 1.00`).
-  - **Do not remove `stack_preset_xml` or clamp slider values `> 1.0`**—these combined weights are real in-game behavior.
+- **Preserve `stack_preset_xml` and the full signed slider weights, including values above 1.0.** These combined weights reproduce real in-game behavior. WS5 is investigating extra displacement from converter corrections under those loads. For other gameplay setups, see the [preset compatibility note](User%20Doc/Usage.txt).
 - **PlusXL Injected Sliders:** PlusXL uses WG/SSBBW sliders from `REF_BODY_OSP_PATH` (`DevourmentSE - 3BAv2`) missing from stock 3BA outfits; the converter must inject and conform them cleanly.
 - **Validation Preview Note (`Bench.py validate`):** `--preset-xml "(HXR) WBB ASTM WGXXL1.2.xml"` previews that XML standalone (`100%`), whereas `--preset WinterOnBustier` evaluates the stacked `BustierXL + 0.70 * WGXXL1.2` pose.
 
@@ -89,4 +89,4 @@ Use a script's `--help` for its flags. Current config values, judge thresholds, 
 
 ## 6. Solver status
 
-H9b is the production comparator. WS5 evaluates constrained repairs in shadow mode on the experimental branch. See the [handoff](AGENT_HANDOFF.md) for the current checkpoint, the [execution plan](DV%20Outfit%20Converter%20-%20Agent%20Execution%20Plan.md) for completed and deferred work, and the [WS5 history](docs/WS5_EXPERIMENT_HISTORY.md) for run details.
+H9b remains in production. The P10 repair series ended at P10d after it failed the native geometry gates. WS5's next task is P11a, a diagnostic for single-slider corrections and stretch limiting in the original morph engine. The findings will determine whether to replace any solver stage. See the [current checkpoint](AGENT_HANDOFF.md), [Gemini implementation brief](docs/GEMINI_WS5.md), [execution plan](DV%20Outfit%20Converter%20-%20Agent%20Execution%20Plan.md), and [experiment history](docs/WS5_EXPERIMENT_HISTORY.md).

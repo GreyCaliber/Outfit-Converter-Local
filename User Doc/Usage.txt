@@ -13,6 +13,16 @@ LAUNCHERS
 
 Run commands from the repository root. Use --help for the full flags.
 
+PRESET COMPATIBILITY
+  This converter is tuned for WinterWeight and Devourment. WinterWeight adds
+  its slider values to the active OBody preset. Combined weights can exceed
+  100% or be negative. Keep those values intact to reproduce in-game poses.
+
+  If you use a different setup, review STRESS_PRESETS and the reference body
+  in Config.py before converting. Check the fit with the combinations you
+  actually use. Corrections for extreme stacked poses may affect fit even
+  when you use only a base preset.
+
 1. OUTFIT CONVERSION PIPELINE (Converter.py)
 --------------------------------------------------------------------------------
 Note: Close MO2 before running if AUTO_ENABLE_IN_MO2 = True.

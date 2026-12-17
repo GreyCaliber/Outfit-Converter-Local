@@ -1,6 +1,6 @@
 # DV Outfit Converter --- SolverV2 Technical Specification
 
-**Status:** Original WS5 design specification; isolated Stage A1 prototype and Stage A2 shadow diagnostics exist, production adoption pending\
+**Status:** Historical WS5 design specification. H9b remains in production. The current investigation starts with the original morph engine's single-slider corrections. See the [Gemini brief](docs/GEMINI_WS5.md).\
 **Scope:** Additive, flag-gated prototype\
 **Primary implementation target:** `SolverV2.py`\
 **Integration point:** `Converter.py`\
