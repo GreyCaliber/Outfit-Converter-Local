@@ -10,9 +10,8 @@ LAUNCHERS
                                [8] Rerun last  [9] Clean SliderGroups
                                [A] Deploy followers  [B] List SliderSets
                                [C] Bench run  [D] Bench compare  [E] Golden check
-  pasta.bat                    Runs commands pasted below ":: PASTE_BELOW" in
-                               parallel (up to 4 at once).
 
+Run commands from the repository root. Use --help for the full flags.
 
 1. OUTFIT CONVERSION PIPELINE (Converter.py)
 --------------------------------------------------------------------------------
@@ -49,10 +48,10 @@ Note: Build "DevourmentSE - 3BAv2" in BodySlide with "Build Morphs" checked firs
       Originals are backed up as *.dv_bak.
 
 Deploy built body/hands/feet + .tri morphs to one follower mod:
-  py -3 Tools.py deploy-followers "<FollowerModFolder>"
+  py -3 tools\Tools.py deploy-followers "<FollowerModFolder>"
 
 Scan and deploy to every standalone follower mod in MODS_DIR:
-  py -3 Tools.py deploy-followers --scan-all
+  py -3 tools\Tools.py deploy-followers --scan-all
 
 Flags:
   --source "<dir>"             Explicit folder containing femalebody_0.nif/.tri
@@ -63,75 +62,67 @@ Flags:
 3. MOD & SLIDERGROUP MAINTENANCE PIPELINE (Tools.py)
 --------------------------------------------------------------------------------
 Remove deleted SliderSets from a mod's SliderGroups/*.xml:
-  py -3 Tools.py clean-groups "<ModFolder>" [--dry-run]
+  py -3 tools\Tools.py clean-groups "<ModFolder>" [--dry-run]
 
 Re-convert only the outfits still kept in SliderGroups (fresh from original):
-  py -3 Tools.py reconvert "<ConvertedOrOriginalMod>" [--resume] [--no-stress] [--only-osp "<substr>"] [--profile]
+  py -3 tools\Tools.py reconvert "<ConvertedOrOriginalMod>" [--resume] [--no-stress] [--only-osp "<substr>"] [--profile]
 
 Print paste-ready SliderSet names from an .osp (for .dv_bench/test_pack.json):
-  py -3 Tools.py slidersets "<path\to\file.osp>" [...]
+  py -3 tools\Tools.py slidersets "<path\to\file.osp>" [...]
 
 
 4. DISTORTION & MESH DIAGNOSTIC PIPELINE (Debug.py)
 --------------------------------------------------------------------------------
 Rank converted shapes by smeared tris, crushed tris, and stretched edges:
-  py -3 Debug.py shapes "<ModOrOsp>"
+  py -3 tools\Debug.py shapes "<ModOrOsp>"
 
 Compare normal converted mod vs its --test-copy NoStress build:
-  py -3 Debug.py shapes "<ModOrOsp>" --compare-nostress
+  py -3 tools\Debug.py shapes "<ModOrOsp>" --compare-nostress
 
 Compare two specific mods:
-  py -3 Debug.py shapes "<ModA>" --compare "<ModB>"
+  py -3 tools\Debug.py shapes "<ModA>" --compare "<ModB>"
 
 Export worst posed shapes as .obj files for Outfit Studio / Blender:
-  py -3 Debug.py shapes "<ModOrOsp>" --obj "<ExportFolder>"
+  py -3 tools\Debug.py shapes "<ModOrOsp>" --obj "<ExportFolder>"
 
-Flags for "shapes":
-  --raw                        Analyse exact path given (do not redirect to DV copy)
-  --pose <Name>                Preset from Config.STRESS_PRESETS (default HyperBody)
-  --preset-xml "<xml>"         Custom preset XML path or filename
-  --preset-name "<name>"       Preset name inside --preset-xml
-  --scale <float>              Weight multiplier (default 1.0)
-  --only-osp "<substr>"        Filter .osp files (repeatable)
-  --top <N>                    Number of shapes to list (default 15)
-  --include-body               Include body-like shapes
-  --csv "<file.csv>"           Write full metrics table to CSV
+All shape filters and export flags:
+  py -3 tools\Debug.py shapes --help
 
 Low-level single-outfit probes (against Config/Debug target outfit):
-  py -3 Debug.py list [filter]
-  py -3 Debug.py t3 [sliderset]
-  py -3 Debug.py shape [sliderset]
-  py -3 Debug.py trace [sliderset]
-  py -3 Debug.py visual [sliderset]
-  py -3 Debug.py clamp [sliderset]
+  py -3 tools\Debug.py list [filter]
+  py -3 tools\Debug.py t3 [sliderset]
+  py -3 tools\Debug.py shape [sliderset]
+  py -3 tools\Debug.py trace [sliderset]
+  py -3 tools\Debug.py visual [sliderset]
+  py -3 tools\Debug.py clamp [sliderset]
 
 
 5. BENCHMARK & VERIFICATION PIPELINE (Bench.py)
 --------------------------------------------------------------------------------
 Reconvert test pack into an isolated run folder and score it:
-  py -3 Bench.py run [--mode fast|full] [--preview] [--enable-mo2] [--keep-converted]
+  py -3 bench\Bench.py run [--mode fast|full] [--preview] [--enable-mo2] [--keep-converted]
 
 Score already-converted outfits without reconverting (read-only):
-  py -3 Bench.py scan [--target "<ModFolder>"] [--mode fast|full]
+  py -3 bench\Bench.py scan [--target "<ModFolder>"] [--mode fast|full]
 
 Compare latest run against accepted baseline (or two specific runs):
-  py -3 Bench.py compare [run_a] [run_b] [--json "<out.json>"]
+  py -3 bench\Bench.py compare [run_a] [run_b] [--json "<out.json>"]
 
 Save a run as the new baseline (interactive terminal; prompts to type ACCEPT):
-  py -3 Bench.py accept [run_id|latest] --human-confirm
+  py -3 bench\Bench.py accept [run_id|latest] --human-confirm
 
 Compare judge verdicts against .dv_bench/visual_labels.json:
-  py -3 Bench.py validate --init-template
-  py -3 Bench.py validate [--labels "<file>"] [--target "<ModFolder>"] [--export-obj "<dir>"]
+  py -3 bench\Bench.py validate --init-template
+  py -3 bench\Bench.py validate [--labels "<file>"] [--target "<ModFolder>"] [--export-obj "<dir>"]
 
 Manage test pack and run cache:
-  py -3 Bench.py add "<path\to\file.osp>" [...]
-  py -3 Bench.py prune [--keep-runs N]
+  py -3 bench\Bench.py add "<path\to\file.osp>" [...]
+  py -3 bench\Bench.py prune [--keep-runs N]
 
 Golden byte-identity & determinism checks:
-  py -3 Bench.py golden record [--osp "<path>"] [--sliderset "<name>"] [--name default] --human-confirm
-  py -3 Bench.py golden check [--name default]
-  py -3 Bench.py golden verify-determinism [--osp "<path>"] [--sliderset "<name>"]
+  py -3 bench\Bench.py golden record [--osp "<path>"] [--sliderset "<name>"] [--name default] --human-confirm
+  py -3 bench\Bench.py golden check [--name default]
+  py -3 bench\Bench.py golden verify-determinism [--osp "<path>"] [--sliderset "<name>"]
 
 Run unit test suite:
   py -3 -m unittest discover -s tests -v

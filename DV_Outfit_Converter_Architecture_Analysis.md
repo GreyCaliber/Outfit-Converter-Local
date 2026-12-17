@@ -6,8 +6,8 @@
 **Integration point:** `Converter.py`\
 **Planned default:** `Config.SOLVER_V2 = False` (production flag/integration not adopted)
 
-For the actual current implementation, results and pending P9b run, see
-[AGENT_HANDOFF.md](AGENT_HANDOFF.md), the [execution plan](DV%20Outfit%20Converter%20-%20Agent%20Execution%20Plan.md) and the [WS5 experiment history](docs/WS5_EXPERIMENT_HISTORY.md). This document retains the design target, not a claim that all requirements are implemented.
+For the current implementation and results, see
+[AGENT_HANDOFF.md](AGENT_HANDOFF.md), the [execution plan](DV%20Outfit%20Converter%20-%20Agent%20Execution%20Plan.md) and the [WS5 experiment history](docs/WS5_EXPERIMENT_HISTORY.md). This document records the original design target.
 
 ------------------------------------------------------------------------
 

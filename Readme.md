@@ -4,65 +4,34 @@
 
 ## 1. Environment & Commands
 - **Stack:** Windows, MO2, Python 3.10+ (`numpy`, `scipy`), `io_scene_nifly` (+ native DLLs in `io_scene_nifly/pyn`).
-- **Base Dir:** `D:\Modlists\Tools\Outfit Converter`
+- Run commands from the repository root. See the [user command guide](User%20Doc/Usage.txt).
 - **Unit tests:** `py -3 -m unittest discover -s tests -v`
 - **Golden byte-identity check:** `py -3 bench\Bench.py golden check`
 - **Bench run (fast):** `py -3 bench\Bench.py run --mode fast --zaps active` *(add `--preview` to refresh `[NoDelete] DV Bench Preview`)*
 - **Bench weight sweep:** `py -3 bench\Bench.py sweep [--bases BustierXL,PlusOnBaphomet,WG1.2Only,PlusXLOnly] [--steps 0.1] [--target DIR] [--convert]`
 - **Bench compare:** `py -3 bench\Bench.py compare [run_a] [run_b]` *(accepted baseline: `latest` or `baselines/fast.json`; legacy comparator: `baselines/fast_v12_legacy.json`)*
 - **WS4 canary sweep:** `py -3 tools\ws4_canary.py --tag <tag> --hypothesis "<text>"`
-- **Refresh rolling status:** `py -3 tools\update_docs.py`
+- **Generate local rolling status:** `py -3 tools\update_docs.py`
 - **Bench read-only scan:** `py -3 bench\Bench.py scan --target "D:\Modlists\JOJ\mods\[NoDelete] DV Bench Preview"`
 - **Canary convert:** `py -3 Converter.py <mod_or_osp> --only-sliderset <name> --no-mo2 --no-last-run --out <dir>`
 - **Distortion probe:** `py -3 tools\Debug.py shapes <mod_dir> --pose BustierXL --top 10`
 
 ---
 
-## 2. Repo Map & Script Summaries
+## 2. Repository map
 
-### Core Solver & Config
-- **`Config.py`** — Paths (`REF_BODY_OSP_PATH`, `MODS_DIR`, `MO2_EXE_PATH`), keyword filters (`IGNORE_SLIDER_KEYWORDS`, `UPGRADE_EXISTING_KEYWORDS`, `BODY_SHAPE_KEYWORDS`), tolerances (`PENETRATION_MARGIN=0.46`, `SINGLE_SLIDER_MARGIN=0.06`, `STRETCH_LIMIT_RATIO=1.8`, `ENABLE_COARSE_STRETCH_FIX=False`, `ENABLE_CLOSED_CHARM_FIX=True`, `KNOT_MAX_FORWARD=4.0`, `DEBUG_SPIKE_DIAG=True`, `SPLIT_UNBACKED_OSD_CHAINS=True`), and `STRESS_PRESETS`.
-- **`Converter.py`** — Workspace staging (`_WorkOSPs`/`_done`, `.dv_old` rollback), parallel per-`SliderSet` op-replay, 2-round stress calibration + `FinalCheck`, `SliderGroups` rebuild, MO2 `modlist.txt` update.
-  - CLI: `py -3 Converter.py [mods_or_osps...] [--no-stress] [--out DIR] [--only-osp SUBSTR] [--test-copy] [--profile] [--rerun] [--no-mo2] [--no-last-run] [--only-sliderset NAME]`
-- **`MorphEngine.py`** — NIF/OSD I/O, `ReferenceSliderLibrary` (welded extremity rims, chest forward dir), `MorphConformEngine` (4-NN + barycentric surface-frame binding, single-slider conform with `base_signed` clearance cap, Pass A/B/C/D pushout, tubular coupling, harmonic cleavage strap bridge, midline X-clamp, rigid charms, stretch & spike limiters).
+| Area | Source |
+| ---| ---|
+| Conversion and MO2 staging | `Converter.py`, `Config.py`, `DV Tools.bat` |
+| NIF/OSD geometry, binding, and deformation | `MorphEngine.py`, `io_scene_nifly/` |
+| Independent judge and bench commands | `bench/Metrics.py`, `bench/Bench.py`, `bench/Report.py` |
+| Bench inputs and evidence | `.dv_bench/test_pack.json`, visual labels, baselines, golden hashes, and experiment ledger |
+| Maintenance and diagnostics | `tools/Tools.py`, `tools/Debug.py`, `tools/ceiling.py`, `tools/ws4_canary.py` |
+| WS5 shadow experiments | `SolverV2.py`, `tools/ws5_probe.py`, and the [WS5 history](docs/WS5_EXPERIMENT_HISTORY.md) |
 
-- **`SolverV2.py`** — Isolated joint per-slider/per-vertex constrained projection prototype. Not an adopted production solver.
+The test pack defines scoring for bench runs and scans. Visual validation uses the visibility tolerance in `bench/Metrics.py`. See G9 before comparing these results. Bench `fast` and `full` scaling applies to the combined pose. The `sweep` command uses the additive model below.
 
-### Judge, Benchmarks & Reporting (`bench/`)
-- **`bench/Metrics.py`** (`JUDGE_VERSION="1.4"`) — **Independent geometry judge** (pure `numpy`/`scipy`; never imports `MorphEngine`, `Converter`, `Config`, or `pynifly`). Computes chunked (`4096`) signed-distance queries, rest-state oracle (`DEFAULT_EPS_REST=0.05` + `outer_cloth_verts` inward-lining exclusion when `>= 75%` inward-facing and `< 1.0u` from outer cloth), confirmed/suspect penetration, `DEFAULT_VISIBILITY_EPS=0.06`, cross-region overhang (`DEFAULT_OVERHANG_DZ=8.0` -> `pen_overhang`), adaptive barycentric face sampling (`<= 1.5u`), folds (`compute_folds`, `min_dev=0.75`), spikes (`compute_spikes`: `dev >= 3.0` + `>= 2` edges `> 4.0u & > 3.0x`, or corner `dev >= 2.5` + `>= 2.5u & >= 6.0x`), `smear` (`aniso > 4.0`), `crush` (`s_min < 0.2`), `body_poke` (`_body_poke_mask`: `interior > 0.02`, `bn_dot > 0.25`, `sd > eps`, `dists < 2.5`), and `landmark_label` (`0.68` chest/waist cutoff).
-- **`bench/Bench.py`** — Isolated test-pack runner (`.dv_bench\test_pack.json`), zap-aware scorer (`BuildSelection.xml` + `.osp` defaults), continuous WW `sweep` (`t = 0.0..1.0`), preview builder, `validate`, and `golden` hash harness.
-  - `MODE_FACTORS`: `fast=(1.0,)`, `full=(0.25, 0.50, 0.75, 1.0)` — scales the entire combined `pose["weights"]` dict (base + WW together).
-  - `validate`: evaluates `visual_labels.json` at `(1.0, 0.75, 0.50, 0.25)` using `eps = Metrics.DEFAULT_VISIBILITY_EPS` (`0.06`), `_judge_clip_label` (`clean` / `minor <= 1.5% or maxD <= 0.35` / `clipping`), and `_judge_distort_label` (`spiky` if `spike_verts > 0 or wEdge >= 8.0 or smear% >= 30`, `minor` if `crush >= 15 or smear% >= 12 or wEdge >= 4.0`, else `clean`).
-  - `run [--mode fast|full] [--zaps active|all|zapped] [--preview] [--enable-mo2] [--keep-converted]`
-  - `scan [--target MOD_DIR] [--mode fast|full] [--zaps active|all|zapped]`
-  - `compare [run_a] [run_b] [--json OUT]` | `accept [run_ref=latest] --human-confirm` | `add <osp_path...>` | `prune [--keep-runs N]`
-  - `validate [--labels PATH] [--target MOD_DIR] [--zaps active|all|zapped] [--pick] [--count N] [--preset NAME] [--preset-xml XML] [--init-template] [--force] [--export-obj DIR]`
-  - `golden <record|check|verify-determinism> [--osp PATH] [--sliderset NAME...] [--name default] [--human-confirm] [--allow-coarse-stretch]`
-- **`bench/Report.py`** — Pure stdlib + `Config` (no `numpy`/`scipy`). SHA-256 fingerprints (`engine_hash`, `config_hash` covering `RESULT_CONFIG_KEYS` + resolved preset weights, `inputs_hash`, `judge_hash`), finding IDs (`mod/osp/sset/shape/pose/cluster`), identical-mesh grouping (`(mesh_hash, delta_hash)`), `<=60`-line summary & Compare v2 gates (permanent sig deltas `>= 5%/3v`, `maxD >= 0.25`, `crush >= 10%/2t`, `spike_verts`; temp caps `BVore=(5.0,13%)`, `DevourmentBelly=(20.0,29%)`), `experiments.jsonl` logger.
-
-### Unit Tests (`tests/`) & Bench Artifacts (`.dv_bench/`)
-*(Summary kept here so routine edits don't require re-uploading `tests/` or `.dv_bench/` JSONs.)*
-- **`tests/test_metrics.py`** — AST check banning `pynifly`/`MorphEngine`/`Converter`/`Config`/`pyn` imports in `Metrics.py`; tests `unique_edges`, sphere shell growth, centroid+`body_poke` on coarse tris, inner-lining oracle exclusion (`outer_cloth_verts`), tube strap, concave V-notch `suspect` vs `confirmed`, distortion/float/grow/`mid_cross`, chunked bit-identity, and **hardcodes `Metrics.JUDGE_VERSION == "1.4"`** (update when bumping version).
-- **`tests/test_reporting.py`** — AST check banning `numpy`/`scipy`/`pynifly`/`MorphEngine`/`Converter` in `Report.py`; tests `STRESS_PRESETS` fingerprinting, finding IDs, 60-line summary cap/determinism, Compare v2 regressions, and `experiments.jsonl` roundtrip.
-- **`tests/test_bench.py`** — Tests `accept` TTY + `--human-confirm` + `ACCEPT` guards, `compare` exit code `1` on regression, batch merging, `add`, and `coll_*`/`VirtualGround` ignore patterns.
-- **`tests/test_bench_golden.py`** — Tests `hash_output_tree` (`.osp`/`.osd` only, skips `_WorkOSPs`), `compare_file_hashes`, and `golden` safety guards.
-- **`tests/test_tools.py`** — Tests `slidersets`, `clean-groups` (dry-run, parse-error safety, missing NIF), `deploy-followers`, and `reconvert`.
-- **`.dv_bench/test_pack.json`** — 9 OSPs (`Nordic Carved`, `Nord Plate`, `Blades Armor`, `Queen Marika's Dress` [filtered], `Imperial Light`, `Steel Pauldron` [filtered], `Imperial Medium`, `DX Cassandra Frost Witch`, `Wench dress 4`), `default_mode="fast"`, `scoring: {contact_r: 4.0, eps: 0.001, eps_rest: 0.05, float_margin: 1.5}`. *(Note: `run`/`scan` use `eps=0.001` from `test_pack.json`, whereas `validate` uses `Metrics.DEFAULT_VISIBILITY_EPS=0.06` -> Gate `G9`.)*
-- **`.dv_bench/visual_labels.json` & `visual_labels_extra.json`** — Visual ground-truth sets (`WGXXL1.2.xml` standalone & stacked controls): clean controls (`WenchChest`, `QueenMarika_Dress_ClothInside`, `QueenMarika_Dress_Neck`, `Tas 1 main`), minor/clean (`Cloak-main`, `Imp Med Cloak-upper`, `T4`), spiky/clean (`Imp Light Cloak-upper`, `T1-strap`, `B1`, `Tas1`), bad (`Breastplate (Bouncy)`).
-- **`.dv_bench/` layout:** `baselines/fast.json`, `golden/default.json` (TEWOBA `Imp Light`, requires `ENABLE_COARSE_STRETCH_FIX=False` unless `--allow-coarse-stretch`), `runs/<run_id>/`, `ceiling_latest.json`/`.txt`, `status.md`, `experiments.jsonl`.
-
-### Maintenance, Diagnostics & Launchers
-- **`tools/ws5_probe.py`** — Shadow-only solver and upstream replay harness. See the handoff for replay commands.
-- **`tools/ws5_upstream.py`**, **`tools/ws5_native.py`** — H9b replay, stress tracing and native disk geometry reconstruction.
-- **`tools/ws5_surface_audit.py`**, **`tools/ws5_native_audit.py`**, **`tools/ws5_native_context.py`**, **`tools/ws5_native_endpoint.py`** — Reference/native visibility, fixed-field parity and P9a/P9b diagnostic replays. Matching synthetic tests live in `tests/`.
-- **`tools/Tools.py`** — `clean-groups`, `reconvert`, `deploy-followers`, `slidersets`.
-- **`tools/Debug.py`** — `shapes` distortion ranker + probes (`list|t3|shape|trace|visual|clamp`).
-- **`tools/ceiling.py`** — WS3 feasibility ceiling probe (`posed hit_fn` outward push + tube coupling), writing `.dv_bench/ceiling_latest.json`/`.txt`.
-- **`tools/ws4_canary.py`** — Isolated WS4 canary converter + continuous sweep scorer + Compare v2 against baseline sweep, appending runs to `.dv_bench/experiments.jsonl`.
-- **`tools/update_docs.py`** — Regenerates `.dv_bench/status.md` from config flags, baselines, golden status, ceiling counts, and `experiments.jsonl`.
-- **`Common.py`** — Shared stdlib helpers (`clean_path_arg`, `parse_xml_safe`, `write_obj`, `save_last_run`/`load_last_run`, `get_mo2_modlist`).
-- **`DV Tools.bat` / `AblatePack.bat`** — Interactive menu (`1`–`9`, `A`–`E`) and 4-mode ablation runner writing `.dv_bench\ablate_latest.txt`.
-- **`.dv_last_run.json`** — Last `Converter.py` / `reconvert` argv for `--rerun`.
+Use a script's `--help` for its flags. Current config values, judge thresholds, and test coverage live in their source files.
 
 ---
 
@@ -118,31 +87,6 @@
 
 ---
 
-## 6. Current Solver State & Diagnostic Findings
+## 6. Solver status
 
-### Completed & Current Workstreams
-- **WS0 (Audit & Reconciliation):** Cleanly reconciled. Golden check passes (`match=True`). `ENABLE_COARSE_STRETCH_FIX = False` kept in `Config.py`.
-- **WS1 (Judge 1.3 -> 1.4 Calibration):** Calibrated adaptive barycentric triangle face sampling (`<= 1.5u` on `> 2.5u` tris), `compute_folds` (`min_dev = 0.75`), and `_body_poke_mask` `overhang_dz = 8.0` in `1.3`; bumped to **`JUDGE_VERSION = "1.4"`** with `outer_cloth_verts` inward-lining exclusion (`inward_frac >= 0.75` and `>= 75%` within `1.0u` of outer cloth) so hidden linings (`QueenMarika_Dress_ClothInside`) are not falsely flagged.
-- **WS2 (Continuous Weight Sweep):** `Bench.py sweep` runs continuous `base + t * WW` sweeps (`t = 0.0..1.0` in `0.1` steps) on `BustierXL` and `PlusOnBaphomet` (with `WG1.2Only` and `PlusXLOnly` diagnostic views). Baseline sweep `sweep_20261212_214958_812_p24760` (582.2s, `fp=bfe5bcaff704`).
-- **WS3 (Feasibility Ceiling):** `tools/ceiling.py` implemented and verified (`ws3_ceiling_20261213_194756`, `742.3s`, `fp=ac728dbc1a25`): **`fixable=4 | mesh-limited=10 | needs-geometry=33`** across 47 grouped shapes (`1.4` judge). Confirmed coarse domes/arm-zones and `mesh-limited` candidates (`Gorget`, `Cloak-main`, `T1-nips`, `G1`, `Tas 1 main/cloth`, `WenchChestTrans`).
-- **WS4 (Phase 4 Completion):** Closed with owner-approved deferral; evaluated via `tools/ws4_canary.py` (35 grouped canary shapes across `Blades`, `Steel Pauldron`, `Wench dress 4`, `Imperial Light`, `Nordic Carved`, `Queen Marika's Dress`).
-  - **Landed in `MorphEngine.py` (canary-verified, 0 regressions):**
-    - Removed duplicate unfiltered Pass C loop in `_compute_pushout_vector` (`ws4_h0`).
-    - Added inverted-normal guard (`inv_n`) in `_transport_binding_delta` (`MorphEngine.py`).
-    - Feathered `in_cleav_corridor` X-taper in `_compute_pushout_vector`.
-    - Restricted Case 2 vertical strap `ramp_m` in `apply_cleavage_corridor_bridge` to front torso (`armor_verts[:, 1] >= 1.5`) (`ws4_h8_ramp_front`, `fp=e1793fb0d927`).
-    - Guarded Case 4 `cord_m` in `apply_cleavage_corridor_bridge` with `(is_rib or (isl_size <= 160 and float(rz_full.max()) >= 92.5))` (`ws4_h9b_cord_z_guard`, `fp=5f532ce1a946` vs `ws4_h8_ramp_front`: `35/35 Same, 0 Reg`; fixes `Blades / Abs 3 Upper` `v239` `7.62u` tear cleanly).
-  - **Evaluated & reverted (do not repeat):** H1–H5, H7, H9, `ws4_h10_single_tube_smooth` (gating couples + un-restored push smoothing; 4 better, 26 regressions), H11 (`ws4_h11_outlier_inward_guard`: `base_signed` floor froze hovering-plate outliers, 15+ shape regressions), and H12/H12b/H12c (`_limit_pose_spikes` retry in stress calibration; cross-pose shared slider mutations caused `Reg: 10..23`). All reverted cleanly to H9b (`ws4_h9b_cord_z_guard`, `fp=5f532ce1a946`).
-  - **Active systemic root causes & diagnostic findings:**
-    - `Pass T` underside coupling investigation (`B2` `40->86` badEdges, `Abs 3 Upper` `158->172`, `B4` 1.73u max depth): `Pass T` hardcodes `0.03u` clearance with `min_dot = 0.10, min_bound_dot = -0.10`. Because `disp_thresh = 0.10` fires even when local displacement is tiny (`0.11u`), any inner-wall vertex near or touching skin at rest triggers `Pass T` across 40–80 upgradeable sliders (`T1-strap`: 43 hits, `S1L`: 49 hits, `B4`: 56 hits, `B2`: 79 hits). Constructive stacking accumulates `1.0–2.5u` of artificial outward push on inner walls. Diagnostic probes confirmed that gating `Pass T` off on single sliders (`PT_OFF`) or using net penetration (`NET_ONLY`) makes `S1L` 100% clean (`Conf 3->0, Poke 2->0, Fold 23->7`), drops `B4` max depth `1.73 -> 0.55` and spikes `3 -> 0`, and slashes `B2` spikes `61 -> 34–43`, but exposes latent body pokes on sparse overhanging straps (`T1-strap` `poke 0 -> 11` at `BustierXL@0.5`) that previously relied on accidental 43-slider stacking.
-    - Pre-stress Cleavage Canyon Spikes: `Breastplate (Bouncy)` already has 151 spikes (`max=15.2u` at `v391`/`v389`) in `0_PreStress` before stress calibration runs, because `Breasts`/`BreastsNewSH`/`BreastGravity2` pull the center sternum `-Y` into the cleavage canyon while cups expand `+Y`.
-    - Coarse-mesh inward over-smoothing (`Tas 1 back v148` at `SSBBW3`): `_smooth_delta_outliers` pulls curved coarse vertices from `+1.19` outside into `-1.11` skin, triggering large pushback while `max_edge_len=3.0` blocks feathering.
-
-### Deferred WS4 targets
-- **H11b (rejected):** Isolated guard `8c48db2c3ecb` (engine `536d96`) reduced total spikes 466→377 but regressed 23/35 shapes (0 better). H9b restored on main with exact engine `ac79f3`. Isolated implementation and dedicated guard tests remain on `ws4/isolate-h11b-skin-floor`. Owner approved closing WS4 with H12/H13 unresolved and beginning WS5 on 2026-12-16. H9b remains the comparison baseline.
-- **Subsequent Target (Target 2):** `Steel Pauldron / Breastplate (Bouncy)` Pass C `v437` (`+4.1u`) spike on `PlusOnBaphomet` and central tie spike.
-- **Pending Geometric Targets (Targets 3 & 4):** `Imperial Medium / Gorget` & `Blades / G1` collar tears (`z > z_max - 5.0` neck rim boundary), and `Imperial Light / Skirt` butt-cheek pokes (`112/150` back pokes on dense `1.73u` tris).
-
-### Current goal (WS5, experimental branch)
-
-WS5 tests constrained repairs in shadow mode. H9b remains production. See the [handoff](AGENT_HANDOFF.md) for the latest result and the [experiment history](docs/WS5_EXPERIMENT_HISTORY.md) for results and rerun commands.
+H9b is the production comparator. WS5 evaluates constrained repairs in shadow mode on the experimental branch. See the [handoff](AGENT_HANDOFF.md) for the current checkpoint, the [execution plan](DV%20Outfit%20Converter%20-%20Agent%20Execution%20Plan.md) for completed and deferred work, and the [WS5 history](docs/WS5_EXPERIMENT_HISTORY.md) for run details.

@@ -1,6 +1,8 @@
 
 # Visual Labels Guide (`Bench.py validate` / WP20)
 
+Run commands from the repository root.
+
 `.dv_bench/visual_labels.json` records what **you** actually see in BodySlide so we can check whether `Metrics.py` (the geometry judge) agrees with your eyes before tuning thresholds or marking outfits as hard cases.
 
 ---
@@ -9,14 +11,14 @@
 
 1. **Create the starter file** (only needed once):
    ```bat
-   py -3 Bench.py validate --init-template
+   py -3 bench\Bench.py validate --init-template
 
 (Pass --force if you ever want to overwrite an existing file with a fresh
 template.)
 
 2.  Inspect the outfits in BodySlide:
 
-      - Run py -3 Bench.py run --preview first if [NoDelete] DV Bench Preview
+      - Run py -3 bench\Bench.py run --preview first if [NoDelete] DV Bench Preview
         isn't up to date.
       - In BodySlide, filter by group DV Bench Preview and pick the preset you
         want to check.
@@ -29,12 +31,12 @@ template.)
 
 4.  Run validation:
 
-    py -3 Bench.py validate
+    py -3 bench\Bench.py validate
 
     To also export posed cloth + body .obj files for visual side-by-side
     inspection in Outfit Studio / Blender:
 
-    py -3 Bench.py validate --export-obj .dv_bench\val_objs
+    py -3 bench\Bench.py validate --export-obj .dv_bench\val_objs
 
 JSON Fields
 
@@ -114,5 +116,5 @@ By default, validate loads outfits from [NoDelete] DV Bench Preview (if present)
 or from converted mod folders matching test_pack.json. To inspect a specific
 converted mod folder instead:
 
-py -3 Bench.py validate --target "D:\Modlists\JOJ\mods\[NoDelete] DV TAWOBA Replacer (3BA)"
+py -3 bench\Bench.py validate --target "D:\Modlists\JOJ\mods\[NoDelete] DV TAWOBA Replacer (3BA)"
 

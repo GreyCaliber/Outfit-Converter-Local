@@ -55,7 +55,7 @@ Prefer direct GitHub commits on the experimental branch; the owner uses GitHub D
      - `mesh-limited`: Clearing `margin` forces edge stretch `> 4.0` or causes severe distortion/tearing due to coarse mesh resolution or low vertex density.
      - `needs-geometry`: Cannot clear skin without extreme distortion (>12u push or normal inversion).
   4. Write `.dv_bench\ceiling_latest.txt`/`.json` and surface the proposed label in Bench summary (`fixable` is default; owner confirms Hard List `G3`).
-- **Acceptance:** Lives strictly outside `MorphEngine.py`; owner reviews and confirms labels on `>= 5` spot-checked shapes (`ws3_ceiling_20261213_194756`: `fixable=4 | mesh-limited=10 | needs-geometry=33`).
+- The ceiling probe lives outside `MorphEngine.py`. The owner reviews at least five spot-checked shapes before confirming labels. Run `ws3_ceiling_20261213_194756` took 742.3 s across 47 grouped shapes (fingerprint `ac728dbc1a25`), with 4 fixable, 10 mesh-limited, and 33 needing geometry changes.
 
 ### WS4. Phase 4 Completion (`MorphEngine.py`, Gate G6 — one hypothesis per run) (CLOSED WITH OPEN ISSUES — OWNER APPROVED DEFERRAL)
 **Goal:** Close remaining solver gaps (including `t = 1.0` sweep alignment and BodySlide-confirmed coarse/collar bugs).
@@ -72,7 +72,10 @@ Prefer direct GitHub commits on the experimental branch; the owner uses GitHub D
 - **Active Diagnostic Insights:**
   - `Pass T` underside coupling investigation: `Pass T` hardcodes `0.03u` clearance on every single slider; 40–80 sliders constructively stack `1.0–2.5u` of artificial push onto inner walls (`B2` 61 spikes, `Abs 3 Upper` 36 spikes, `B4` 1.73u max depth). Gating Pass T off (`PT_OFF`) or using net penetration (`NET_ONLY`) cleans `S1L` (`3->0`) and slashes `B2`/`B4` distortion, but reveals latent `needs-geometry` pokes on sparse overhanging straps (`T1-strap`).
   - Pre-stress Cleavage Canyon Spikes: `Breastplate (Bouncy)` already has 151 spikes (`max=15.2u` at `v391`/`v389`) in `0_PreStress` before stress calibration even runs, because `Breasts`/`BreastsNewSH`/`BreastGravity2` pull the center sternum `-Y` into the cleavage canyon while the cups expand `+Y`.
-- **Current Active Hypothesis & Targeted Steps:**
+  - Coarse-mesh oversmoothing on `Tas 1 back` v148 at `SSBBW3` pulled the corner from +1.19u clearance to −1.11u. Sparse long edges blocked feathering.
+  - Imperial Light Skirt had 112 of 150 back-poke witnesses on dense 1.73u triangles at PlusOnBaphomet. This remains deferred.
+  - [Original H12 probe logs](public/assets/aistudio/) capture the archived Steel Pauldron diagnostics.
+- **Closed and deferred targets:**
   1. **H11b:** closed, rejected. H9b remains the working baseline. Owner approved deferring remaining H12/H13 targets to WS5 on 2026-12-16.
   2. **H12 (Cleavage Canyon Bridge & Breastplate Pass C Mitigation — DEFERRED):** Address Case 3 cleavage bridge height limit (`cm_z.max() <= 98.0`) and Pass C `v437` (`+4.1u`) corner spike on `PlusOnBaphomet`.
   3. **H13 (Collar Rim Smoothing — DEFERRED):** Smooth the hard `can_push=False` cutoff at `z > z_max - 5.0` / `NECK` rim for `Imperial Medium / Gorget` & `Blades / G1`.
