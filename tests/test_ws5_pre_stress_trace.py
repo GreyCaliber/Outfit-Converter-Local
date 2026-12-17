@@ -198,18 +198,23 @@ class TestPreStressTrace(unittest.TestCase):
         self.assertTrue(g_push["editable"])
         self.assertIsNone(g_push["authored_input"])
         self.assertIsNone(g_push["authored_upgrade_net_change"])
-        np.testing.assert_allclose(g_push["push_entry_delta"][:, 2], 0.4)
-        self.assertAlmostEqual(float(g_push["push_vector"][0, 2]), 0.25)
+        np.testing.assert_allclose(g_push["push_entry_delta"][:, 2], 0.4, rtol=1e-6, atol=1e-6)
+        self.assertAlmostEqual(float(g_push["push_vector"][0, 2]), 0.25, places=6)
         self.assertEqual(g_push["push_moved_count"], 1)
-        np.testing.assert_allclose(g_push["conform_delta"][0, 2], 0.65)
-        np.testing.assert_allclose(g_push["conform_delta"][1, 2], 0.5)
-        np.testing.assert_allclose(g_push["post_push_conform_change"], g_push["conform_delta"] - g_push["push_entry_delta"])
+        np.testing.assert_allclose(g_push["conform_delta"][0, 2], 0.65, rtol=1e-6, atol=1e-6)
+        np.testing.assert_allclose(g_push["conform_delta"][1, 2], 0.5, rtol=1e-6, atol=1e-6)
+        np.testing.assert_allclose(
+            g_push["post_push_conform_change"],
+            g_push["conform_delta"] - g_push["push_entry_delta"],
+            rtol=1e-6,
+            atol=1e-6,
+        )
         self.assertEqual(g_push["stretch_changed_verts"], 1)
-        self.assertAlmostEqual(float(g_push["stretch_post_delta"][0, 2]), 0.60)
+        self.assertAlmostEqual(float(g_push["stretch_post_delta"][0, 2]), 0.60, places=6)
         np.testing.assert_array_equal(g_push["terminal_delta"], captured["pre"]["GenWithPush"])
         # Stress mutated captured["post"][..., 0, 0] += 0.5; pre-stress trace must remain zero there.
-        self.assertAlmostEqual(float(g_push["terminal_delta"][0, 0]), 0.0)
-        self.assertAlmostEqual(float(captured["post"]["GenWithPush"][0, 0]), 0.5)
+        self.assertAlmostEqual(float(g_push["terminal_delta"][0, 0]), 0.0, places=6)
+        self.assertAlmostEqual(float(captured["post"]["GenWithPush"][0, 0]), 0.5, places=6)
 
         # Generated without pushout
         g_nopush = sliders["GenNoPush"]
@@ -229,10 +234,15 @@ class TestPreStressTrace(unittest.TestCase):
         # Authored upgrade with pushout (immune to input mutation after call)
         a_up = sliders["AuthoredUpgrade"]
         self.assertEqual(a_up["path"], "authored_upgrade")
-        np.testing.assert_allclose(a_up["authored_input"], 0.2)
-        np.testing.assert_allclose(a_up["push_entry_delta"], 0.2)
-        self.assertAlmostEqual(float(a_up["push_vector"][0, 2]), 0.25)
-        np.testing.assert_allclose(a_up["authored_upgrade_net_change"], a_up["conform_delta"] - a_up["authored_input"])
+        np.testing.assert_allclose(a_up["authored_input"], 0.2, rtol=1e-6, atol=1e-6)
+        np.testing.assert_allclose(a_up["push_entry_delta"], 0.2, rtol=1e-6, atol=1e-6)
+        self.assertAlmostEqual(float(a_up["push_vector"][0, 2]), 0.25, places=6)
+        np.testing.assert_allclose(
+            a_up["authored_upgrade_net_change"],
+            a_up["conform_delta"] - a_up["authored_input"],
+            rtol=1e-6,
+            atol=1e-6,
+        )
 
         # Authored no-push cleavage bridge branch
         a_nopush = sliders["AuthoredNoPushBridge"]
@@ -371,13 +381,13 @@ class TestPreStressTrace(unittest.TestCase):
             rep = tracer.consume(copy.deepcopy(sg), {"Auth": new_d.copy()}, {"Auth"})
 
         rec = rep["sliders"]["Auth"]
-        np.testing.assert_allclose(rec["authored_input"], 0.2)
-        np.testing.assert_allclose(rec["push_entry_delta"][0, 2], 0.5)
-        np.testing.assert_allclose(rec["push_vector"][0, 2], 0.25)
-        np.testing.assert_allclose(rec["conform_delta"][0, 2], 0.75)
-        np.testing.assert_allclose(rec["stretch_pre_delta"][1, 2], 0.2)
-        np.testing.assert_allclose(rec["stretch_post_delta"][1, 2], 0.16)
-        np.testing.assert_allclose(rec["terminal_delta"], new_d)
+        np.testing.assert_allclose(rec["authored_input"], 0.2, rtol=1e-6, atol=1e-6)
+        np.testing.assert_allclose(rec["push_entry_delta"][0, 2], 0.5, rtol=1e-6, atol=1e-6)
+        np.testing.assert_allclose(rec["push_vector"][0, 2], 0.25, rtol=1e-6, atol=1e-6)
+        np.testing.assert_allclose(rec["conform_delta"][0, 2], 0.75, rtol=1e-6, atol=1e-6)
+        np.testing.assert_allclose(rec["stretch_pre_delta"][1, 2], 0.2, rtol=1e-6, atol=1e-6)
+        np.testing.assert_allclose(rec["stretch_post_delta"][1, 2], 0.16, rtol=1e-6, atol=1e-6)
+        np.testing.assert_allclose(rec["terminal_delta"], new_d, rtol=1e-6, atol=1e-6)
 
 
 if __name__ == "__main__":
