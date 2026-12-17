@@ -76,6 +76,11 @@ class TestProbe(unittest.TestCase):
                     self.assertEqual(error.exception.code, 2)
             with patch.object(sys, "argv", [*args[:-1],"*"]), self.assertRaises(SystemExit):
                 probe.main()
+            without_patch = [arg for arg in args if arg!="--native-patch-repair"]
+            with patch.object(sys, "argv", [*without_patch,"--native-patch-strain-guard"]):
+                with self.assertRaises(SystemExit) as error:
+                    probe.main()
+                self.assertEqual(error.exception.code, 2)
             fp.assert_not_called()
             with patch.object(sys, "argv", args), self.assertRaisesRegex(SystemExit, "Engine mismatch"):
                 probe.main()

@@ -20,6 +20,36 @@ FACES=np.array([[0,1,2],[0,2,3]])
 
 
 class NativePatchTests(unittest.TestCase):
+    def test_strain_retention_is_shared_across_sliders_and_group_vertices(self):
+        baseline=np.array([[0.,0.,0.],[1.,0.,0.],[0.,1.,0.]])
+        edges=(np.array([0,0]),np.array([1,2]))
+        group=np.array([0,1,0])
+        x=np.zeros((2,3,3))
+        x[0,group==0,1]=1.
+        x[1,group==0,1]=-.5
+        weights=np.array([[1.,0.],[0.,-4.]])
+        guarded,report=p.retain_under_strain(
+            x,group,weights,np.stack([baseline,baseline]),edges,np.array([1.5,1.]),
+            weights[0])
+        self.assertEqual(report["status"],"feasible")
+        self.assertEqual(report["before"]["distinct_edges"],1)
+        self.assertEqual(report["after"]["edge_pose_occurrences"],0)
+        np.testing.assert_allclose(guarded[:,0],guarded[:,2])
+        self.assertAlmostEqual(guarded[1,0,1],-.5*guarded[0,0,1])
+        self.assertGreater(guarded[0,0,1],.5)
+        self.assertLessEqual(np.linalg.norm(baseline[0]+np.array([0.,2*guarded[0,0,1],0.])-
+                                            baseline[1]),1.5)
+
+    def test_strain_zero_fallback_preserves_threshold_edge(self):
+        baseline=np.array([[[0.,0.,0.],[1.,0.,0.]]])
+        x=np.array([[[-1.,0.,0.],[1.,0.,0.]]])
+        guarded,report=p.retain_under_strain(x,np.arange(2),np.ones((1,1)),baseline,
+            (np.array([0]),np.array([1])),np.ones(1),np.ones(1),max_solves=0)
+        self.assertEqual(report["status"],"iteration_limit")
+        self.assertEqual(report["attempt_after"]["distinct_edges"],1)
+        self.assertEqual(report["after"]["distinct_edges"],0)
+        np.testing.assert_array_equal(guarded,np.zeros_like(x))
+
     def test_connected_witnesses_and_camera_direction(self):
         v=plane(0.)
         grid=p.grid_for([v])

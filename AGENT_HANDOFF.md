@@ -35,7 +35,8 @@ The complete chronological record, including failed trials, commands, run IDs an
 | P9a | Missing fixed weighted garment fields were identified as the dominant discrepancy for Cloak-main. Adding them to shadow context significantly improved native visibility at configured Plus, but geometry and tucked gates failed. Rejected. |
 | P9b | Raw replay reduced central burial but failed safety checks. Both protected candidates exceeded the serialized base drift limit and fell back to H9b before scoring. |
 | P9b1 | Group rollback cleared serialization. Both protected candidates failed the native guards. |
-| P10 | Direct native patch repair failed geometry guards. See section 4 for P10b, the next proposed experiment. |
+| P10 | Direct native patch repair failed geometry guards. |
+| P10b | Joint strain constraints prevented new threshold crossings. Worst-edge stretch and other geometry guards still failed. Keep H9b. |
 
 `SolverV2.py` exists as a standalone prototype; the planned production `SOLVER_V2` flag/integration is not an adopted path. Observer and probe are diagnostics only; actual converted output is H9b. No production behavior change has been authorized.
 
@@ -91,9 +92,17 @@ Reproduce P10 with the following command.
 python tools\ws5_probe.py --expect-engine 5bd0c1 --probe-osp "Bikini Rep-Imp Light" --probe-shape "Cloak-main" --native-patch-repair
 ```
 
-### Next proposed experiment — P10b
+### P10b rejected — keep H9b
 
-Astra plans and reviews. Delegate implementation and validation to separate agents. During the spatial solve, before rollback, assign each coupled movement group one retention factor in [0,1] shared across all its sliders. Across all 27 poses, for each edge passing at H9b, require the length of the H9b edge vector plus the difference of the two scaled endpoint displacements to stay within the existing strain threshold. Zero retention everywhere is feasible. Recheck incident edges after freezes and serialization. Reject residual violations and preserve all existing guards and per-shape fallback. Compare buried area and distinct new bad edges before and after repair per pass against P10. Keep iteration count fixed.
+Run `ws5_probe_20261217_123951_407_p22116` matched P10 fingerprint `141dffe30ff0` and H9b replay parity. One factor per coupled group scaled its corrections jointly across sliders. Both passes constrained edges that passed at H9b across all 27 poses. At full Plus 28°, buried area was 45.32u² versus 60.56u² in P10 and 74.80u² in H9b. P10b recorded zero new strain threshold crossings, raw confirmed penetrations or worsened tucked vertices after serialization. Worst-edge stretch still regressed in 19 poses, folds in 10, smear in seven, crush in five and spikes in one. Two individual sliders also regressed. The strict shadow gate failed.
+
+```powershell
+python -X utf8 tools\ws5_probe.py --expect-engine 5bd0c1 --probe-osp "Bikini Rep-Imp Light" --probe-shape "Cloak-main" --native-patch-repair --native-patch-strain-guard
+```
+
+If WS5 resumes here, use the P10b artifacts to distinguish worsening on edges already above the H9b strain threshold from fold regressions. Compare the affected locations and poses before selecting another hypothesis. Astra plans and reviews, with separate agents for implementation and validation.
+
+Repeat `ws5_probe_20261217_124109_567_p34728` matched the fingerprint, shape JSON apart from atlas path, and atlas bytes. Separately, 126 unit tests passed.
 
 ### Historical P9b decision tree
 
