@@ -268,6 +268,35 @@ def fold_guard_rows(rest, posed, tris, moving, lap):
         yield ids,-grad,np.array([min(0.,dev[v]-.735)]),"fold_local_dev"
 
 
+def spike_guard_rows(rest, posed, edge, moving, lap):
+    """Tangent guards for both judge spike branches, not a nonlinear proof.
+
+    The existing edge length bound covers ordinary stretched edges but
+    misses the corner rule (2.5u, six times rest). Also prevent growth of
+    local displacement deviation near its lower 2.5u trigger.
+    """
+    from bench import Metrics
+    e = posed[edge[:,1]]-posed[edge[:,0]]
+    l1 = np.linalg.norm(e,axis=1)
+    l0 = np.linalg.norm(rest[edge[:,1]]-rest[edge[:,0]],axis=1)
+    # Positive slack retains a small cushion; already hazardous edges
+    # cannot grow in the tangent model. Zero remains feasible.
+    good = (l1>1e-8) & np.any(moving[edge],axis=1)
+    u = e[good]/l1[good,None]
+    threshold = np.maximum(2.5,6.*np.maximum(l0[good],Metrics.SPIKE_REST_FLOOR))
+    yield edge[good],np.stack((-u,u),axis=1),np.maximum(0.,threshold-.01-l1[good]),"spike_corner_edge"
+    vec = lap@(posed-rest)
+    dev = np.linalg.norm(vec,axis=1)
+    # Existing componentwise Laplacian bounds imply ||delta dev|| <= .15*sqrt(3).
+    # Below this band no new local-dev trigger is possible.
+    for v in np.flatnonzero(dev >= 2.5-.15*np.sqrt(3.)-.01):
+        r = lap.getrow(v)
+        if not np.any(moving[r.indices]):
+            continue
+        grad = r.data[None,:,None]*(vec[v]/dev[v])[None,None,:]
+        yield r.indices[None,:],grad,np.array([max(0.,2.5-.01-dev[v])]),"spike_local_dev"
+
+
 def solve_guarded_lp(objective, matrix, rhs, bounds, initial, seconds):
     """Generate violated constraints against the complete original LP.
 
@@ -305,7 +334,7 @@ def solve_guarded_lp(objective, matrix, rhs, bounds, initial, seconds):
 
 
 def local_trial(verts, tris, rows, weights, model, kept, tucked, baseline, midline,
-                *, pose_weights, max_seconds=45., fold_guard=False, seed_group=None, vertex_objective=False, anchors=None, reverse_witnesses=False):
+                *, pose_weights, max_seconds=45., fold_guard=False, seed_group=None, vertex_objective=False, anchors=None, reverse_witnesses=False, spike_guard=False):
     """Hard tangent LP in one patch. Return candidate and auditable status.
 
     For touched exterior samples preserve their H9b deficit or target floor.
@@ -491,6 +520,11 @@ def local_trial(verts, tris, rows, weights, model, kept, tucked, baseline, midli
                 if len(ids):
                     band(lift(spatial(ids,grad),coeff),lower,np.inf,key)
 
+        if spike_guard:
+            for ids,grad,upper,key in spike_guard_rows(verts,posed,edge,moving,lap):
+                if len(ids):
+                    band(lift(spatial(ids,grad),coeff),-np.inf,upper,key)
+
     if not gains:
         return zero, dict(audit,status="no_target_rows",seconds=time.perf_counter()-start)
     # Maximize bounded progress on selected core samples. Add small L1 cost
@@ -551,6 +585,7 @@ def local_trial(verts, tris, rows, weights, model, kept, tucked, baseline, midli
         offset += count
     audit["binding_diagnostics"] = diagnostics
     audit["fold_guard"] = bool(fold_guard)
+    audit["spike_guard"] = bool(spike_guard)
     audit["weighted_gain_cap"] = float(np.dot(gain_weights,gain_caps))
     if reverse_gain_indices:
         ri = np.asarray(reverse_gain_indices)
@@ -567,3 +602,4 @@ def local_trial(verts, tris, rows, weights, model, kept, tucked, baseline, midli
     if err > 1e-6 or max_cap > 1e-6 or not np.isfinite(candidate).all():
         return zero,dict(audit,status="linear_audit_failed")
     return candidate,dict(audit,status="candidate" if audit["max_delta"]>1e-7 else "no_progress")
+

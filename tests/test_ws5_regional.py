@@ -201,6 +201,27 @@ class TestRegional(unittest.TestCase):
         self.assertLessEqual(a["max_linear_violation"],1e-6)
         self.assertFalse(np.any(x[:,2:]))
 
+    def test_spike_guard_corner_and_local_dev(self):
+        from scipy import sparse
+        from tools.ws5_regional import spike_guard_rows
+        rest=np.array([[0.,0.,0.],[.4,0.,0.],[0.,1.,0.]])
+        posed=rest.copy(); posed[1,0]=2.49; posed[0,2]=2.45
+        edge=np.array([[0,1],[0,2],[1,2]])
+        lap=sparse.csr_matrix(np.eye(3)-(.5*(np.ones((3,3))-np.eye(3))))
+        data=list(spike_guard_rows(rest,posed,edge,np.ones(3,bool),lap))
+        self.assertEqual(data[0][-1],"spike_corner_edge")
+        self.assertEqual(data[0][2][0],0.)
+        self.assertTrue(any(k=="spike_local_dev" for _,_,_,k in data))
+        self.assertTrue(all(np.all(upper>=0.) for _,_,upper,_ in data))
+
+    def test_spike_guard_solver_full_matrix(self):
+        x,a=local_trial(*self.fixture(),pose_weights=np.ones(3),
+            anchors=[True,False,True],spike_guard=True)
+        self.assertEqual(a["status"],"candidate")
+        self.assertTrue(a["all_guards_checked"])
+        self.assertGreater(a["constraints"]["spike_corner_edge"],0)
+        self.assertLessEqual(a["max_linear_violation"],1e-6)
+
     def test_no_budget_no_candidate(self):
         x,a=local_trial(*self.fixture(),pose_weights=np.ones(3),max_seconds=0.,
                         anchors=[True,False,True])
@@ -209,3 +230,4 @@ class TestRegional(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
