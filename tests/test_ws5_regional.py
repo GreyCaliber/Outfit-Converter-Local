@@ -32,6 +32,30 @@ class TestRegional(unittest.TestCase):
         return (verts,tris,rows,weights,(group,cap,np.zeros(6,bool)),
                 [keep]*3,[tuck]*3,baseline,midline)
 
+    def test_edge_repair_without_collision_seed(self):
+        from tools.ws5_regional import distortion_seeds
+        args = list(self.fixture())
+        verts,tris,rows,weights,model,keep,tuck,baseline,midline = args
+        posed = verts.copy()
+        posed[4,0] += 2.
+        for base in baseline:
+            base.update(posed=posed,pre_stress=verts,sd=np.ones(6),
+                        confirmed=np.zeros(6,dtype=bool))
+        # No clearance deficits; no tucked supports in the moving patch.
+        args[2] = [(idx,b,n,np.full(6,-.95)) for idx,b,n,g in rows]
+        seeds,_ = distortion_seeds(tris,args[2],keep,tuck,baseline,model,np.ones(3))
+        self.assertTrue(seeds)
+        self.assertIn(seeds[0],(3,4,5))
+        x,audit = local_trial(*args,pose_weights=np.ones(3),seed_group=seeds[0],
+                              edge_repair=True,fold_guard=True)
+        self.assertEqual(audit["status"],"candidate")
+        self.assertGreater(audit["edge_gain_rows"],0)
+        self.assertTrue(np.all(x[:,:3]==0))
+        for w in weights:
+            mesh = posed + np.einsum("s,svc->vc",w,x)
+            self.assertLess(np.linalg.norm(mesh[4]-mesh[3]),3.)
+        self.assertLessEqual(audit["max_linear_violation"],1e-6)
+
     def test_signed_rank_reduced_progress_and_isolation(self):
         args = self.fixture()
         x,audit = local_trial(*args,pose_weights=np.ones(3))

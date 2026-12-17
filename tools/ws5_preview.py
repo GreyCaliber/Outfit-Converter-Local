@@ -27,6 +27,10 @@ def write_obj(path, body, body_tris, cloth, cloth_tris):
 
 def preview_rank(key, info):
     """Prefer accepted trials, then endpoint/sweep clearance (not adoption)."""
+    if "edge_repair" in info:
+        edge = info["edge_repair"]
+        return (not info["accepted"],not edge["no_max_growth_regression"],
+                -edge["target_growth_reduction"],key)
     keys = ("pen_confirmed","pen_tris","body_poke")
     return (not info["accepted"], *(info["endpoint_totals"][k] for k in keys),
             *(info["judge_totals"][k] for k in keys),key)
@@ -95,4 +99,5 @@ def compact_report(summary):
             item.update({k:v for k,v in data.items() if k not in ("poses",)})
         result["shapes"][name] = item
     return result
+
 

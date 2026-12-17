@@ -74,7 +74,50 @@ def reverse_gain_selection(witnesses, group, core, moving, limit=32):
     return unique[np.argsort(depth[unique],kind="stable")[:limit]]
 
 
-def regional_scope(tris, rows, kept, tucked, baseline, model, pose_weights, *, seed_group=None):
+def mesh_edges(tris):
+    tri = np.asarray(tris)
+    return np.unique(np.sort(np.concatenate((tri[:,[0,1]],tri[:,[1,2]],
+        tri[:,[2,0]])),axis=1),axis=0)
+
+
+def edge_excess(edge, base):
+    """Stress-added length, not pre-existing morph stretch."""
+    posed, pre = base["posed"], base["pre_stress"]
+    return np.linalg.norm(posed[edge[:,1]]-posed[edge[:,0]],axis=1) - np.linalg.norm(
+        pre[edge[:,1]]-pre[edge[:,0]],axis=1)
+
+
+def distortion_energy(tris, baseline, model, pose_weights):
+    group, cap, _ = model
+    edge = mesh_edges(tris)
+    energy = np.zeros(len(group))
+    for base, importance in zip(baseline,pose_weights):
+        excess = edge_excess(edge,base)
+        ok = (excess > .25) & (group[edge[:,0]] != group[edge[:,1]])
+        np.maximum.at(energy,group[edge[ok]].ravel(),np.repeat(excess[ok]*importance,2))
+    energy[cap<=0] = 0.
+    return energy
+
+
+def distortion_seeds(tris, rows, kept, tucked, baseline, model, pose_weights, count=3):
+    energy = distortion_energy(tris,baseline,model,pose_weights)
+    ranked = sorted(np.flatnonzero(energy),key=lambda k:(-energy[k],int(k)))
+    seeds, choices, blocked = [], [], set()
+    for root in ranked:
+        if root in blocked:
+            continue
+        scope = regional_scope(tris,rows,kept,tucked,baseline,model,pose_weights,
+                               seed_group=int(root),edge_repair=True)
+        seeds.append(int(root))
+        blocked.update(scope[0].tolist())
+        choices.append(dict(seed_group=int(root),score=float(energy[root]),
+                            moving_groups=len(scope[0])))
+        if len(seeds)==count:
+            break
+    return seeds,dict(choices=choices,requested=count,ranked_edge_groups=len(ranked))
+
+
+def regional_scope(tris, rows, kept, tucked, baseline, model, pose_weights, *, seed_group=None, edge_repair=False):
     """Choose one deterministic residual core and a 2-ring zone + 1-ring collar.
 
     Work on the seam/tube quotient graph. Include every member of any selected
@@ -93,6 +136,8 @@ def regional_scope(tris, rows, kept, tucked, baseline, model, pose_weights, *, s
         depth = np.maximum(-base["sd"][ok], 0.)
         mass = bary[ok] * depth[:, None] * weight / max(1, int(ok.sum()))
         np.add.at(energy, group[idx[ok]].ravel(), mass.ravel())
+    if edge_repair:
+        energy = distortion_energy(tris,baseline,model,pose_weights)
     energy[cap <= 0.] = 0.
     if not np.any(energy > 0.):
         return None
@@ -107,7 +152,8 @@ def regional_scope(tris, rows, kept, tucked, baseline, model, pose_weights, *, s
                 adj[v].add(int(u))
     def expand(nodes):
         return nodes | {v for u in nodes for v in adj[u] if cap[v] > 0.}
-    core = {seed} | {v for v in adj[seed] if energy[v] > 0.}
+    core = {seed} | {v for v in adj[seed] if energy[v] > 0. and
+                     (not edge_repair or energy[v] >= .5*energy[seed])}
     zone = expand(expand(core))
     patch = expand(zone)
     roots = np.array(sorted(patch), dtype=np.int32)
@@ -334,7 +380,7 @@ def solve_guarded_lp(objective, matrix, rhs, bounds, initial, seconds):
 
 
 def local_trial(verts, tris, rows, weights, model, kept, tucked, baseline, midline,
-                *, pose_weights, max_seconds=45., fold_guard=False, seed_group=None, vertex_objective=False, anchors=None, reverse_witnesses=False, spike_guard=False):
+                *, pose_weights, max_seconds=45., fold_guard=False, seed_group=None, vertex_objective=False, anchors=None, reverse_witnesses=False, spike_guard=False, edge_repair=False):
     """Hard tangent LP in one patch. Return candidate and auditable status.
 
     For touched exterior samples preserve their H9b deficit or target floor.
@@ -346,7 +392,7 @@ def local_trial(verts, tris, rows, weights, model, kept, tucked, baseline, midli
     group, cap, _ = model
     n = len(verts)
     zero = np.zeros((weights.shape[1], n, 3))
-    scope = regional_scope(tris, rows, kept, tucked, baseline, model, pose_weights,seed_group=seed_group)
+    scope = regional_scope(tris, rows, kept, tucked, baseline, model, pose_weights,seed_group=seed_group,edge_repair=edge_repair)
     if scope is None:
         return zero, dict(status="no_movable_residual", seconds=0.)
     roots, core, moving, limits, audit = scope
@@ -370,6 +416,7 @@ def local_trial(verts, tris, rows, weights, model, kept, tucked, baseline, midli
         raise ValueError("invalid anchor schedule")
     touched_count = screened_count = vertex_gain_count = reverse_gain_count = 0
     reverse_gain_indices = []
+    edge_gain_count = 0
 
     def spatial(ids, gradient):
         """Sparse dot-product of vertex vectors, merging shared group columns."""
@@ -452,7 +499,7 @@ def local_trial(verts, tris, rows, weights, model, kept, tucked, baseline, midli
             # rewarded for unlimited outward movement.
             target = keep[sel] & base["confirmed"][sel] & np.any(
                 np.isin(group[idx[sel]],core) & (bary[sel]>0.),axis=1)
-            pick = np.flatnonzero(target & (sd < -1e-3))
+            pick = np.flatnonzero(target & (sd < -1e-3) & (not edge_repair))
             if vertex_objective:
                 # Optimize normalized progress on actual shallow vertex hits;
                 # use a smaller secondary set of shallow face/edge samples.
@@ -474,7 +521,7 @@ def local_trial(verts, tris, rows, weights, model, kept, tucked, baseline, midli
                     gains.append(mat[pick])
                     gain_caps.extend((-sd[pick]+.001).tolist())
                     gain_weights.extend([importance/len(pick)]*len(pick))
-        if reverse_witnesses:
+        if reverse_witnesses and not edge_repair:
             witnesses = base["reverse_witnesses"]
             rid,rb,rn,depth,_ = witnesses
             pick = reverse_gain_selection(witnesses,group,core,moving)
@@ -505,6 +552,22 @@ def local_trial(verts, tris, rows, weights, model, kept, tucked, baseline, midli
         upper = np.maximum(0.,threshold-length[good])
         upper = np.minimum(upper,.2*length[good])
         band(mat,-.2*length[good],upper,"edge_length")
+        if edge_repair:
+            # Contract the most stress-amplified edges touching the core.
+            # All existing clearance and distortion floors remain active.
+            ee = edge[good]
+            extra = edge_excess(ee,base)
+            eligible = (extra > .25) & np.any(np.isin(group[ee],core),axis=1) & (
+                group[ee[:,0]] != group[ee[:,1]])
+            pick = np.flatnonzero(eligible)
+            pick = pick[np.argsort(-extra[pick],kind="stable")[:16]]
+            if len(pick):
+                goal = np.minimum(extra[pick],.2*length[good][pick])
+                gains.append(-mat[pick])
+                gain_caps.extend(goal.tolist())
+                # Absolute contraction, weighted toward full-weight poses.
+                gain_weights.extend([importance/len(pick)]*len(pick))
+                edge_gain_count += len(pick)
         e1 = posed[tri[:,1]]-posed[tri[:,0]]
         e2 = posed[tri[:,2]]-posed[tri[:,0]]
         cross = np.cross(e1,e2)
@@ -563,7 +626,8 @@ def local_trial(verts, tris, rows, weights, model, kept, tucked, baseline, midli
                  nonzeros=aub.nnz,constraints=categories,touched_rows=touched_count,
                  redundant_clearance_rows=screened_count,lp_status=int(result.status),
                  message=str(result.message),seconds=time.perf_counter()-start,fold_guard=bool(fold_guard),
-                 vertex_objective=bool(vertex_objective),vertex_gain_rows=vertex_gain_count,reverse_gain_rows=reverse_gain_count)
+                 vertex_objective=bool(vertex_objective),vertex_gain_rows=vertex_gain_count,reverse_gain_rows=reverse_gain_count,
+                 edge_gain_rows=edge_gain_count)
     if not result.success or result.x is None:
         return zero, dict(audit,status="lp_not_solved")
     if not complete:

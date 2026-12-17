@@ -891,7 +891,7 @@ def check_trial(rows, weights, model, stats, engine, sg, schedule, legacy, *,
     stats["trial_seconds"] = round(time.perf_counter()-start, 3)
 
 def check_regional(rows, weights, model, stats, sg, schedule, legacy, *, names,
-                   row_masks, tucked_masks, baseline, rest, oracle, scoring, midline, fold_guard=False, repair_search=False, include_original=False, adaptive=False, masks=None, reverse_witnesses=False, push_reasons=None, preview_dir=None, native_capture=None, spike_guard=False):
+                   row_masks, tucked_masks, baseline, rest, oracle, scoring, midline, fold_guard=False, repair_search=False, include_original=False, adaptive=False, masks=None, reverse_witnesses=False, push_reasons=None, preview_dir=None, native_capture=None, spike_guard=False, edge_repair=False):
     """P5a: one hard-guarded patch, full nonlinear verification; never write."""
     import ws5_regional
     start = time.perf_counter()
@@ -945,6 +945,12 @@ def check_regional(rows, weights, model, stats, sg, schedule, legacy, *, names,
                             for k in judge_fields}
     report["h9b_raw_confirmed"] = sum(p["h9b_confirmed"] for p in stats["poses"])
     preview_fields = {}
+    if edge_repair:
+        edges = ws5_regional.mesh_edges(sg.tris)
+        rest_lengths = np.linalg.norm(sg.verts[edges[:,1]]-sg.verts[edges[:,0]],axis=1)
+        for base in baseline:
+            base["edge_stress_extra"] = ws5_regional.edge_excess(edges,base)
+            base["edge_growth"] = np.linalg.norm(base["posed"][edges[:,1]]-base["posed"][edges[:,0]],axis=1)-rest_lengths
     def evaluate(x,prefix):
         for scale in (1.,.5):
             key = prefix + ("_full" if scale == 1. else "_half")
@@ -981,6 +987,19 @@ def check_regional(rows, weights, model, stats, sg, schedule, legacy, *, names,
                     raise ValueError("regional hard protection audit failed")
                 current_fold = Metrics.compute_folds(sg.verts,base["posed"]+move,sg.tris)["fold_mask"]
                 prior_inside = base["sd"] < -Metrics.EPS
+                if edge_repair:
+                    mesh = base["posed"]+move
+                    growth = np.linalg.norm(mesh[edges[:,1]]-mesh[edges[:,0]],axis=1)-rest_lengths
+                    old = base["edge_growth"]
+                    extra = base["edge_stress_extra"]
+                    target = extra > .25
+                    worst = int(np.argmax(old))
+                    entry.setdefault("edge_trials",{})[key] = dict(
+                        max_before=float(old.max(initial=0.)),max_after=float(growth.max(initial=0.)),
+                        worst_edge=edges[worst].tolist(),worst_edge_after=float(growth[worst]),
+                        target_growth_reduction=float(np.sum((old-growth)[target])),
+                        max_target_before=float(old[target].max(initial=0.)),
+                        max_target_after=float(growth[target].max(initial=0.)))
                 entry[key] = dict(shape_judge=judge_snapshot(sg,base["posed"]+move,base["surface"],
                     rest,oracle,scoring,p["pose_key"]),trial=dict(
                     confirmed_after=int(confirmed.sum()),new_confirmed=int(introduced.sum()),
@@ -1003,8 +1022,20 @@ def check_regional(rows, weights, model, stats, sg, schedule, legacy, *, names,
                           "new_fold_tris","resolved_fold_tris","eligible_deficit_worsened")}
             improved = any(totals[k] < report["h9b_totals"][k] for k in
                            ("pen_confirmed","pen_tris","body_poke"))
+            edge_improved = False
+            edge_safe = True
+            if edge_repair:
+                measurements = {p["pose"]:p["edge_trials"][key] for p in stats["poses"]}
+                reduction = sum(v["target_growth_reduction"] for v in measurements.values())
+                edge_safe = all(v["max_after"] <= v["max_before"]+1e-6 and
+                    v["max_target_after"] <= v["max_target_before"]+1e-6 for v in measurements.values())
+                edge_improved = reduction > 1e-4 and any(v["max_target_after"] < v["max_target_before"]-1e-4
+                    for v in measurements.values())
+                summary["edge_repair"] = dict(target_growth_reduction=reduction,
+                    no_max_growth_regression=edge_safe,improved=edge_improved,
+                    endpoints={k:v for k,v in measurements.items() if k.endswith("@1")})
             summary.update(individual_midline=individual,individual_slider_geometry_regressions=slider_regressions,
-                clearance_improved=improved,accepted=bool(improved and summary["no_judge_regression"]
+                clearance_improved=improved,accepted=bool((edge_improved if edge_repair else improved) and edge_safe and summary["no_judge_regression"]
                     and not slider_regressions and not any(summary["raw_totals"][k] for k in
                     ("new_confirmed","new_tucked_deficits","tucked_worsened"))))
             summary["endpoint_totals"] = {k:sum(p[key]["shape_judge"][k] for p in stats["poses"]
@@ -1017,8 +1048,12 @@ def check_regional(rows, weights, model, stats, sg, schedule, legacy, *, names,
         return None
 
     if repair_search:
-        seeds, selection = ws5_regional.repair_seeds(sg.tris,rows,row_masks,tucked_masks,
-            baseline,protected,importance,count=3,include_original=include_original)
+        if edge_repair:
+            seeds, selection = ws5_regional.distortion_seeds(sg.tris,rows,row_masks,tucked_masks,
+                baseline,protected,importance,count=3)
+        else:
+            seeds, selection = ws5_regional.repair_seeds(sg.tris,rows,row_masks,tucked_masks,
+                baseline,protected,importance,count=3,include_original=include_original)
         report["seed_selection"] = selection
         report["solvers"] = {}
     else:
@@ -1029,7 +1064,7 @@ def check_regional(rows, weights, model, stats, sg, schedule, legacy, *, names,
         print("WS5 regional solve",prefix,flush=True)
         x, solver = ws5_regional.local_trial(sg.verts,sg.tris,rows,weights,
             protected,row_masks,tucked_masks,baseline,midline,pose_weights=importance,
-            fold_guard=fold_guard,seed_group=seed,vertex_objective=repair_search,anchors=anchors,reverse_witnesses=reverse_witnesses,spike_guard=spike_guard)
+            fold_guard=fold_guard,seed_group=seed,vertex_objective=repair_search,anchors=anchors,reverse_witnesses=reverse_witnesses,spike_guard=spike_guard,edge_repair=edge_repair)
         if repair_search:
             report["solvers"][prefix] = solver
         else:
@@ -1043,6 +1078,8 @@ def check_regional(rows, weights, model, stats, sg, schedule, legacy, *, names,
         # patches without a new full-shape verification.
         def rank(key):
             info = report["scales"][key]
+            if edge_repair:
+                return ws5_preview.preview_rank(key,info)
             measures = ("pen_confirmed","pen_tris","body_poke")
             return tuple(info["endpoint_totals"][m] for m in measures)+tuple(
                 info["judge_totals"][m] for m in measures)+(key,)
@@ -1064,7 +1101,7 @@ def check_regional(rows, weights, model, stats, sg, schedule, legacy, *, names,
 
 
 def probe(engine, sg, fields, editable, stress, schedule, *, trial=False, legacy=None,
-          convergence=False, filter_rows=False, scoring=None, midline_inequality=False, outer=False, regularize=False, reg_convergence=False, hard_limits=False, hard_tucked=False, local_finish=False, regional=False, fold_guard=False, repair_search=False, include_original=False, row_budget=650000, adaptive=False, reverse_witnesses=False, preview_dir=None, native_capture=None, spike_guard=False):
+          convergence=False, filter_rows=False, scoring=None, midline_inequality=False, outer=False, regularize=False, reg_convergence=False, hard_limits=False, hard_tucked=False, local_finish=False, regional=False, fold_guard=False, repair_search=False, include_original=False, row_budget=650000, adaptive=False, reverse_witnesses=False, preview_dir=None, native_capture=None, spike_guard=False, edge_repair=False):
     names = select_sliders(fields, editable, stress, schedule)
     stats = dict(active=names, poses=[], output="H9b", mode="shadow", spacing=1.5)
     if not names:
@@ -1123,6 +1160,7 @@ def probe(engine, sg, fields, editable, stress, schedule, *, trial=False, legacy
         body = ref.base_verts + MorphEngine.stack_weighted_deltas(ref.body_eval_deltas, w, ref.base_verts)
         surf = Metrics.prepare_body_surface(body, ref.base_tri_arr)
         posed = sg.verts + MorphEngine.stack_weighted_deltas(fields, w, sg.verts)
+        pre_stress = posed if edge_repair else None
         # Preserve the original conformed grid for a paired comparison with
         # the standalone trial, but linearize at the completed H9b position.
         ids, bary = samples(posed, sg.tris)
@@ -1171,7 +1209,7 @@ def probe(engine, sg, fields, editable, stress, schedule, *, trial=False, legacy
                 overhang_exterior=int((~region_ok & ~tucked).sum()),
                 tucked_preserved=int(tucked.sum()))
         if regional:
-            baseline.append(dict(sd=sd, confirmed=confirmed, posed=posed, surface=surf))
+            baseline.append(dict(sd=sd, confirmed=confirmed, posed=posed, surface=surf, pre_stress=pre_stress))
         total += len(ids)
         if total > row_budget:
             return dict(stats, reason="trial_memory_guard", rows=total, row_budget=row_budget)
@@ -1183,7 +1221,7 @@ def probe(engine, sg, fields, editable, stress, schedule, *, trial=False, legacy
         check_regional(rows,weights,model,stats,sg,schedule,legacy,names=names,
             row_masks=row_masks,tucked_masks=tucked_masks,baseline=baseline,
             rest=rest,oracle=oracle,scoring=scoring,midline=midline,fold_guard=fold_guard,repair_search=repair_search,include_original=include_original,adaptive=adaptive,masks=masks,reverse_witnesses=reverse_witnesses,
-            push_reasons=cannot_push_reasons(engine,sg) if reverse_witnesses else None,preview_dir=preview_dir,native_capture=native_capture,spike_guard=spike_guard)
+            push_reasons=cannot_push_reasons(engine,sg) if reverse_witnesses else None,preview_dir=preview_dir,native_capture=native_capture,spike_guard=spike_guard,edge_repair=edge_repair)
         return dict(stats,reason="regional_shadow_only")
     if trial:
         check_trial(rows, weights, model, stats, engine, sg, schedule, legacy,
@@ -1308,6 +1346,7 @@ def main():
                         help="P6b: add judge-matched reverse body-poke objective; audit cannot_push")
     parser.add_argument("--preview",action="store_true",help="Export H9b and best measured regional trial to OBJ (even rejected; never game assets)")
     parser.add_argument("--bodyslide-preview",action="store_true",help="Keep separate H9b and diagnostic candidate BodySlide mod folders for manual MO2 testing")
+    parser.add_argument("--edge-repair",action="store_true",help="P6g: contract stress-amplified edges with unchanged hard guards")
     parser.add_argument("--spike-guards",action="store_true",help="P6e: add corner edge and local-deviation tangent guards to exact visual-pose regional trial")
     parser.add_argument("--visual-pose-guards",action="store_true",help="P6d: retain full 22-pose sweep and add exact WinterOnBustier, PlusOnBaphomet and PlusXLOnly@1 guards")
     parser.add_argument("--panel-audit",nargs="+",metavar="SHAPE",help="Compare pre-stress and H9b at configured stacks and 1.0x endpoints for exact shape names")
@@ -1319,12 +1358,16 @@ def main():
             parser.error("Use --panel-audit with --probe-osp and no other shape selector")
         args.visual_audit = True
         args.probe_shape = "*"
-    if args.visual_audit and any((args.spike_guards,args.visual_pose_guards,args.reverse_witnesses,args.adaptive_guards,args.regional_hard_lp,
+    if args.visual_audit and any((args.edge_repair,args.spike_guards,args.visual_pose_guards,args.reverse_witnesses,args.adaptive_guards,args.regional_hard_lp,
             args.regional_fold_guard,args.regional_repair_search,args.preview,args.bodyslide_preview,
             args.convergence_check,args.eligible_rows,args.midline_inequality,args.outer_relinearize,
             args.spatial_regularization,args.regularized_convergence,args.hard_edge_limits,
             args.hard_tucked,args.tucked_local_comparison,args.ws3_fixable)):
         parser.error("Visual audit is a separate read-only mode")
+    if args.edge_repair:
+        if args.spike_guards:
+            parser.error("Isolate edge repair from spike-guard experiment")
+        args.visual_pose_guards = True
     if args.spike_guards:
         args.visual_pose_guards = True
     if args.visual_pose_guards:
@@ -1409,7 +1452,7 @@ def main():
     start = time.perf_counter()
     results = {}
     native_capture = {} if args.bodyslide_preview else None
-    experiment = "P6f_panel_audit" if args.panel_audit else "P6e_spike_guards" if args.spike_guards else "P6d_visual_pose_guards" if args.visual_pose_guards else "P6c_visual_mismatch_audit" if args.visual_audit else "P6b_reverse_witnesses" if args.reverse_witnesses else "P6a_adaptive_guards" if args.adaptive_guards else "P5d_cross_outfit" if explicit_target else "P5c_regional_repair_search" if args.regional_repair_search else "P5b_regional_fold_guard" if args.regional_fold_guard else "P5a_regional_hard_lp" if args.regional_hard_lp else "P4d_tucked_local" if args.tucked_local_comparison else (
+    experiment = "P6g_edge_repair" if args.edge_repair else "P6f_panel_audit" if args.panel_audit else "P6e_spike_guards" if args.spike_guards else "P6d_visual_pose_guards" if args.visual_pose_guards else "P6c_visual_mismatch_audit" if args.visual_audit else "P6b_reverse_witnesses" if args.reverse_witnesses else "P6a_adaptive_guards" if args.adaptive_guards else "P5d_cross_outfit" if explicit_target else "P5c_regional_repair_search" if args.regional_repair_search else "P5b_regional_fold_guard" if args.regional_fold_guard else "P5a_regional_hard_lp" if args.regional_hard_lp else "P4d_tucked_local" if args.tucked_local_comparison else (
         "P4d_tucked" if args.hard_tucked else "P4c_edges" if args.hard_edge_limits else "other")
     print("WS5 experiment", experiment, flush=True)
     summary = dict(run=run, shapes=results, experiment=experiment, options=vars(args),
@@ -1480,7 +1523,7 @@ def main():
             results[key] = probe(engine, sg, fields, editable, stress, guarded_schedule, trial=True, legacy=legacy, convergence=args.convergence_check,
                 filter_rows=args.eligible_rows, scoring=pack.get("scoring", {}), midline_inequality=args.midline_inequality, outer=args.outer_relinearize, regularize=args.spatial_regularization, reg_convergence=args.regularized_convergence, hard_limits=args.hard_edge_limits, hard_tucked=args.hard_tucked, local_finish=args.tucked_local_comparison, regional=args.regional_hard_lp, fold_guard=args.regional_fold_guard, repair_search=args.regional_repair_search, include_original=explicit_target, row_budget=args.probe_row_budget, adaptive=args.adaptive_guards, reverse_witnesses=args.reverse_witnesses,
                 preview_dir=Path(directory)/("preview_"+str(len(results)+1)) if args.preview else None,
-                native_capture=native_capture,spike_guard=args.spike_guards)
+                native_capture=native_capture,spike_guard=args.spike_guards,edge_repair=args.edge_repair)
             if native_capture:
                 native_capture.update(target=target,shape=shape)
         Converter.PARALLEL_WORKERS = 1
@@ -1544,7 +1587,8 @@ def main():
             for name,data in compact["shapes"].items()}
 
         Report.append_experiment(os.path.join(Bench.BENCH_DIR, "experiments.jsonl"), run,
-            ("Compare midline collision depth and edge growth before and after stress" if args.panel_audit else
+            ("Target stress-amplified edges with unchanged regional hard floors" if args.edge_repair else
+             "Compare midline collision depth and edge growth before and after stress" if args.panel_audit else
              "Add judge-aligned corner edge and local-deviation tangent spike guards" if args.spike_guards else
              "Add exact visual presets to unchanged full-sweep regional guard set" if args.visual_pose_guards else
              "Read-only comparison of exact visual presets and collision eligibility" if args.visual_audit else
@@ -1579,7 +1623,7 @@ def main():
              "Test a bounded joint residual after H9b on the unchanged pre-stress grid"),
             "tools/ws5_probe.py, tools/ws5_regional.py" if args.regional_hard_lp else
             "tools/ws5_probe.py, SolverV2.py, Converter.py", fp, fp, ledger,
-            verdict, author="agent", task=("WS5:A2-P6f-panel-audit" if args.panel_audit else "WS5:A2-P6e-spike-guards" if args.spike_guards else "WS5:A2-P6d-visual-pose-guards" if args.visual_pose_guards else "WS5:A2-P6c-visual-audit" if args.visual_audit else "WS5:A2-P6b-reverse-witnesses" if args.reverse_witnesses else "WS5:A2-P6a-adaptive" if args.adaptive_guards else "WS5:A2-residual-P5d-cross-outfit" if explicit_target else "WS5:A2-residual-P5c-repair-search" if args.regional_repair_search else "WS5:A2-residual-P5b-fold-guard" if args.regional_fold_guard else "WS5:A2-residual-P5a-local-hard-lp" if args.regional_hard_lp else "WS5:A2-residual-P4d-local" if args.tucked_local_comparison else
+            verdict, author="agent", task=("WS5:A2-P6g-edge-repair" if args.edge_repair else "WS5:A2-P6f-panel-audit" if args.panel_audit else "WS5:A2-P6e-spike-guards" if args.spike_guards else "WS5:A2-P6d-visual-pose-guards" if args.visual_pose_guards else "WS5:A2-P6c-visual-audit" if args.visual_audit else "WS5:A2-P6b-reverse-witnesses" if args.reverse_witnesses else "WS5:A2-P6a-adaptive" if args.adaptive_guards else "WS5:A2-residual-P5d-cross-outfit" if explicit_target else "WS5:A2-residual-P5c-repair-search" if args.regional_repair_search else "WS5:A2-residual-P5b-fold-guard" if args.regional_fold_guard else "WS5:A2-residual-P5a-local-hard-lp" if args.regional_hard_lp else "WS5:A2-residual-P4d-local" if args.tucked_local_comparison else
                 "WS5:A2-residual-P4d-hard-tucked" if args.hard_tucked else
                 "WS5:A2-residual-P4c-hard-edges" if args.hard_edge_limits else
                 "WS5:A2-residual-P4b-reg-convergence" if args.regularized_convergence else
