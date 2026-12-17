@@ -33,7 +33,8 @@ def witnesses(projected,tris,front,grid,body_raster):
     patches,n=label(buried)
     counts=np.bincount(patches[buried],minlength=n+1)
     j,i=np.nonzero(buried)
-    ids=tris[ci[j,i]]
+    face_ids=ci[j,i]
+    ids=tris[face_ids]
     abc=projected[ids][:,:,[0,2]]
     uv=np.linalg.solve((abc[:,1:]-abc[:,:1]).transpose(0,2,1),
                        (np.column_stack((x[i],z[j]))-abc[:,0])[:,:,None])[:,:,0]
@@ -41,7 +42,7 @@ def witnesses(projected,tris,front,grid,body_raster):
     bary/=bary.sum(axis=1,keepdims=True)
     pixel=SPACING**2
     report=dict(area=float(pixel*len(j)),components=n,largest=float(pixel*counts.max()))
-    return SimpleNamespace(mask=buried,visible=cloth&(cd>=bd),ids=ids,bary=bary,
+    return SimpleNamespace(mask=buried,visible=cloth&(cd>=bd),ids=ids,bary=bary,face_ids=face_ids,
         depth=bd[buried]-cd[buried],areas=pixel*counts[patches[buried]],report=report)
 
 
@@ -263,7 +264,8 @@ def visualize(cloth,body,trial,schedule,stack,directory):
 
 
 def run(converted,capture,bench,converter,morph,directory,metrics,judge,scoring,
-        lock_masks,movement_groups,build_midline_model,row_budget,*,strain_guard=False):
+        lock_masks,movement_groups,build_midline_model,row_budget,*,strain_guard=False,
+        geometry_audit=False):
     cloth,parts,info=native.load_outfit(converted,capture,bench,converter,morph)
     sg,ref,engine=capture["sg"],capture["ref"],capture["engine"]
     v,faces=cloth["v"],cloth["t_active"]
@@ -293,6 +295,19 @@ def run(converted,capture,bench,converter,morph,directory,metrics,judge,scoring,
             outcome["strict_shadow_pass"] &= result["final_guard"]["groups"]==0
             result["native_judge"]["patch"]=outcome
             result["poses"]["patch"]=score["poses"]
+            if geometry_audit:
+                import ws5_patch_geometry
+
+                judge_poses = [
+                    [sg.verts + stack(fields,p["weights"],sg.verts) for p in guards]
+                    for fields in (disk,candidate)
+                ]
+                judge_edges = metrics.unique_edges(sg.tris)
+                result["geometry_audit"]=ws5_patch_geometry.audit(
+                    sg.verts,sg.tris,judge_edges,strain_threshold(sg.verts,judge_edges,metrics),
+                    *judge_poses,[p["pose_key"] for p in guards],original,metrics)
+        elif geometry_audit:
+            result["geometry_audit"]=dict(status="no_serialized_candidate")
         result["visual_comparison"]=visualize(cloth,body,candidate,capture["schedule"],stack,directory)
         result["visual_comparison"]["fallback"]=candidate is disk
         return result

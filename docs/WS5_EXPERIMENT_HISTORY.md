@@ -63,3 +63,32 @@ Archived from the execution plan on 2026-12-16, when P9b was implemented but had
 - **P10b proposed.** Constrain neighboring movement groups jointly during the solve using a shared scalar per group across sliders and existing strain limits on all initially passing edges in all 27 poses. Recheck after freezes and serialization. Compare per-pass area and distinct new bad edges before and after repair with P10. Preserve all guards and fallback.
 - **P10b rejected (2026-12-17).** Cloak-main `ws5_probe_20261217_123951_407_p22116`, `--native-patch-repair --native-patch-strain-guard`, matched fingerprint `141dffe30ff0` and replay parity. Runtime 74.76s, peak 1,076,011,008 bytes. Pass 1 full Plus 28° buried area was 52.32u² before strain constraints, 53.44 after constraints and serialization, and 54.28 after rollback and reprojection. Pass 2 was 42.32, 45.32 and 45.32u² respectively. The projection eliminated all 17 and 27 distinct newly strained edges in the two passes, and all 23 introduced during first-pass rollback. Final 28° burial was 45.32u² versus 60.56 in P10 and 74.80 in H9b. Largest exposed patch was 75.84u² versus 105.32 in H9b. Missing area stayed at 56.32u². Final serialized checks logged zero new strain threshold crossings, raw confirmed penetrations or worsened tucked vertices. Across 27 poses confirmed totals were 365→222, pokes 244→108, folds 563→612 and spikes 35→37. Worst-edge stretch regressed in 19 poses, folds in 10, smear in seven, crush in five and spikes in one. DoubleMelon and SSBBW2 body had individual-slider geometry regressions. Keep H9b.
 - **P10b repeat.** `ws5_probe_20261217_124109_567_p34728`, 76.19s, 1,079,435,264 bytes peak. The fingerprint, shape JSON apart from atlas path, and PNG bytes matched. Separately, 126 unit tests passed.
+- **P10b geometry attribution.** `ws5_probe_20261217_125023_257_p34556`, 73.26s, 1,082,646,528 bytes peak. The P10b fingerprint, numerical results, and atlas matched. All 19 worst-edge regressions came from three edges strained under H9b, identified by vertex pairs (232, 924) in 10 poses, (925, 1451) in eight, and (588, 1270) in one. Each touches the raster support of the original buried patch. None shares a vertex with a newly folded face in the same pose. Across all poses 13 distinct faces newly folded. At full Plus 10 were added and one cleared. Eight of those 10 were directly rasterized source faces, and all 10 touch the patch support.
+- **P10b attribution after cleanup.** `ws5_probe_20261217_125239_005_p4244`, 78.25s, 1,077,919,744 bytes peak. The fingerprint, atlas bytes, and full shape report matched apart from the atlas path. The summary shrank from 124,950 to 49,018 bytes and retains pose counts. Source IDs and displacement samples are in `probe.json`. Separately, 126 unit tests passed.
+
+## Reproducing the Cloak-main runs
+
+Append the trial flags below to the shared command in PowerShell.
+
+```powershell
+python -X utf8 tools\ws5_probe.py --expect-engine 5bd0c1 --probe-osp "Bikini Rep-Imp Light" --probe-shape "Cloak-main"
+```
+
+| Trial | Add to command | Atlas |
+| --- | --- | --- |
+| P9a | `--native-context-replay` | `native_context_atlas.png` |
+| P9b | `--native-endpoint-replay` | `native_endpoint_atlas.png` |
+| P9b1 | `--native-endpoint-replay --native-endpoint-serialization-repair` | `native_endpoint_atlas.png` |
+| P10 | `--native-patch-repair` | `native_patch_atlas.png` |
+| P10b | `--native-patch-repair --native-patch-strain-guard` | `native_patch_atlas.png` |
+| P10b geometry attribution | `--native-patch-repair --native-patch-strain-guard --native-patch-geometry-audit` | `native_patch_atlas.png` |
+
+Results are under `.dv_bench/runs/<run_id>/`. For P9b, verify the atlas column names against JSON metadata. The expected order is `h9b_native`, `full_native`, `protected_native`, `protected_half_native`, `full_reference`, `protected_reference`. Compare matching poses and elevations (0° and 28°) at the same scale. On the P9b attempt both protected columns show H9b fallback.
+
+The Windows runs used Python 3.10.11, NumPy 2.2.6, and SciPy 1.15.3 from the converter root. Check the branch on a fingerprint mismatch. Inspect `conversion.log` on conversion failure or no matched shape. The older `_LazyEngine(...margin=...)` failure was in the replay harness. Diagnostic body raster and color buffers were later cached per pose and view, with tests for equal output and no mutation.
+
+## Historical visual and decision notes
+
+The owner reported that several Outfit Studio and BodySlide comparisons looked essentially identical to H9b. The early ring-like screenshot gave an unreliable shape identification. The owner considered slight contact with the skin preferable to a fitted strap floating outward as a large ring, with regular penetration gates still in force. The native diagnostic atlas reproduced the central clipping more clearly than the reference-body audit. It omits texture, other clothing pieces, and user-specific MO2 state. Judge 1.4's older agreement audit was 11/18 for clipping and distortion.
+
+The pre-P10 decision tree treated raw replay as an upper bound. A protected replay that safely retained the gain would merit cross-shape testing on Gorget, Breastplate (Bouncy), Skirt/T1-strap, Blades T4, and WenchChest/Nordic T3 before canary and pack gates. A protected replay that lost the gain would instead motivate the direct native objective tested in P10. Failure even in raw replay would motivate investigating native collision, binding, and transport, or documenting a mesh-limited case for owner review. Generalizing fixed-context loading is separate work. Evaluate existing non-zap OSD fields according to OSP defaults and inversion, preserve zap selection and the editable whitelist, and confirm serialized pose parity across outfits.

@@ -144,7 +144,5 @@
 - **Pending Geometric Targets (Targets 3 & 4):** `Imperial Medium / Gorget` & `Blades / G1` collar tears (`z > z_max - 5.0` neck rim boundary), and `Imperial Light / Skirt` butt-cheek pokes (`112/150` back pokes on dense `1.73u` tris).
 
 ### Current goal (WS5, experimental branch)
-- H9b remains production. Joint/regional optimization and stress replay candidates are shadow only; previous visual candidates were rejected or indistinguishable from H9b.
-- Native visibility reconstruction found that fixed OSD slider fields absent from the solver pose sum dominate the Imperial Light Cloak-main configured Plus clipping discrepancy. P9a improved visible buried area from 42.56 to 6.96u², but worsened geometry and tucked protections; not adopted.
-- P9b and P9b1 failed safety checks. P10 directly targeted connected buried cloth patches and left eight newly strained edges after rollback. P10b avoided new strain threshold crossings across all 27 poses. Worst-edge stretch and other geometry regressions still failed the strict gate. Keep H9b.
-- Preserve existing fields, R1–R7, Tier 3, full sweep and owner approval. Do not treat the native atlas as a complete textured BodySlide preview.
+
+WS5 tests constrained repairs in shadow mode. H9b remains production. See the [handoff](AGENT_HANDOFF.md) for the latest result and the [experiment history](docs/WS5_EXPERIMENT_HISTORY.md) for results and rerun commands.
