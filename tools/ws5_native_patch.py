@@ -16,6 +16,7 @@ from ws5_surface_audit import grid_for, raster_depth
 
 ANGLE=28.
 SPACING=.20
+EXISTING_STRAIN_EPS=1e-6
 
 
 def witnesses(projected,tris,front,grid,body_raster):
@@ -106,7 +107,7 @@ def strain_threshold(v,edges,metrics):
 
 
 def retain_under_strain(x,group,guard_w,baseline_poses,edges,threshold,target_w,
-                        *,max_solves=16,max_cuts=20000):
+                        *,guard_existing=False,max_solves=16,max_cuts=20000):
     """Maximize retention of the patch under joint edge constraints.
 
     Each group scales every slider increment together. A supporting plane
@@ -120,14 +121,19 @@ def retain_under_strain(x,group,guard_w,baseline_poses,edges,threshold,target_w,
     active_index[active]=np.arange(len(active))
     ids=active_index[group_index]
     touched=(ids[a]<len(active))|(ids[b]<len(active))
-    poses,edge_ids=np.nonzero(touched[None,:]&(
-        np.linalg.norm(baseline_poses[:,a]-baseline_poses[:,b],axis=2)<=threshold))
+    baseline_lengths=np.linalg.norm(baseline_poses[:,a]-baseline_poses[:,b],axis=2)
+    passing=baseline_lengths<=threshold
+    poses,edge_ids=np.nonzero(touched[None,:]&(passing|guard_existing))
     u,v=a[edge_ids],b[edge_ids]
     baseline=baseline_poses[poses,u]-baseline_poses[poses,v]
     displacement=np.einsum("ps,svc->pvc",guard_w,x)
     du,dv=displacement[poses,u],displacement[poses,v]
     ia,ib=ids[u],ids[v]
-    limits=threshold[edge_ids]
+    was_passing=passing[poses,edge_ids]
+    limits=np.where(was_passing,threshold[edge_ids],baseline_lengths[poses,edge_ids])
+    # Existing rows have no slack at zero retention. Allow only numerical
+    # solver noise here, then recheck the actual serialized geometry.
+    solve_eps=np.where(was_passing,0.,1e-9)
     # Reserve room for OSD/float32 rounding where H9b has slack. Zero
     # retention is still feasible even for a baseline edge at the threshold.
     margin=1e-5
@@ -137,16 +143,29 @@ def retain_under_strain(x,group,guard_w,baseline_poses,edges,threshold,target_w,
     priority=np.bincount(ids,weights=np.sum(target**2,axis=1),minlength=len(active)+1)[:-1]
     priority=priority/max(float(priority.max(initial=0.)),1e-20)+1e-4
     cut_values,cut_columns,cut_bounds=[],[],[]
-    report=dict(affected_passing_edge_poses=int(len(poses)),active_groups=int(len(active)),
+    report=dict(affected_passing_edge_poses=int(was_passing.sum()),active_groups=int(len(active)),
                 maximum_working_margin=margin)
+    def record(key,length):
+        report[key]=strain_hits(length[was_passing],limits[was_passing],edge_ids[was_passing])
+        if guard_existing:
+            existing=~was_passing
+            report.setdefault("existing_strain",{})[key]=existing_strain_hits(
+                length[existing],limits[existing],edge_ids[existing])
+
+    if guard_existing:
+        report["affected_existing_edge_poses"]=int((~was_passing).sum())
+        report["existing_solver_epsilon"]=1e-9
+    solver_options={"time_limit":5.}
+    if guard_existing:
+        solver_options["primal_feasibility_tolerance"]=1e-10
     status="feasible"
     for attempt in range(max_solves+1):
         difference=baseline+retention[ia,None]*du-retention[ib,None]*dv
         length=np.linalg.norm(difference,axis=1)
         if attempt==0:
-            report["before"]=strain_hits(length,limits,edge_ids)
-        bad=np.flatnonzero(length>working)
-        if not len(bad) or (attempt and not np.any(length>limits)):
+            record("before",length)
+        bad=np.flatnonzero(length>working+solve_eps)
+        if not len(bad) or (attempt and not np.any(length>limits+solve_eps)):
             break
         if attempt==max_solves:
             status="iteration_limit"
@@ -164,18 +183,18 @@ def retain_under_strain(x,group,guard_w,baseline_poses,edges,threshold,target_w,
             (np.repeat(np.arange(len(rhs)),2),np.concatenate(cut_columns))),
             shape=(len(rhs),len(retention))).tocsr()
         solution=linprog(-priority,A_ub=matrix[:,:-1],b_ub=rhs,bounds=(0.,1.),
-                         method="highs",options={"time_limit":5.})
+                         method="highs",options=solver_options)
         if not solution.success:
             status="linear_solver_failure"
             report["solver_status"]=int(solution.status)
             break
         retention[:-1]=np.clip(solution.x,0.,1.)
-    report["attempt_after"]=strain_hits(length,limits,edge_ids)
+    record("attempt_after",length)
     if status!="feasible":
         retention.fill(0.)
         length=np.linalg.norm(baseline,axis=1)
+    record("after",length)
     report.update(status=status,solves=len(cut_bounds),cuts=sum(map(len,cut_bounds)),
-                  after=strain_hits(length,limits,edge_ids),
                   attenuated_groups=int(np.count_nonzero(retention[:-1]<1.)),
                   mean_retention=float(retention[:-1].mean()) if len(active) else 1.,
                   retained_fraction=float(priority@retention[:-1]/priority.sum()) if len(active) else 1.)
@@ -187,6 +206,29 @@ def strain_hits(length,limits,edge_ids):
     return dict(distinct_edges=int(np.unique(edge_ids[bad]).size),
                 edge_pose_occurrences=int(bad.sum()),
                 max_excess=float((length-limits).max(initial=0.)))
+
+
+def existing_strain_hits(length,baseline,edge_ids):
+    growth=length-baseline
+    bad=growth>EXISTING_STRAIN_EPS
+    return dict(distinct_edges=int(np.unique(edge_ids[bad]).size),
+                edge_pose_occurrences=int(bad.sum()),
+                max_growth=float(growth.max(initial=0.)),
+                exact_positive_occurrences=int((growth>0.).sum()))
+
+
+def serialized_existing_strain(edges,threshold,baseline,candidate,pose_keys):
+    a,b=edges
+    old,new=(np.linalg.norm(q[:,a]-q[:,b],axis=2) for q in (baseline,candidate))
+    poses,edge_ids=np.nonzero(old>threshold)
+    summary=existing_strain_hits(new[poses,edge_ids],old[poses,edge_ids],edge_ids)
+    growing=new[poses,edge_ids]-old[poses,edge_ids]>EXISTING_STRAIN_EPS
+    summary["epsilon"]=EXISTING_STRAIN_EPS
+    summary["poses"]={}
+    for i in np.unique(poses[growing]):
+        ids=edge_ids[poses==i]
+        summary["poses"][pose_keys[i]]=existing_strain_hits(new[i,ids],old[i,ids],ids)
+    return summary
 
 
 def violations(v,edges,body,guards,disk,trial,metrics,stack,eps,tucked,group):
@@ -265,7 +307,7 @@ def visualize(cloth,body,trial,schedule,stack,directory):
 
 def run(converted,capture,bench,converter,morph,directory,metrics,judge,scoring,
         lock_masks,movement_groups,build_midline_model,row_budget,*,strain_guard=False,
-        geometry_audit=False):
+        geometry_audit=False,existing_strain_guard=False):
     cloth,parts,info=native.load_outfit(converted,capture,bench,converter,morph)
     sg,ref,engine=capture["sg"],capture["ref"],capture["engine"]
     v,faces=cloth["v"],cloth["t_active"]
@@ -283,6 +325,8 @@ def run(converted,capture,bench,converter,morph,directory,metrics,judge,scoring,
                    "Dense exterior and individual slider clearance remain untested. No adoption.")
     if strain_guard:
         result["strain_guard"]=True
+    if existing_strain_guard:
+        result["existing_strain_guard"]=True
 
     def finish(candidate,reason=None):
         if reason:
@@ -293,19 +337,25 @@ def run(converted,capture,bench,converter,morph,directory,metrics,judge,scoring,
             outcome=endpoint.outcome(score)
             outcome["aggregate_judge_pass"]=outcome["strict_shadow_pass"]
             outcome["strict_shadow_pass"] &= result["final_guard"]["groups"]==0
+            if geometry_audit or existing_strain_guard:
+                judge_poses = [
+                    np.asarray([sg.verts + stack(fields,p["weights"],sg.verts) for p in guards],dtype=float)
+                    for fields in (disk,candidate)
+                ]
+                judge_edges = metrics.unique_edges(sg.tris)
+                judge_threshold=strain_threshold(sg.verts,judge_edges,metrics)
+                pose_keys=[p["pose_key"] for p in guards]
+            if existing_strain_guard:
+                growth=serialized_existing_strain(judge_edges,judge_threshold,*judge_poses,pose_keys)
+                result["final_guard"]["existing_strain"]=growth
+                outcome["strict_shadow_pass"] &= growth["edge_pose_occurrences"]==0
             result["native_judge"]["patch"]=outcome
             result["poses"]["patch"]=score["poses"]
             if geometry_audit:
                 import ws5_patch_geometry
 
-                judge_poses = [
-                    [sg.verts + stack(fields,p["weights"],sg.verts) for p in guards]
-                    for fields in (disk,candidate)
-                ]
-                judge_edges = metrics.unique_edges(sg.tris)
                 result["geometry_audit"]=ws5_patch_geometry.audit(
-                    sg.verts,sg.tris,judge_edges,strain_threshold(sg.verts,judge_edges,metrics),
-                    *judge_poses,[p["pose_key"] for p in guards],original,metrics)
+                    sg.verts,sg.tris,judge_edges,judge_threshold,*judge_poses,pose_keys,original,metrics)
         elif geometry_audit:
             result["geometry_audit"]=dict(status="no_serialized_candidate")
         result["visual_comparison"]=visualize(cloth,body,candidate,capture["schedule"],stack,directory)
@@ -373,7 +423,7 @@ def run(converted,capture,bench,converter,morph,directory,metrics,judge,scoring,
             unbounded=x
             entry["before_strain_guard"]=measure(baseline+np.einsum("s,svc->vc",W[-1],x))
             x,entry["strain_guard"]=retain_under_strain(
-                x,group,guard_w,baseline_poses,edges,threshold,W[-1])
+                x,group,guard_w,baseline_poses,edges,threshold,W[-1],guard_existing=existing_strain_guard)
             if entry["strain_guard"]["status"]!="feasible":
                 return finish(disk,"strain_projection_failed")
         trial=serialized(x,disk,names,cloth,morph,anchors[:3],group,cap,midline,guard_w,report)
@@ -389,7 +439,7 @@ def run(converted,capture,bench,converter,morph,directory,metrics,judge,scoring,
             x[:,freeze]=0.
             if strain_guard:
                 x,entry["post_freeze_strain_guard"]=retain_under_strain(
-                    x,group,guard_w,baseline_poses,edges,threshold,W[-1])
+                    x,group,guard_w,baseline_poses,edges,threshold,W[-1],guard_existing=existing_strain_guard)
                 if entry["post_freeze_strain_guard"]["status"]!="feasible":
                     return finish(disk,"post_freeze_strain_projection_failed")
             report={}

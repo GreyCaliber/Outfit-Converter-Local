@@ -96,12 +96,65 @@ def export_preview(directory, sg, schedule, baseline, weights, report, fields, p
     return manifest
 
 
+def select_fields(mapping,*keys):
+    return {key:mapping[key] for key in keys if key in mapping}
+
+
+def compact_patch(report):
+    """Keep the patch decision and endpoint evidence in the default report."""
+    item=select_fields(report,"reason","selected","accepted","replay_parity","guard_count",
+                       "target","strain_guard","existing_strain_guard","native_judge","visual_comparison")
+    if "attribution" in report:
+        item["attribution"]=select_fields(report["attribution"],"editable_parity_failures",
+                                          "fixed_fields_completed")
+    if "projection" in report:
+        item["projection"]=select_fields(report["projection"],"serialized_valid","anchor_drift",
+                                         "retained_vertices","errors")
+    if "final_guard" in report:
+        guard=report["final_guard"]
+        item["final_guard"]=select_fields(guard,"distinct","groups")
+        if "existing_strain" in guard:
+            item["final_guard"]["existing_strain"]={
+                k:v for k,v in guard["existing_strain"].items() if k!="poses"
+            }
+    if "geometry_audit" in report:
+        audit=report["geometry_audit"]
+        item["geometry_audit"]=select_fields(audit,"status","distinct_previously_bad_worst_edges",
+                                            "distinct_added_fold_faces","raster_face_count",
+                                            "raster_support_vertices","raster_one_ring_vertices")
+        if "poses" in audit:
+            poses=audit["poses"].values()
+            item["geometry_audit"]["edge_pose_totals"]={
+                key:sum(pose[key] for pose in poses)
+                for key in ("worst_driver_count","worst_drivers_touching_new_fold_vertex",
+                            "worst_drivers_touching_raster_support","added_folds","removed_folds")
+            }
+    if "iterations" in report:
+        item["iterations"]=[]
+        for entry in report["iterations"]:
+            kept={}
+            for phase in ("before","before_strain_guard","before_guard","after_guard"):
+                if phase in entry:
+                    kept[phase]=select_fields(entry[phase],"area","original_area_recovered")
+            for phase in ("strain_guard","post_freeze_strain_guard"):
+                if phase in entry:
+                    guard=entry[phase]
+                    kept[phase]=select_fields(guard,"status","before","after","retained_fraction")
+                    if "existing_strain" in guard:
+                        kept[phase]["existing_strain"]=select_fields(guard["existing_strain"],"before","after")
+            item["iterations"].append(kept)
+    return item
+
+
 def compact_report(summary):
     """Preserve actionable results, avoid duplicating the full pose ledger."""
     result = {k:v for k,v in summary.items() if k not in ("shapes","options")}
     result["detail_file"] = "probe.json"
     result["shapes"] = {}
     for name,data in summary.get("shapes",{}).items():
+        if summary.get("experiment","").startswith(("P10_","P10b_","P10c_")):
+            result["shapes"][name]=compact_patch(data)
+            continue
         item = {k:data[k] for k in ("reason","rows","beyond_bounds","weight_matrix",
                     "lock_counts_overlapping","anchor") if k in data}
         reg = data.get("regional")
@@ -126,12 +179,6 @@ def compact_report(summary):
             # Old experiment types may have different schemas. Keep the
             # non-pose summaries, with full data available in probe.json.
             item.update({k:v for k,v in data.items() if k not in ("poses","trace")})
-            audit = item.get("geometry_audit")
-            if audit and "poses" in audit:
-                samples = ("worst_drivers","added_fold_samples","neighboring_pair_samples")
-                item["geometry_audit"] = dict(audit, poses={
-                    name:{k:v for k,v in pose.items() if k not in samples}
-                    for name,pose in audit["poses"].items()})
         result["shapes"][name] = item
     return result
 

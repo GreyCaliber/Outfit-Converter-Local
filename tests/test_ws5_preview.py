@@ -10,6 +10,33 @@ from tools.ws5_preview import write_obj, export_preview, compact_report, MEASURE
 
 
 class TestPreview(unittest.TestCase):
+    def test_patch_summary_keeps_decision_without_duplicate_witnesses(self):
+        native_judge={"patch":{"strict_shadow_pass":False,"regressions":{"fold_tris":["Plus@1"]}}}
+        visual={"atlas":"atlas.png","poses":{"Plus@1":{"28":{"buried_front_cloth_area":69.}}}}
+        pose=dict(worst_driver_count=2,worst_drivers_touching_new_fold_vertex=1,
+                  worst_drivers_touching_raster_support=2,added_folds=3,removed_folds=1,
+                  worst_drivers=[{"vertices":[1,2]}])
+        patch=dict(reason="native_patch_shadow_only",native_judge=native_judge,visual_comparison=visual,
+                   geometry_audit=dict(poses={"Plus@1":pose},distinct_added_fold_faces=3),
+                   final_guard=dict(existing_strain=dict(distinct_edges=2,poses={"Plus@1":{}})),
+                   iterations=[dict(grid={"samples":123},before={"area":74.8},
+                                    strain_guard=dict(status="feasible",cuts=50,
+                                                      after={"distinct_edges":0},attempt_after={}))])
+        full=dict(experiment="P10c_native_patch_existing_strain_guard",
+                  fingerprint={"hash":"same-as-p10b"},shapes={"cloth":patch})
+        snapshot=json.loads(json.dumps(full))
+        compact=compact_report(full)
+        shape=compact["shapes"]["cloth"]
+        self.assertEqual(full,snapshot)
+        self.assertEqual(compact["fingerprint"],full["fingerprint"])
+        self.assertEqual(shape["native_judge"],native_judge)
+        self.assertEqual(shape["visual_comparison"],visual)
+        self.assertEqual(shape["geometry_audit"]["edge_pose_totals"]["added_folds"],3)
+        self.assertNotIn("poses",shape["geometry_audit"])
+        self.assertEqual(shape["final_guard"]["existing_strain"],{"distinct_edges":2})
+        self.assertEqual(shape["iterations"],[dict(before={"area":74.8},
+            strain_guard=dict(status="feasible",after={"distinct_edges":0}))])
+
     def test_obj_indices_and_coordinates(self):
         v = np.array([[0.,0.,0.],[1.,0.,0.],[0.,1.,0.]])
         t = np.array([[0,1,2]])

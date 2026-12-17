@@ -1,6 +1,6 @@
 """WS5 read-only feasibility probe. Only H9b writes to the temporary output."""
 import argparse
-from contextlib import redirect_stdout, redirect_stderr, nullcontext
+from contextlib import contextmanager, redirect_stdout, redirect_stderr, nullcontext
 import json
 import os
 from pathlib import Path
@@ -1362,6 +1362,15 @@ def select_fixable_probe(entries, ceiling):
     return entry,info
 
 
+@contextmanager
+def conversion_output(path,verbose,mode):
+    if verbose:
+        yield
+    else:
+        with path.open(mode,encoding="utf-8") as log, redirect_stdout(log), redirect_stderr(log):
+            yield
+
+
 def patch_fingerprint(osp, capture):
     """Fingerprint the matched P10 input independently of the engine preflight."""
     sg = capture["sg"]
@@ -1431,6 +1440,8 @@ def main():
                         help="P10: target connected buried cloth patches on the native full Plus body (shadow only)")
     parser.add_argument("--native-patch-strain-guard",action="store_true",
                         help="P10b: constrain coupled patch movement against native strain guards")
+    parser.add_argument("--native-patch-existing-strain-guard",action="store_true",
+                        help="P10c: also cap already strained edges at their H9b lengths")
     parser.add_argument("--native-patch-geometry-audit",action="store_true",
                         help="Attribute P10b edge and fold regressions on serialized garment geometry")
     parser.add_argument("--native-endpoint-replay",action="store_true",help="P9b: full endpoint native-context training and protected base-preserving transfer")
@@ -1446,6 +1457,8 @@ def main():
     parser.add_argument("--visual-audit",action="store_true",help="Read-only H9b audit on exact configured WinterOnBustier, PlusOnBaphomet and standalone PlusXL; use --probe-shape * for all non-helper shapes")
     parser.add_argument("--verbose",action="store_true",help="Show full conversion output instead of writing it to conversion.log")
     args = parser.parse_args()
+    if args.native_patch_existing_strain_guard and not (args.native_patch_repair and args.native_patch_strain_guard):
+        parser.error("--native-patch-existing-strain-guard requires --native-patch-repair and --native-patch-strain-guard")
     if args.native_patch_geometry_audit and not (args.native_patch_repair and args.native_patch_strain_guard):
         parser.error("--native-patch-geometry-audit requires --native-patch-repair and --native-patch-strain-guard")
     if args.native_patch_strain_guard and not args.native_patch_repair:
@@ -1577,11 +1590,14 @@ def main():
                       (e if isinstance(e,str) else e["path"]).lower()])
         entry, = Bench.normalize_test_entries(subset)
         shape_query = "breastplate (bouncy)"
-    print("WS5 target",entry["orig_osp"],"shape",shape_query,
-          "SliderSets",sorted(entry["slidersets"] or ()),flush=True)
+    if args.verbose:
+        print("WS5 target",entry["orig_osp"],"shape",shape_query,
+              "SliderSets",sorted(entry["slidersets"] or ()),flush=True)
     if Converter.resolve_osp_input(entry["orig_osp"])[2]:
         raise SystemExit("Expected original OSP")
     run, directory = Bench._create_unique_run_dir(prefix="ws5_probe_")
+    log_path=Path(directory)/"conversion.log"
+    atlas=None
     start = time.perf_counter()
     results = {}
     native_capture = {} if args.bodyslide_preview else None
@@ -1589,10 +1605,15 @@ def main():
     if args.native_patch_repair:
         patch_sources = "tools/ws5_probe.py, tools/ws5_native_patch.py"
         if args.native_patch_geometry_audit:
+            patch_sources += ", tools/ws5_patch_geometry.py"
+        if args.native_patch_existing_strain_guard:
+            patch_experiment = "P10c_native_patch_existing_strain_guard"
+            patch_task = "WS5:A2-P10c-native-patch-existing-strain-guard"
+            patch_hypothesis = "Cap growth on already strained H9b edge poses in the coupled native patch solve"
+        elif args.native_patch_geometry_audit:
             patch_experiment = "P10b_geometry_attribution"
             patch_task = "WS5:A2-P10b-geometry-attribution"
             patch_hypothesis = "Attribute final P10b worst-edge and fold changes on serialized garment geometry"
-            patch_sources += ", tools/ws5_patch_geometry.py"
         elif args.native_patch_strain_guard:
             patch_experiment = "P10b_native_patch_strain_guard"
             patch_task = "WS5:A2-P10b-native-patch-strain-guard"
@@ -1604,7 +1625,7 @@ def main():
     experiment = (patch_experiment if args.native_patch_repair else
                   "P9b1_native_endpoint_serialization_repair" if args.native_endpoint_serialization_repair else "P9b_native_endpoint" if args.native_endpoint_replay else "P9a_native_context" if args.native_context_replay else "P8b_native_visibility" if args.native_visibility_audit else "P8a_surface_visibility" if args.surface_visibility_audit else "P7c_base_preserving" if args.stress_base_preserving else "P7b_full_weight_training" if args.stress_full_weight else "P7a_stress_trace" if args.stress_trace else "P6h_edge_backtrack" if args.edge_backtrack else "P6g_edge_repair" if args.edge_repair else "P6f_panel_audit" if args.panel_audit else "P6e_spike_guards" if args.spike_guards else "P6d_visual_pose_guards" if args.visual_pose_guards else "P6c_visual_mismatch_audit" if args.visual_audit else "P6b_reverse_witnesses" if args.reverse_witnesses else "P6a_adaptive_guards" if args.adaptive_guards else "P5d_cross_outfit" if explicit_target else "P5c_regional_repair_search" if args.regional_repair_search else "P5b_regional_fold_guard" if args.regional_fold_guard else "P5a_regional_hard_lp" if args.regional_hard_lp else "P4d_tucked_local" if args.tucked_local_comparison else (
         "P4d_tucked" if args.hard_tucked else "P4c_edges" if args.hard_edge_limits else "other"))
-    print("WS5 experiment", experiment, flush=True)
+    print("WS5",run,experiment,flush=True)
     summary = dict(run=run, shapes=results, experiment=experiment, options=vars(args),
                    source=Report.hash_file(__file__),
                    solver=Report.hash_file(SolverV2.__file__), engine=fp["engine_hash"])
@@ -1624,14 +1645,15 @@ def main():
                 import ws5_patch_geometry
 
                 summary["geometry_audit_source"] = Report.hash_file(ws5_patch_geometry.__file__)
-        bases = Bench._resolve_sweep_bases("BustierXL,PlusOnBaphomet")
-        _, schedule = Bench.build_sweep_schedule(bases, step=0.1)
+        with conversion_output(log_path,args.verbose,"w"):
+            bases = Bench._resolve_sweep_bases("BustierXL,PlusOnBaphomet")
+            _, schedule = Bench.build_sweep_schedule(bases, step=0.1)
+            if (args.visual_audit and not args.panel_audit) or args.visual_pose_guards or args.stress_full_weight:
+                _, plus_schedule = Bench.build_sweep_schedule(Bench._resolve_sweep_bases("PlusXLOnly"),step=1.)
+                plus_only = plus_schedule[-1]
         audit_surfaces = {}
         audit_schedule = []
         audit_rest = None
-        if (args.visual_audit and not args.panel_audit) or args.visual_pose_guards or args.stress_full_weight:
-            _, plus_schedule = Bench.build_sweep_schedule(Bench._resolve_sweep_bases("PlusXLOnly"),step=1.)
-            plus_only = plus_schedule[-1]
         stage_trace = ws5_stress_trace.StressTrace(Converter,MorphEngine.stack_weighted_deltas,
             lambda stress:ws5_visual_audit.panel_schedule(schedule,stress)) if args.stress_trace else None
         pre_capture = ws5_upstream.PreStressCapture(Converter) if args.stress_full_weight else None
@@ -1657,7 +1679,8 @@ def main():
             if explicit_target and results and not (args.visual_audit and shape_query=="*"):
                 raise RuntimeError("Ambiguous shape target; narrow --probe-shape/--probe-sliderset: "+
                                    ", ".join([*results,key]))
-            print("WS5 sampling", key, flush=True,file=console)
+            if args.verbose:
+                print("WS5 sampling", key, flush=True,file=console)
             if args.stress_full_weight:
                 control = ws5_upstream.replay(Converter,engine,pre_sg,fields,editable,stress,rounds=pre_capture.rounds)
                 ws5_upstream.require_parity(control,legacy)
@@ -1763,11 +1786,10 @@ def main():
                 raise
         Converter.WS5_OBSERVER = observed
         with (stage_trace.installed() if stage_trace else pre_capture.installed() if pre_capture else nullcontext()), tempfile.TemporaryDirectory(dir=directory) as out:
-            with (nullcontext(None) if args.verbose else (Path(directory)/"conversion.log").open("w",encoding="utf-8")) as log:
-                with (nullcontext() if log is None else redirect_stdout(log)), (nullcontext() if log is None else redirect_stderr(log)):
-                    failed = Converter.main(mods=[entry["orig_osp"]], force_fresh=True, no_mo2=True,
-                        out_dir_overrides={entry["orig_mod"]: os.path.join(out,"converted")},
-                        only_sliderset=sorted(entry["slidersets"] or ()))
+            with conversion_output(log_path,args.verbose,"a"):
+                failed = Converter.main(mods=[entry["orig_osp"]], force_fresh=True, no_mo2=True,
+                    out_dir_overrides={entry["orig_mod"]: os.path.join(out,"converted")},
+                    only_sliderset=sorted(entry["slidersets"] or ()))
             if args.native_visibility_audit and not failed and native_audit_capture:
                 try:
                     if args.native_patch_repair:
@@ -1779,7 +1801,8 @@ def main():
                             Bench,Converter,MorphEngine,directory,Metrics,judge_snapshot,pack.get("scoring",{}),
                             lock_masks,movement_groups,build_midline_model,args.probe_row_budget,
                             strain_guard=args.native_patch_strain_guard,
-                            geometry_audit=args.native_patch_geometry_audit)
+                            geometry_audit=args.native_patch_geometry_audit,
+                            existing_strain_guard=args.native_patch_existing_strain_guard)
                         atlas = report["visual_comparison"]["atlas"]
                     elif args.native_endpoint_replay:
                         report = ws5_native_endpoint.run(Path(out)/"converted",native_audit_capture,
@@ -1796,7 +1819,6 @@ def main():
                             Bench,Converter,MorphEngine,directory)
                         atlas = report["atlas"]
                     results[native_audit_capture["key"]].update(report)
-                    print("WS5 visual atlas",atlas,file=console,flush=True)
                 except Exception as exc:
                     import traceback
                     summary["native_audit_error"] = dict(type=type(exc).__name__,message=str(exc),
@@ -1930,15 +1952,24 @@ def main():
                 "WS5:A2-residual-P2-midline" if args.midline_inequality else
                 "WS5:A2-residual-P2-rows" if args.eligible_rows else
                 "WS5:A2-residual-P1" if args.convergence_check else "WS5:A2-residual"), notes=" ".join(sys.argv))
-        print("WS5 summary", compact_path)
-        print("WS5 details", report)
+        status=verdict
+        if verdict=="observed" and args.native_patch_repair:
+            outcomes=[data.get("native_judge",{}).get("patch",{}) for data in results.values()]
+            status="shadow pass" if all(o.get("strict_shadow_pass") for o in outcomes) else "shadow rejected"
+            if not any(outcomes):
+                status=", ".join(sorted({data["reason"] for data in results.values()}))
+        suffix=f" | Atlas {Path(atlas).name}" if atlas else ""
+        if verdict=="error" and log_path.exists():
+            suffix+=f" | Log {log_path.name}"
+        print(f"WS5 {status} | Summary {compact_path}{suffix}",flush=True)
+        if args.verbose:
+            print("WS5 details", report)
         if "bodyslide_preview" in summary:
             print("BodySlide preview", Path(directory)/"bodyslide_preview")
-        if not args.verbose:
-            print("Conversion log", Path(directory)/"conversion.log")
         for key, data in results.items():
             reg = data.get("regional",{})
-            print(key, data["reason"],"selected",reg.get("selected","H9b"))
+            if args.verbose:
+                print(key, data["reason"],"selected",reg.get("selected","H9b"))
             if "preview" in reg:
                 print("Preview",Path(directory)/"preview_1" if len(results)==1 else directory,
                       "candidate",reg["preview"]["candidate"],"accepted",reg["preview"]["accepted"])

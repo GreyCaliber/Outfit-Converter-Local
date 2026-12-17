@@ -50,6 +50,34 @@ class NativePatchTests(unittest.TestCase):
         self.assertEqual(report["after"]["distinct_edges"],0)
         np.testing.assert_array_equal(guarded,np.zeros_like(x))
 
+    def test_existing_strain_caps_growth_but_retains_joint_translation(self):
+        baseline=np.array([[[0.,0.,0.],[2.,0.,0.],[3.,0.,0.]]])
+        edges=(np.array([0,1]),np.array([1,2]))
+        x=np.array([[[.25,0.,0.],[.50,0.,0.],[0.,0.,0.]]])
+        threshold=np.array([1.5,1.5])
+        args=(x,np.arange(3),np.ones((1,1)),baseline,edges,threshold,np.ones(1))
+        old,_=p.retain_under_strain(*args)
+        guarded,report=p.retain_under_strain(*args,guard_existing=True)
+        np.testing.assert_array_equal(old,x)
+        np.testing.assert_allclose(guarded[0,:,0],[.25,.25,0.],atol=1e-9)
+        self.assertEqual(report["status"],"feasible")
+        self.assertEqual(report["existing_strain"]["before"]["edge_pose_occurrences"],1)
+        self.assertEqual(report["existing_strain"]["after"]["edge_pose_occurrences"],0)
+        self.assertEqual(report["after"]["edge_pose_occurrences"],0)
+
+    def test_serialized_existing_strain_reports_exact_and_gate_counts(self):
+        edges=(np.array([0]),np.array([1]))
+        baseline=np.array([[[0.,0.,0.],[2.,0.,0.]], [[0.,0.,0.],[2.,0.,0.]]])
+        candidate=baseline.copy()
+        candidate[:,1,0]+=[5e-7,2e-6]
+        report=p.serialized_existing_strain(edges,np.array([1.5]),baseline,candidate,
+                                            ["below_epsilon","above_epsilon"])
+        self.assertEqual(report["distinct_edges"],1)
+        self.assertEqual(report["edge_pose_occurrences"],1)
+        self.assertEqual(report["exact_positive_occurrences"],2)
+        self.assertEqual(list(report["poses"]),["above_epsilon"])
+        self.assertAlmostEqual(report["max_growth"],2e-6)
+
     def test_connected_witnesses_and_camera_direction(self):
         v=plane(0.)
         grid=p.grid_for([v])

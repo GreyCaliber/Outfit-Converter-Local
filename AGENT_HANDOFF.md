@@ -4,15 +4,15 @@
 
 ## Current checkpoint
 
-H9b remains production. On Imperial Light **Cloak-main** at full Plus and 28°, P10b reduced buried cloth from 74.80 to 45.32u² and avoided new strain threshold crossings across all 27 poses. Worst-edge stretch and folds still regressed, so P10b failed the strict gate. Winter still shows a pointed central fold and Gorget also clips or folds. The native atlas previews untextured serialized geometry with bench zap selection and explicit pose weights.
+H9b remains production. P10c capped already-strained edges during the coupled solve on Imperial Light **Cloak-main**. At full Plus and 28°, buried cloth was 74.80u² for H9b, 45.32u² for P10b, and 64.72u² for P10c. Across 27 poses, P10c reduced worst-edge regressions from 19 to five and fold regressions from 10 to three compared with P10b. It failed the strict gate. See the [run history and commands](docs/WS5_EXPERIMENT_HISTORY.md#reproducing-the-cloak-main-runs).
 
-The [geometry audit](docs/WS5_EXPERIMENT_HISTORY.md#reproducing-the-cloak-main-runs) traced all 19 worst-edge regressions to three edges that were already strained under H9b. None shared a vertex with a newly folded face in the same pose. The next candidate would cap growth of already-strained edges at their H9b lengths within the existing coupled solve, then measure remaining burial and fold changes separately.
+The continuous solve met P10c's caps, while 109 already-strained edges grew by more than the audit tolerance after serialization. The burial and fold trade-off remains unresolved even if serialization is corrected. An owner preview is unnecessary for this rejected candidate. Winter still shows a pointed central fold and Gorget also clips or folds.
 
 ## Working rules
 
 - Use [`ws5/solver-v2-prototype`](https://github.com/GreyCaliber/Outfit-Converter-Local/tree/ws5/solver-v2-prototype). H9b on main is engine `ac79f3`, canary `ws4_h9b_cord_z_guard_20261215_132621_777_p13416`, fingerprint `5f532ce1a946`. The shadow harness uses observer-aware engine `5bd0c127821a`. Verify replay parity, judge, config, and inputs before comparing.
 - Astra plans and reviews. Separate agents implement and validate. Push via Git commands or leave the local commit for the owner to push with GitHub Desktop.
-- Run one hypothesis at a time. Preserve `.dv_bench/experiments.jsonl`, original assets, and per-shape fallback. Use the run ID, `probe_summary.json`, and requested atlas. Use `probe.json` or `conversion.log` for diagnosis. Treat conversion or target-match errors as harness failures.
+- Run one hypothesis at a time. Preserve `.dv_bench/experiments.jsonl`, original assets, and per-shape fallback. Default probe output lists the run, result, and compact report or atlas. Use `--verbose` for console detail, or open `probe.json` and `conversion.log` for diagnosis. Treat conversion or target-match errors as harness failures.
 - Favor fit at full WW while preserving garment appearance and intentional contact. Large holes and severe folding or stretch matter more than small skirt clipping. Edit existing per-slider XYZ deltas and evaluate existing fixed fields without editing them. Preserve weights, topology, tucked and inward-lining protections, charms, rims, knots, weld/seam/tube coupling, one-sided midline rules, and Tier 3 isolation, especially BVoreL/R.
 - Sweep base + t × WW at t=0…1 in .1 steps for BustierXL and PlusOnBaphomet. Add configured WinterOnBustier (.70), configured PlusOnBaphomet (.75), PlusXLOnly, and two Tier 3 poses for 27 native guards. Use raw weights, including values above 1.
 - Keep judge 1.4 independent. Report divergence from native visual judgment and use the existing hard gates.
@@ -23,4 +23,4 @@ Owner approval requires zero passing-control or Tier 1 regressions, equal or lat
 
 ## Code map
 
-`tools/ws5_probe.py` runs shadow diagnostics. `tools/ws5_native_patch.py` implements P10/P10b, `tools/ws5_patch_geometry.py` attributes geometry changes, and `tools/ws5_native_endpoint.py` houses P9b. `tools/ws5_native_audit.py` reconstructs the native atlas and `bench/Metrics.py` supplies the judge. See the execution plan for production and maintenance workstreams.
+`tools/ws5_probe.py` runs shadow diagnostics. `tools/ws5_native_patch.py` implements P10–P10c, `tools/ws5_patch_geometry.py` attributes geometry changes, and `tools/ws5_native_endpoint.py` houses P9b. `tools/ws5_native_audit.py` reconstructs the native atlas and `bench/Metrics.py` supplies the judge. See the execution plan for production and maintenance workstreams.

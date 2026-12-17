@@ -10,6 +10,24 @@ from tests.test_morph_engine import _make_grid_patch, _make_synthetic_engine, _m
 
 
 class TestProbe(unittest.TestCase):
+    def test_conversion_output_keeps_schedule_and_conversion_in_one_log(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as directory, redirect_stdout(StringIO()) as console:
+            log=Path(directory)/"conversion.log"
+            with probe.conversion_output(log,False,"w"):
+                print("preset detail")
+            with probe.conversion_output(log,False,"a"):
+                print("converter detail",file=sys.stderr)
+            self.assertEqual(log.read_text(encoding="utf-8"),"preset detail\nconverter detail\n")
+            self.assertEqual(console.getvalue(),"")
+            with probe.conversion_output(log,True,"w"):
+                print("visible detail")
+            self.assertEqual(console.getvalue(),"visible detail\n")
+            self.assertIn("preset detail",log.read_text(encoding="utf-8"))
+
     def test_face_samples(self):
         verts = np.array([[0.,0.,0.],[5.,0.,0.],[0.,5.,0.]])
         ids, bary = probe.samples(verts, [[0,1,2]])
@@ -78,6 +96,10 @@ class TestProbe(unittest.TestCase):
                 probe.main()
             without_patch = [arg for arg in args if arg!="--native-patch-repair"]
             with patch.object(sys, "argv", [*without_patch,"--native-patch-strain-guard"]):
+                with self.assertRaises(SystemExit) as error:
+                    probe.main()
+                self.assertEqual(error.exception.code, 2)
+            with patch.object(sys, "argv", [*args,"--native-patch-existing-strain-guard"]):
                 with self.assertRaises(SystemExit) as error:
                     probe.main()
                 self.assertEqual(error.exception.code, 2)
