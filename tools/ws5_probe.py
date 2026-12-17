@@ -20,6 +20,7 @@ import Report
 import SolverV2
 import ws5_preview
 import ws5_native
+import ws5_visual_audit
 
 
 def samples(verts, tris, spacing=1.5):
@@ -1304,8 +1305,15 @@ def main():
                         help="P6b: add judge-matched reverse body-poke objective; audit cannot_push")
     parser.add_argument("--preview",action="store_true",help="Export H9b and best measured regional trial to OBJ (even rejected; never game assets)")
     parser.add_argument("--bodyslide-preview",action="store_true",help="Keep separate H9b and diagnostic candidate BodySlide mod folders for manual MO2 testing")
+    parser.add_argument("--visual-audit",action="store_true",help="Read-only H9b audit on exact configured WinterOnBustier, PlusOnBaphomet and standalone PlusXL; use --probe-shape * for all non-helper shapes")
     parser.add_argument("--verbose",action="store_true",help="Show full conversion output instead of writing it to conversion.log")
     args = parser.parse_args()
+    if args.visual_audit and any((args.reverse_witnesses,args.adaptive_guards,args.regional_hard_lp,
+            args.regional_fold_guard,args.regional_repair_search,args.preview,args.bodyslide_preview,
+            args.convergence_check,args.eligible_rows,args.midline_inequality,args.outer_relinearize,
+            args.spatial_regularization,args.regularized_convergence,args.hard_edge_limits,
+            args.hard_tucked,args.tucked_local_comparison,args.ws3_fixable)):
+        parser.error("Visual audit is a separate read-only mode")
     if args.reverse_witnesses:
         args.adaptive_guards = True
     if args.preview or args.bodyslide_preview:
@@ -1321,9 +1329,11 @@ def main():
         parser.error("Choose automatic WS3 selection OR manual OSP and shape")
     if explicit_target and not args.ws3_fixable and not (args.probe_osp and args.probe_shape):
         parser.error("Manual probe requires --probe-osp and --probe-shape")
-    if args.probe_shape and not probe_name_key(args.probe_shape):
+    if args.probe_shape and not probe_name_key(args.probe_shape) and not (args.visual_audit and args.probe_shape=="*"):
         parser.error("Empty probe shape selector")
-    if explicit_target and not args.regional_repair_search:
+    if args.visual_audit and not (args.probe_osp and args.probe_shape):
+        parser.error("Visual audit requires an OSP and shape (or quoted *)")
+    if explicit_target and not args.regional_repair_search and not args.visual_audit:
         parser.error("Alternate shape testing uses --regional-repair-search")
     if args.regional_repair_search:
         args.regional_fold_guard = True
@@ -1382,7 +1392,7 @@ def main():
     start = time.perf_counter()
     results = {}
     native_capture = {} if args.bodyslide_preview else None
-    experiment = "P6b_reverse_witnesses" if args.reverse_witnesses else "P6a_adaptive_guards" if args.adaptive_guards else "P5d_cross_outfit" if explicit_target else "P5c_regional_repair_search" if args.regional_repair_search else "P5b_regional_fold_guard" if args.regional_fold_guard else "P5a_regional_hard_lp" if args.regional_hard_lp else "P4d_tucked_local" if args.tucked_local_comparison else (
+    experiment = "P6c_visual_mismatch_audit" if args.visual_audit else "P6b_reverse_witnesses" if args.reverse_witnesses else "P6a_adaptive_guards" if args.adaptive_guards else "P5d_cross_outfit" if explicit_target else "P5c_regional_repair_search" if args.regional_repair_search else "P5b_regional_fold_guard" if args.regional_fold_guard else "P5a_regional_hard_lp" if args.regional_hard_lp else "P4d_tucked_local" if args.tucked_local_comparison else (
         "P4d_tucked" if args.hard_tucked else "P4c_edges" if args.hard_edge_limits else "other")
     print("WS5 experiment", experiment, flush=True)
     summary = dict(run=run, shapes=results, experiment=experiment, options=vars(args),
@@ -1399,11 +1409,20 @@ def main():
     try:
         bases = Bench._resolve_sweep_bases("BustierXL,PlusOnBaphomet")
         _, schedule = Bench.build_sweep_schedule(bases, step=0.1)
+        audit_surfaces = {}
+        audit_schedule = []
+        audit_rest = None
+        if args.visual_audit:
+            _, plus_schedule = Bench.build_sweep_schedule(Bench._resolve_sweep_bases("PlusXLOnly"),step=1.)
+            plus_only = plus_schedule[-1]
         def observe(engine, sg, fields, editable, stress, target, shape, legacy=None):
+            nonlocal audit_rest
             if explicit_target and Bench.is_ignored_helper_shape(shape,target):
                 return
             if args.ws3_fixable:
                 matched = any(probe_name_key(name)==probe_name_key(shape_query) for name in (target,shape))
+            elif args.visual_audit and shape_query=="*":
+                matched = True
             elif explicit_target:
                 matched = any(probe_name_key(shape_query) in probe_name_key(name) for name in (target,shape))
             else:
@@ -1411,10 +1430,26 @@ def main():
             if not matched:
                 return
             key = target + " / " + shape
-            if explicit_target and results:
+            if explicit_target and results and not (args.visual_audit and shape_query=="*"):
                 raise RuntimeError("Ambiguous shape target; narrow --probe-shape/--probe-sliderset: "+
                                    ", ".join([*results,key]))
             print("WS5 sampling", key, flush=True,file=console)
+            if args.visual_audit:
+                if key in results:
+                    raise RuntimeError("Ambiguous repeated audit shape: "+key)
+                if not audit_surfaces:
+                    chosen={p["name"]:p for p in stress}
+                    audit_schedule.extend(dict(pose_key=n,weights=chosen[n]["weights"])
+                        for n in ("WinterOnBustier","PlusOnBaphomet"))
+                    audit_schedule.append(plus_only)
+                    ref=engine.ref
+                    audit_rest=Metrics.prepare_body_surface(ref.base_verts,ref.base_tri_arr,ref.base_normals)
+                    for pose in audit_schedule:
+                        body=ref.base_verts+MorphEngine.stack_weighted_deltas(ref.body_eval_deltas,pose["weights"],ref.base_verts)
+                        audit_surfaces[pose["pose_key"]]=Metrics.prepare_body_surface(body,ref.base_tri_arr)
+                results[key]=ws5_visual_audit.shape_audit(sg,legacy,audit_schedule,audit_rest,
+                    audit_surfaces,pack.get("scoring",{}),Metrics,MorphEngine.stack_weighted_deltas,judge_snapshot)
+                return
             results[key] = probe(engine, sg, fields, editable, stress, schedule, trial=True, legacy=legacy, convergence=args.convergence_check,
                 filter_rows=args.eligible_rows, scoring=pack.get("scoring", {}), midline_inequality=args.midline_inequality, outer=args.outer_relinearize, regularize=args.spatial_regularization, reg_convergence=args.regularized_convergence, hard_limits=args.hard_edge_limits, hard_tucked=args.hard_tucked, local_finish=args.tucked_local_comparison, regional=args.regional_hard_lp, fold_guard=args.regional_fold_guard, repair_search=args.regional_repair_search, include_original=explicit_target, row_budget=args.probe_row_budget, adaptive=args.adaptive_guards, reverse_witnesses=args.reverse_witnesses,
                 preview_dir=Path(directory)/("preview_"+str(len(results)+1)) if args.preview else None,
@@ -1477,7 +1512,8 @@ def main():
             for name,data in compact["shapes"].items()}
 
         Report.append_experiment(os.path.join(Bench.BENCH_DIR, "experiments.jsonl"), run,
-            ("Test judge-matched reverse body-poke gains using unchanged regional guards" if args.reverse_witnesses else
+            ("Read-only comparison of exact visual presets and collision eligibility" if args.visual_audit else
+             "Test judge-matched reverse body-poke gains using unchanged regional guards" if args.reverse_witnesses else
              "Test anchor constraint generation with full LP audit and HiGHS IPM" if args.adaptive_guards else
              "Compare the guarded regional solver on another configured outfit/shape"
              if explicit_target else
@@ -1508,7 +1544,7 @@ def main():
              "Test a bounded joint residual after H9b on the unchanged pre-stress grid"),
             "tools/ws5_probe.py, tools/ws5_regional.py" if args.regional_hard_lp else
             "tools/ws5_probe.py, SolverV2.py, Converter.py", fp, fp, ledger,
-            verdict, author="agent", task=("WS5:A2-P6b-reverse-witnesses" if args.reverse_witnesses else "WS5:A2-P6a-adaptive" if args.adaptive_guards else "WS5:A2-residual-P5d-cross-outfit" if explicit_target else "WS5:A2-residual-P5c-repair-search" if args.regional_repair_search else "WS5:A2-residual-P5b-fold-guard" if args.regional_fold_guard else "WS5:A2-residual-P5a-local-hard-lp" if args.regional_hard_lp else "WS5:A2-residual-P4d-local" if args.tucked_local_comparison else
+            verdict, author="agent", task=("WS5:A2-P6c-visual-audit" if args.visual_audit else "WS5:A2-P6b-reverse-witnesses" if args.reverse_witnesses else "WS5:A2-P6a-adaptive" if args.adaptive_guards else "WS5:A2-residual-P5d-cross-outfit" if explicit_target else "WS5:A2-residual-P5c-repair-search" if args.regional_repair_search else "WS5:A2-residual-P5b-fold-guard" if args.regional_fold_guard else "WS5:A2-residual-P5a-local-hard-lp" if args.regional_hard_lp else "WS5:A2-residual-P4d-local" if args.tucked_local_comparison else
                 "WS5:A2-residual-P4d-hard-tucked" if args.hard_tucked else
                 "WS5:A2-residual-P4c-hard-edges" if args.hard_edge_limits else
                 "WS5:A2-residual-P4b-reg-convergence" if args.regularized_convergence else
@@ -1535,4 +1571,5 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
+
 
