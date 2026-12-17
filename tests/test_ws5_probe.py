@@ -330,12 +330,12 @@ class TestProbe(unittest.TestCase):
                   patch.object(probe.ws5_native_correction, "run", return_value=fake_report) as nc_run,
                   patch.object(sys, "stdout", io.StringIO()) as out_buf):
                 rc = probe.main()
+                self.assertEqual(probe.Converter.PARALLEL_WORKERS, 4)
 
             self.assertEqual(rc, 0)
             self.assertEqual(pass_log, [("untraced", False), ("traced", True)])
             nc_run.assert_called_once()
             self.assertIsNone(probe.Converter.WS5_OBSERVER)
-            self.assertEqual(probe.Converter.PARALLEL_WORKERS, 4)
 
             probe_data = json.loads((run / "probe.json").read_text(encoding="utf-8"))
             self.assertEqual(probe_data["experiment"], "P11b_native_correction_trace")
