@@ -93,6 +93,21 @@ def replay(converter, engine, sg, fields, editable, stress, *, rounds=None):
     return out
 
 
+def first_calibration(converter,engine,sg,fields,editable,stress):
+    """Replay only the first normal stress calibration from the captured state."""
+    local = converter.MorphConformEngine(engine.ref,margin=engine.margin,
+                         single_margin=engine.single_margin,
+                         normal_threshold=engine.normal_threshold)
+    sg = copy.deepcopy(sg)
+    out = {s:d.copy() for s,d in fields.items()}
+    p = stress[0]
+    local.calibrate_stacked_stress_pose(
+        sg.verts,sg.normals,sg.tris,sg.topo,sg.binding,out,
+        p["name"],p["weights"],sorted(p["targets"]&editable),
+        min_weight=p.get("min_weight",converter.STRESS_TARGET_MIN_WEIGHT))
+    return p["name"],out
+
+
 def require_parity(control,legacy):
     if control.keys()!=legacy.keys():
         raise ValueError("Upstream replay slider set differs from observed H9b")
@@ -231,3 +246,4 @@ def endpoint_projection(weights, desired, group, caps, guard_weights, midline):
                 actual_norm=float(np.linalg.norm(g)),residual_norm=float(np.linalg.norm(d-g)),
                 relative_error=float(np.linalg.norm(d-g)/max(np.linalg.norm(d),1e-12)))
             for d,g in zip(desired[2:],got[2:])])
+
