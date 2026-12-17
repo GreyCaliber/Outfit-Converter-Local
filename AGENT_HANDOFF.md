@@ -8,7 +8,7 @@ H9b remains production. P10c capped already-strained edges during the coupled so
 
 The continuous solve met P10c's caps, while 109 already-strained edges grew by more than the audit tolerance after serialization. The burial and fold trade-off remains unresolved even if serialization is corrected. An owner preview is unnecessary for this rejected candidate. Winter still shows a pointed central fold and Gorget also clips or folds.
 
-P10d uses the local native body normal for each buried sample and keeps P10c's requested displacement magnitude. The first owner run fell back to H9b after the post-freeze projection returned a solver failure. No P10d candidate reached the final judge. See the [native comparison and run history](docs/WS5_EXPERIMENT_HISTORY.md#reproducing-the-cloak-main-runs).
+P10d changed the requested direction to the local native body normal. The owner rerun completed after the numerical fix and failed the strict gate. Full Plus burial was 63.88u², close to P10c's 64.72u², and fold regressions rose from three to six poses. Worst-edge stretch did not regress, although 11 already-strained edges exceeded the serialized growth tolerance. The strain projection removed most of the unguarded gain. Keep H9b and close the direction trial. See the [native comparison and run history](docs/WS5_EXPERIMENT_HISTORY.md#reproducing-the-cloak-main-runs).
 
 ## Working rules
 
