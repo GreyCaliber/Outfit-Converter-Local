@@ -16,6 +16,7 @@ from ws5_surface_audit import grid_for
 
 COLUMNS=("h9b_native","full_native","protected_native","protected_half_native","full_reference","protected_reference")
 FIT=("BustierXL@0","PlusOnBaphomet@0","BustierXL@1","PlusOnBaphomet@1")
+BASE_DRIFT_LIMIT=2e-5
 
 
 def dense_grid(verts,tris,positions,spacing=.75,budget=650000):
@@ -149,6 +150,25 @@ def serialized_trial(disk,names,x,scale,xf,morph):
     return candidate
 
 
+def repair_serialized_drift(disk,trial,names,x,scale,xf,morph,group,base_weights,verts):
+    """P9b1: roll back whole coupled groups once, independently per scale."""
+    stack=morph.stack_weighted_deltas
+    drift=np.stack([np.linalg.norm(stack(trial,w,verts)-stack(disk,w,verts),axis=1)
+                    for w in base_weights])
+    offending=np.any(drift>BASE_DRIFT_LIMIT,axis=0)
+    roots=np.unique(group[offending])
+    revert=np.isin(group,roots)
+    if roots.size:
+        # Start from unquantized corrections, avoiding a second rounding on
+        # retained groups. The caller checks the rebuilt fields as usual.
+        retained=x.copy()
+        retained[:,revert]=0.
+        trial=serialized_trial(disk,names,retained,scale,xf,morph)
+    return trial,dict(before_base_drift=drift.max(axis=1,initial=0).tolist(),
+                      offending_vertices=int(offending.sum()),reverted_groups=int(roots.size),
+                      reverted_vertices=int(revert.sum()))
+
+
 def outcome(score):
     fields=("h9b_totals","candidate_totals","raw_vertex_audit","individual_slider_geometry_regressions")
     endpoints=("BustierXL@1","PlusOnBaphomet@1","WinterOnBustierExact@1","PlusOnBaphometExact@1")
@@ -192,7 +212,7 @@ def visualize(cloth,ref,body,disk,raw,full,half,schedule,stack,directory,spacing
 
 
 def run(converted,capture,bench,converter,morph,directory,metrics,judge,scoring,
-        lock_masks,movement_groups,build_midline_model,row_budget):
+        lock_masks,movement_groups,build_midline_model,row_budget,*,serialization_repair=False):
     cloth,parts,info=native.load_outfit(converted,capture,bench,converter,morph)
     sg,ref,engine=capture["sg"],capture["ref"],capture["engine"]
     if not np.array_equal(cloth["t"],sg.tris) or not np.allclose(cloth["v"],sg.verts,atol=1e-5,rtol=0):
@@ -244,7 +264,11 @@ def run(converted,capture,bench,converter,morph,directory,metrics,judge,scoring,
             result["projection"]=projection
             full=serialized_trial(disk,names,x,1.,cloth["xf"],morph)
             half=serialized_trial(disk,names,x,.5,cloth["xf"],morph)
-            for label,trial in (("full",full),("half",half)):
+            for label,trial,scale in (("full",full,1.),("half",half,.5)):
+                if serialization_repair:
+                    trial,repair=repair_serialized_drift(disk,trial,names,x,scale,cloth["xf"],morph,
+                        group,[fit[k]["weights"] for k in FIT[:2]],sg.verts)
+                    projection[label+"_serialization_repair"]=repair
                 displacement=[]
                 for k in FIT[:2]:
                     w=fit[k]["weights"]
@@ -261,13 +285,15 @@ def run(converted,capture,bench,converter,morph,directory,metrics,judge,scoring,
                 projection[label+"_serialized_group_error"]=group_error
                 projection[label+"_serialized_cap_error"]=cap_error
                 projection[label+"_serialized_midline_error"]=crossing_error
-                valid=max(protected_error,group_error,cap_error,crossing_error)<=1e-5 and max(displacement)<=2e-5
+                valid=max(protected_error,group_error,cap_error,crossing_error)<=1e-5 and max(displacement)<=BASE_DRIFT_LIMIT
+                if serialization_repair:
+                    repair["after_base_drift"]=displacement
+                    repair["retained_vertices"]=int(np.any(actual!=0.,axis=(0,2)).sum())
                 projection[label+"_serialized_valid"]=valid
-                if not valid:
-                    if label=="full":
-                        full=disk
-                    else:
-                        half=disk
+                if label=="full":
+                    full=trial if valid else disk
+                else:
+                    half=trial if valid else disk
     result["visual_comparison"]=visualize(cloth,ref,body,disk,raw,full,half,
         capture["schedule"],morph.stack_weighted_deltas,directory)
     if raw is not disk:

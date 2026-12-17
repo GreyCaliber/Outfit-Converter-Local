@@ -1408,6 +1408,8 @@ def main():
     parser.add_argument("--spike-guards",action="store_true",help="P6e: add corner edge and local-deviation tangent guards to exact visual-pose regional trial")
     parser.add_argument("--visual-pose-guards",action="store_true",help="P6d: retain full 22-pose sweep and add exact WinterOnBustier, PlusOnBaphomet and PlusXLOnly@1 guards")
     parser.add_argument("--native-endpoint-replay",action="store_true",help="P9b: full endpoint native-context training and protected base-preserving transfer")
+    parser.add_argument("--native-endpoint-serialization-repair",action="store_true",
+                        help="P9b1: revert coupled groups with serialized base drift and recheck all guards")
     parser.add_argument("--native-context-replay",action="store_true",help="P9a: attribute serialization mismatch and replay stress with fixed native-only slider fields")
     parser.add_argument("--native-visibility-audit",action="store_true",help="P8b: audit serialized body/cloth and render a fixed-camera comparison atlas")
     parser.add_argument("--surface-visibility-audit",action="store_true",help="P8a: compare projected clipping area before stress, after first calibration, H9b and P7b")
@@ -1418,6 +1420,8 @@ def main():
     parser.add_argument("--visual-audit",action="store_true",help="Read-only H9b audit on exact configured WinterOnBustier, PlusOnBaphomet and standalone PlusXL; use --probe-shape * for all non-helper shapes")
     parser.add_argument("--verbose",action="store_true",help="Show full conversion output instead of writing it to conversion.log")
     args = parser.parse_args()
+    if args.native_endpoint_serialization_repair and not args.native_endpoint_replay:
+        parser.error("--native-endpoint-serialization-repair requires --native-endpoint-replay")
     if args.native_endpoint_replay:
         args.native_context_replay = True
     if args.native_context_replay:
@@ -1545,7 +1549,7 @@ def main():
     results = {}
     native_capture = {} if args.bodyslide_preview else None
     native_audit_capture = {}
-    experiment = "P9b_native_endpoint" if args.native_endpoint_replay else "P9a_native_context" if args.native_context_replay else "P8b_native_visibility" if args.native_visibility_audit else "P8a_surface_visibility" if args.surface_visibility_audit else "P7c_base_preserving" if args.stress_base_preserving else "P7b_full_weight_training" if args.stress_full_weight else "P7a_stress_trace" if args.stress_trace else "P6h_edge_backtrack" if args.edge_backtrack else "P6g_edge_repair" if args.edge_repair else "P6f_panel_audit" if args.panel_audit else "P6e_spike_guards" if args.spike_guards else "P6d_visual_pose_guards" if args.visual_pose_guards else "P6c_visual_mismatch_audit" if args.visual_audit else "P6b_reverse_witnesses" if args.reverse_witnesses else "P6a_adaptive_guards" if args.adaptive_guards else "P5d_cross_outfit" if explicit_target else "P5c_regional_repair_search" if args.regional_repair_search else "P5b_regional_fold_guard" if args.regional_fold_guard else "P5a_regional_hard_lp" if args.regional_hard_lp else "P4d_tucked_local" if args.tucked_local_comparison else (
+    experiment = "P9b1_native_endpoint_serialization_repair" if args.native_endpoint_serialization_repair else "P9b_native_endpoint" if args.native_endpoint_replay else "P9a_native_context" if args.native_context_replay else "P8b_native_visibility" if args.native_visibility_audit else "P8a_surface_visibility" if args.surface_visibility_audit else "P7c_base_preserving" if args.stress_base_preserving else "P7b_full_weight_training" if args.stress_full_weight else "P7a_stress_trace" if args.stress_trace else "P6h_edge_backtrack" if args.edge_backtrack else "P6g_edge_repair" if args.edge_repair else "P6f_panel_audit" if args.panel_audit else "P6e_spike_guards" if args.spike_guards else "P6d_visual_pose_guards" if args.visual_pose_guards else "P6c_visual_mismatch_audit" if args.visual_audit else "P6b_reverse_witnesses" if args.reverse_witnesses else "P6a_adaptive_guards" if args.adaptive_guards else "P5d_cross_outfit" if explicit_target else "P5c_regional_repair_search" if args.regional_repair_search else "P5b_regional_fold_guard" if args.regional_fold_guard else "P5a_regional_hard_lp" if args.regional_hard_lp else "P4d_tucked_local" if args.tucked_local_comparison else (
         "P4d_tucked" if args.hard_tucked else "P4c_edges" if args.hard_edge_limits else "other")
     print("WS5 experiment", experiment, flush=True)
     summary = dict(run=run, shapes=results, experiment=experiment, options=vars(args),
@@ -1708,7 +1712,8 @@ def main():
                     if args.native_endpoint_replay:
                         report = ws5_native_endpoint.run(Path(out)/"converted",native_audit_capture,
                             Bench,Converter,MorphEngine,directory,Metrics,judge_snapshot,pack.get("scoring",{}),
-                            lock_masks,movement_groups,build_midline_model,args.probe_row_budget)
+                            lock_masks,movement_groups,build_midline_model,args.probe_row_budget,
+                            serialization_repair=args.native_endpoint_serialization_repair)
                         atlas = report["visual_comparison"]["atlas"]
                     elif args.native_context_replay:
                         report = ws5_native_context.run(Path(out)/"converted",native_audit_capture,
@@ -1782,7 +1787,8 @@ def main():
             for name,data in compact["shapes"].items()}
 
         Report.append_experiment(os.path.join(Bench.BENCH_DIR, "experiments.jsonl"), run,
-            ("Full-endpoint native-context replay and group-protected base-preserving transfer" if args.native_endpoint_replay else
+            ("Revert coupled groups with serialized base drift and recheck unchanged P9b guards" if args.native_endpoint_serialization_repair else
+             "Full-endpoint native-context replay and group-protected base-preserving transfer" if args.native_endpoint_replay else
              "Attribute on-disk morph mismatch and replay unchanged stress with complete fixed native slider context" if args.native_context_replay else
              "Compare serialized outfit body/cloth with reference geometry and visualize central openings" if args.native_visibility_audit else
              "Compare actual front-view projected clipping area at identical camera coordinates before/after stress and P7b" if args.surface_visibility_audit else
@@ -1832,7 +1838,7 @@ def main():
             "tools/ws5_probe.py, tools/ws5_stress_trace.py" if args.stress_trace else
             "tools/ws5_probe.py, tools/ws5_regional.py" if args.regional_hard_lp else
             "tools/ws5_probe.py, SolverV2.py, Converter.py", fp, fp, ledger,
-            verdict, author="agent", task=("WS5:A2-P9b-native-endpoint" if args.native_endpoint_replay else "WS5:A2-P9a-native-context" if args.native_context_replay else "WS5:A2-P8b-native-visibility" if args.native_visibility_audit else "WS5:A2-P8a-surface-visibility" if args.surface_visibility_audit else "WS5:A2-P7c-base-preserving" if args.stress_base_preserving else "WS5:A2-P7b-full-weight-training" if args.stress_full_weight else "WS5:A2-P7a-stress-trace" if args.stress_trace else "WS5:A2-P6h-edge-backtrack" if args.edge_backtrack else "WS5:A2-P6g-edge-repair" if args.edge_repair else "WS5:A2-P6f-panel-audit" if args.panel_audit else "WS5:A2-P6e-spike-guards" if args.spike_guards else "WS5:A2-P6d-visual-pose-guards" if args.visual_pose_guards else "WS5:A2-P6c-visual-audit" if args.visual_audit else "WS5:A2-P6b-reverse-witnesses" if args.reverse_witnesses else "WS5:A2-P6a-adaptive" if args.adaptive_guards else "WS5:A2-residual-P5d-cross-outfit" if explicit_target else "WS5:A2-residual-P5c-repair-search" if args.regional_repair_search else "WS5:A2-residual-P5b-fold-guard" if args.regional_fold_guard else "WS5:A2-residual-P5a-local-hard-lp" if args.regional_hard_lp else "WS5:A2-residual-P4d-local" if args.tucked_local_comparison else
+            verdict, author="agent", task=("WS5:A2-P9b1-native-endpoint-serialization-repair" if args.native_endpoint_serialization_repair else "WS5:A2-P9b-native-endpoint" if args.native_endpoint_replay else "WS5:A2-P9a-native-context" if args.native_context_replay else "WS5:A2-P8b-native-visibility" if args.native_visibility_audit else "WS5:A2-P8a-surface-visibility" if args.surface_visibility_audit else "WS5:A2-P7c-base-preserving" if args.stress_base_preserving else "WS5:A2-P7b-full-weight-training" if args.stress_full_weight else "WS5:A2-P7a-stress-trace" if args.stress_trace else "WS5:A2-P6h-edge-backtrack" if args.edge_backtrack else "WS5:A2-P6g-edge-repair" if args.edge_repair else "WS5:A2-P6f-panel-audit" if args.panel_audit else "WS5:A2-P6e-spike-guards" if args.spike_guards else "WS5:A2-P6d-visual-pose-guards" if args.visual_pose_guards else "WS5:A2-P6c-visual-audit" if args.visual_audit else "WS5:A2-P6b-reverse-witnesses" if args.reverse_witnesses else "WS5:A2-P6a-adaptive" if args.adaptive_guards else "WS5:A2-residual-P5d-cross-outfit" if explicit_target else "WS5:A2-residual-P5c-repair-search" if args.regional_repair_search else "WS5:A2-residual-P5b-fold-guard" if args.regional_fold_guard else "WS5:A2-residual-P5a-local-hard-lp" if args.regional_hard_lp else "WS5:A2-residual-P4d-local" if args.tucked_local_comparison else
                 "WS5:A2-residual-P4d-hard-tucked" if args.hard_tucked else
                 "WS5:A2-residual-P4c-hard-edges" if args.hard_edge_limits else
                 "WS5:A2-residual-P4b-reg-convergence" if args.regularized_convergence else

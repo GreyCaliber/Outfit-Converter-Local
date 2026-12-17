@@ -1,6 +1,6 @@
 # DV Outfit Converter — AI agent handoff
 
-**Checkpoint:** 2026-12-16. This is the starting document for a new agent. Read it, then [the technical reference](Readme.md) (especially R1–R7) and [the execution plan](DV%20Outfit%20Converter%20-%20Agent%20Execution%20Plan.md). The owner stopped the session here; resume experiments only when asked. No WS5 candidate has been adopted.
+**Checkpoint:** 2026-12-17. Read this first, then [the technical reference](Readme.md) (especially R1–R7) and [the execution plan](DV%20Outfit%20Converter%20-%20Agent%20Execution%20Plan.md). The owner authorized local asset testing for this session. No WS5 candidate has been adopted.
 
 ## 1. Repository and working agreement
 
@@ -33,7 +33,8 @@ The complete chronological record, including failed trials, commands, run IDs an
 | P7 | Stress trace implicated the first Winter/Plus calls in much of added worst-edge stretch; full-endpoint and base-preserving replays improved some counts but not the actual visible defect. Rejected. |
 | P8 | Reference-only visibility audit missed the owner's large holes. Native on-disk reconstruction reproduced them. Observer vs actual OSD cloth positions differed .779–.955u max, .315–.381u RMS; localized body depth mismatch also existed. |
 | P9a | Missing fixed weighted garment fields were identified as the dominant discrepancy for Cloak-main. Adding them to shadow context significantly improved native visibility at configured Plus, but geometry and tucked gates failed. Rejected. |
-| P9b | Implemented corrected-context full endpoint replay plus protected joint base-preserving variants. **Not yet run by owner at handoff.** |
+| P9b | Raw replay reduced central burial but failed safety checks. Both protected candidates exceeded the serialized base drift limit and fell back to H9b before scoring. |
+| P9b1 | Group rollback cleared serialization. Both protected candidates failed the native guards. **Next proposed experiment is P10, option 2 below.** |
 
 `SolverV2.py` exists as a standalone prototype; the planned production `SOLVER_V2` flag/integration is not an adopted path. Observer and probe are diagnostics only; actual converted output is H9b. No production behavior change has been authorized.
 
@@ -57,12 +58,18 @@ Configured Plus at 28° elevation, central buried cloth area (u²):
 
 This separates garment context from native-reference body difference: corrected context helps at configured Plus by 83.6%, but full Plus only 74.80 → 63.16 (15.6%). Across guards, confirmed 365→196, body poke 244→95, crush 437→238; spikes 35→68, folds 563→604; 17 new raw confirmed, 1,907 worsened tucked vertex-pose occurrences, 5 individual-slider geometry regressions. Twenty-three existing fields changed; BVoreL/R suppressed. **Not acceptable**, despite proof of the context hypothesis. Do not promote P9a.
 
-## 4. Resume exactly here: P9b
+## 4. P9b and P9b1 results
 
-On experimental branch, owner runs from the converter root:
+Local run `ws5_probe_20261217_121538_542_p32112` matched H9b replay. At 28° the raw candidate reduced buried front cloth from 74.80 to 22.36u² at full Plus and 42.56 to 0u² at configured Plus. All 27 poses had more stretched edges and 1,898 tucked vertex-pose occurrences worsened. Keep H9b.
+
+**The protected atlas columns show H9b fallback.** Full and half serialized base drift peaked at 3.1772e-5 and 2.7535e-5u against the 2e-5u limit. Neither received a native judge score. P9b1 tests whether reverting only coupled groups that violate base drift lets the protected variants reach scoring under unchanged gates.
+
+**P9b1 rejected.** Run `ws5_probe_20261217_121831_558_p32560` reverted 4 full and 8 half groups. Both passed serialization and reached all 27 poses with zero worsened tucked occurrences. At full Plus 28°, protected full and half still buried 63.40 and 68.96u². They added 5 and 1 raw confirmed vertex-pose occurrences and regressed geometry on 3 and 4 individual sliders respectively. Keep H9b.
+
+Reproduce P9b1 from the converter root (omit the last flag for P9b):
 
 ```powershell
-python tools\ws5_probe.py --expect-engine 5bd0c1 --probe-osp "Bikini Rep-Imp Light" --probe-shape "Cloak-main" --native-endpoint-replay
+python tools\ws5_probe.py --expect-engine 5bd0c1 --probe-osp "Bikini Rep-Imp Light" --probe-shape "Cloak-main" --native-endpoint-replay --native-endpoint-serialization-repair
 ```
 
 If fingerprint mismatches, stop and check selected branch, not the fingerprint guard. Request the generated `probe_summary.json` and `native_endpoint_atlas.png` from `.dv_bench\runs\ws5_probe_<id>\`. Full `probe.json` is optional for diagnosis. A conversion failure/no matched shape is not a solver outcome; inspect conversion.log. Earlier `_LazyEngine(...margin=...)` crash was a replay harness issue since fixed.
@@ -71,7 +78,9 @@ P9b shares exact H9b control and native fixed-context reconciliation, trains Win
 
 Read atlas columns in documented order (verify JSON metadata): `h9b_native`, `full_native`, `protected_native`, `protected_half_native`, `full_reference`, `protected_reference`. Compare matching preset and 0°/28° views at the same scale. Compare central buried area/largest patch, coverage, full visible shape, configured and full endpoints, and all native guard metrics. Inspect projection errors/base drift, frozen groups, caps, individual geometry and native judge regressions. An attractive endpoint alone is insufficient. Reproduce in real BodySlide before adoption.
 
-### Decision after P9b (do not scrap the whole approach after one failure)
+### Next proposed experiment — P10
+
+Follow option 2. Stop endpoint tuning. Directly target the area of connected buried cloth patches on the native body with full Plus as the priority. Retain all existing guards and per-shape fallback. P10 has yet to be implemented.
 
 1. **Raw improves and protected improves safely:** test native context parity and protected approach on other shapes (Gorget; Breastplate (Bouncy); Skirt/T1-strap; Blades T4; WenchChest/Nordic T3). Assess user-visible impact, then full canary and pack gates. Do not overfit one cloak.
 2. **Raw improves but protected loses the gain:** quantify locked/tucked supports, attenuation, residual endpoint error, and geometry conflicts. Rather than another endpoint-proxy tuning loop, try a direct joint native visibility objective (area-weighted coherent buried patches, not raw row counts), anchor poses with adaptive violated-row guards, smooth regional displacement, relinearize and validate all poses with native geometry, tuck/midline/strain constraints. Keep per-shape fallback and existing slider fields only.

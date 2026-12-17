@@ -8,6 +8,48 @@ import ws5_native_endpoint as e
 
 
 class TestNativeEndpoint(unittest.TestCase):
+    def test_serialized_drift_reverts_whole_group_only_at_affected_scale(self):
+        def sparse(d):
+            ids=np.flatnonzero(np.linalg.norm(d,axis=1)>1e-5)
+            return ids,d[ids].astype(np.float32)
+        def dense(n,ids,d):
+            result=np.zeros((n,3),np.float32)
+            result[ids]=d
+            return result
+        def stack(fields,w,v):
+            return sum(fields[s]*a for s,a in w.items())
+        morph=SimpleNamespace(stack_weighted_deltas=stack,
+            apply_xf_deltas=lambda d,xf,invert=False:d,
+            sparse_osd_from_dense=sparse,dense_delta_from_osd_block=dense)
+        v=np.zeros((3,3),np.float32)
+        disk={"a":v.copy(),"b":v.copy(),"fixed":v.copy()}
+        disk["a"][1:,0]=.1
+        disk["b"][:,0]=.1
+        x=np.zeros((2,3,3))
+        x[0,:,0]=[9e-6,9e-6,.05]
+        x[1]=-x[0]
+        names=["a","b"]
+        groups=np.array([0,0,2])
+        bases=[{"a":1.,"b":1.},{"a":3.,"b":3.}]
+        # Sparse serialization drops only a[0]. Only the second base at
+        # full scale exceeds tolerance, though both vertices must roll back.
+        for scale in (1.,.5):
+            trial=e.serialized_trial(disk,names,x,scale,None,morph)
+            repaired,report=e.repair_serialized_drift(disk,trial,names,x,scale,None,morph,groups,bases,v)
+            if scale==1.:
+                self.assertEqual(report["offending_vertices"],1)
+                self.assertEqual(report["reverted_groups"],1)
+                self.assertEqual(report["reverted_vertices"],2)
+                for s in names:
+                    np.testing.assert_array_equal(repaired[s][:2],disk[s][:2])
+                    np.testing.assert_array_equal(repaired[s][2],trial[s][2])
+            else:
+                self.assertEqual(report["reverted_groups"],0)
+                self.assertIs(repaired,trial)
+            for w in bases:
+                self.assertLessEqual(np.linalg.norm(stack(repaired,w,v)-stack(disk,w,v),axis=1).max(),2e-5)
+            np.testing.assert_array_equal(repaired["fixed"],v)
+
     def test_joint_projection_preserves_nullspace_and_locks(self):
         rng=np.random.default_rng(2)
         raw=rng.normal(0,.2,(5,4,3))

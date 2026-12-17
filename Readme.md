@@ -52,7 +52,7 @@
 - **`.dv_bench/` layout:** `baselines/fast.json`, `golden/default.json` (TEWOBA `Imp Light`, requires `ENABLE_COARSE_STRETCH_FIX=False` unless `--allow-coarse-stretch`), `runs/<run_id>/`, `ceiling_latest.json`/`.txt`, `status.md`, `experiments.jsonl`.
 
 ### Maintenance, Diagnostics & Launchers
-- **`tools/ws5_probe.py`** — Shadow-only solver and upstream replay harness; current P9b command is in the handoff.
+- **`tools/ws5_probe.py`** — Shadow-only solver and upstream replay harness. See the handoff for replay commands.
 - **`tools/ws5_upstream.py`**, **`tools/ws5_native.py`** — H9b replay, stress tracing and native disk geometry reconstruction.
 - **`tools/ws5_surface_audit.py`**, **`tools/ws5_native_audit.py`**, **`tools/ws5_native_context.py`**, **`tools/ws5_native_endpoint.py`** — Reference/native visibility, fixed-field parity and P9a/P9b diagnostic replays. Matching synthetic tests live in `tests/`.
 - **`tools/Tools.py`** — `clean-groups`, `reconvert`, `deploy-followers`, `slidersets`.
@@ -146,5 +146,5 @@
 ### Current goal (WS5, experimental branch)
 - H9b remains production. Joint/regional optimization and stress replay candidates are shadow only; previous visual candidates were rejected or indistinguishable from H9b.
 - Native visibility reconstruction found that fixed OSD slider fields absent from the solver pose sum dominate the Imperial Light Cloak-main configured Plus clipping discrepancy. P9a improved visible buried area from 42.56 to 6.96u², but worsened geometry and tucked protections; not adopted.
-- P9b (corrected context + full endpoint training and protected joint projection) is implemented, pending owner run. See the handoff for exact command, interpretation and alternate strategies.
+- P9b raw replay reduced full Plus burial but failed safety checks. P9b1 cleared serialization for both protected variants, which then failed native guards. P10 proposes targeting connected buried cloth patches directly. Keep H9b.
 - Preserve existing fields, R1–R7, Tier 3, full sweep and owner approval. Do not treat the native atlas as a complete textured BodySlide preview.
