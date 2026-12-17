@@ -22,6 +22,7 @@ import ws5_preview
 import ws5_native
 import ws5_visual_audit
 import ws5_stress_trace
+import ws5_upstream
 
 
 def samples(verts, tris, spacing=1.5):
@@ -1348,11 +1349,23 @@ def main():
     parser.add_argument("--edge-repair",action="store_true",help="P6g: contract stress-amplified edges with unchanged hard guards")
     parser.add_argument("--spike-guards",action="store_true",help="P6e: add corner edge and local-deviation tangent guards to exact visual-pose regional trial")
     parser.add_argument("--visual-pose-guards",action="store_true",help="P6d: retain full 22-pose sweep and add exact WinterOnBustier, PlusOnBaphomet and PlusXLOnly@1 guards")
+    parser.add_argument("--stress-full-weight",action="store_true",help="P7b: shadow replay of stress with both shared-stack training poses at full sweep weight")
     parser.add_argument("--stress-trace",nargs="+",metavar="SHAPE",help="P7a: trace actual stress calibration and limiter stages for named shapes")
     parser.add_argument("--panel-audit",nargs="+",metavar="SHAPE",help="Compare pre-stress and H9b at configured stacks and 1.0x endpoints for exact shape names")
     parser.add_argument("--visual-audit",action="store_true",help="Read-only H9b audit on exact configured WinterOnBustier, PlusOnBaphomet and standalone PlusXL; use --probe-shape * for all non-helper shapes")
     parser.add_argument("--verbose",action="store_true",help="Show full conversion output instead of writing it to conversion.log")
     args = parser.parse_args()
+    if args.stress_full_weight:
+        if not (args.probe_osp and args.probe_shape) or args.probe_shape=="*":
+            parser.error("Full-weight stress test requires a unique OSP and shape")
+        if any((args.stress_trace,args.panel_audit,args.visual_audit,args.preview,
+                args.edge_backtrack,args.edge_repair,args.spike_guards,args.visual_pose_guards,
+                args.reverse_witnesses,args.adaptive_guards,args.regional_hard_lp,
+                args.regional_fold_guard,args.regional_repair_search,args.convergence_check,
+                args.eligible_rows,args.midline_inequality,args.outer_relinearize,
+                args.spatial_regularization,args.regularized_convergence,args.hard_edge_limits,
+                args.hard_tucked,args.tucked_local_comparison,args.ws3_fixable)):
+            parser.error("Isolate full-weight stress replay from downstream experiments")
     if args.stress_trace:
         if args.panel_audit:
             parser.error("Use one read-only mode at a time")
@@ -1380,7 +1393,7 @@ def main():
         args.reverse_witnesses = True
     if args.reverse_witnesses:
         args.adaptive_guards = True
-    if args.preview or args.bodyslide_preview:
+    if (args.preview or args.bodyslide_preview) and not args.stress_full_weight:
         args.adaptive_guards = True
     if args.adaptive_guards:
         args.regional_repair_search = True
@@ -1399,7 +1412,7 @@ def main():
         parser.error("Empty probe shape selector")
     if args.visual_audit and not (args.probe_osp and args.probe_shape):
         parser.error("Visual audit requires an OSP and shape (or quoted *)")
-    if explicit_target and not args.regional_repair_search and not args.visual_audit:
+    if explicit_target and not (args.regional_repair_search or args.visual_audit or args.stress_full_weight):
         parser.error("Alternate shape testing uses --regional-repair-search")
     if args.regional_repair_search:
         args.regional_fold_guard = True
@@ -1458,7 +1471,7 @@ def main():
     start = time.perf_counter()
     results = {}
     native_capture = {} if args.bodyslide_preview else None
-    experiment = "P7a_stress_trace" if args.stress_trace else "P6h_edge_backtrack" if args.edge_backtrack else "P6g_edge_repair" if args.edge_repair else "P6f_panel_audit" if args.panel_audit else "P6e_spike_guards" if args.spike_guards else "P6d_visual_pose_guards" if args.visual_pose_guards else "P6c_visual_mismatch_audit" if args.visual_audit else "P6b_reverse_witnesses" if args.reverse_witnesses else "P6a_adaptive_guards" if args.adaptive_guards else "P5d_cross_outfit" if explicit_target else "P5c_regional_repair_search" if args.regional_repair_search else "P5b_regional_fold_guard" if args.regional_fold_guard else "P5a_regional_hard_lp" if args.regional_hard_lp else "P4d_tucked_local" if args.tucked_local_comparison else (
+    experiment = "P7b_full_weight_training" if args.stress_full_weight else "P7a_stress_trace" if args.stress_trace else "P6h_edge_backtrack" if args.edge_backtrack else "P6g_edge_repair" if args.edge_repair else "P6f_panel_audit" if args.panel_audit else "P6e_spike_guards" if args.spike_guards else "P6d_visual_pose_guards" if args.visual_pose_guards else "P6c_visual_mismatch_audit" if args.visual_audit else "P6b_reverse_witnesses" if args.reverse_witnesses else "P6a_adaptive_guards" if args.adaptive_guards else "P5d_cross_outfit" if explicit_target else "P5c_regional_repair_search" if args.regional_repair_search else "P5b_regional_fold_guard" if args.regional_fold_guard else "P5a_regional_hard_lp" if args.regional_hard_lp else "P4d_tucked_local" if args.tucked_local_comparison else (
         "P4d_tucked" if args.hard_tucked else "P4c_edges" if args.hard_edge_limits else "other")
     print("WS5 experiment", experiment, flush=True)
     summary = dict(run=run, shapes=results, experiment=experiment, options=vars(args),
@@ -1478,14 +1491,16 @@ def main():
         audit_surfaces = {}
         audit_schedule = []
         audit_rest = None
-        if (args.visual_audit and not args.panel_audit) or args.visual_pose_guards:
+        if (args.visual_audit and not args.panel_audit) or args.visual_pose_guards or args.stress_full_weight:
             _, plus_schedule = Bench.build_sweep_schedule(Bench._resolve_sweep_bases("PlusXLOnly"),step=1.)
             plus_only = plus_schedule[-1]
         stage_trace = ws5_stress_trace.StressTrace(Converter,MorphEngine.stack_weighted_deltas,
             lambda stress:ws5_visual_audit.panel_schedule(schedule,stress)) if args.stress_trace else None
+        pre_capture = ws5_upstream.PreStressCapture(Converter) if args.stress_full_weight else None
         def observe(engine, sg, fields, editable, stress, target, shape, legacy=None):
             nonlocal audit_rest
             snapshots = stage_trace.consume(sg,fields,legacy) if stage_trace is not None else None
+            pre_sg = pre_capture.consume(sg) if pre_capture is not None else None
             if explicit_target and Bench.is_ignored_helper_shape(shape,target):
                 return
             if args.ws3_fixable:
@@ -1505,6 +1520,25 @@ def main():
                 raise RuntimeError("Ambiguous shape target; narrow --probe-shape/--probe-sliderset: "+
                                    ", ".join([*results,key]))
             print("WS5 sampling", key, flush=True,file=console)
+            if args.stress_full_weight:
+                control = ws5_upstream.replay(Converter,engine,pre_sg,fields,editable,stress,rounds=pre_capture.rounds)
+                ws5_upstream.require_parity(control,legacy)
+                alternative,training_audit = ws5_upstream.full_training(stress,schedule)
+                candidate = ws5_upstream.replay(Converter,engine,pre_sg,fields,editable,alternative,rounds=pre_capture.rounds)
+                if candidate.keys()!=legacy.keys() or any(not np.isfinite(v).all() for v in candidate.values()):
+                    raise ValueError("Invalid upstream candidate fields")
+                changed = [s for s in legacy if not np.array_equal(candidate[s],legacy[s])]
+                if any(s not in editable for s in changed):
+                    raise ValueError("Upstream candidate modified a noneditable slider")
+                guards = ws5_visual_audit.extend_guard_schedule(schedule,stress,plus_only)
+                results[key] = ws5_upstream.evaluate(engine,sg,legacy,candidate,guards,
+                    pack.get("scoring",{}),Metrics,MorphEngine.stack_weighted_deltas,judge_snapshot)
+                results[key].update(training=training_audit,changed_sliders=len(changed))
+                if native_capture is not None and changed:
+                    native_capture.update(key="full_weight_training",accepted=False,names=changed,
+                        legacy=[legacy[s] for s in changed],candidate=[candidate[s] for s in changed],
+                        target=target,shape=shape,xf=sg.applied_xf)
+                return
             if args.visual_audit:
                 if key in results:
                     raise RuntimeError("Ambiguous repeated audit shape: "+key)
@@ -1541,13 +1575,13 @@ def main():
                 native_capture.update(target=target,shape=shape)
         Converter.PARALLEL_WORKERS = 1
         Converter.WS5_OBSERVER = observe
-        with (stage_trace.installed() if stage_trace else nullcontext()), tempfile.TemporaryDirectory(dir=directory) as out:
+        with (stage_trace.installed() if stage_trace else pre_capture.installed() if pre_capture else nullcontext()), tempfile.TemporaryDirectory(dir=directory) as out:
             with (nullcontext(None) if args.verbose else (Path(directory)/"conversion.log").open("w",encoding="utf-8")) as log:
                 with (nullcontext() if log is None else redirect_stdout(log)), (nullcontext() if log is None else redirect_stderr(log)):
                     failed = Converter.main(mods=[entry["orig_osp"]], force_fresh=True, no_mo2=True,
                         out_dir_overrides={entry["orig_mod"]: os.path.join(out,"converted")},
                         only_sliderset=sorted(entry["slidersets"] or ()))
-            if args.bodyslide_preview and not failed and len(results)==1 and "regional" in next(iter(results.values())):
+            if args.bodyslide_preview and not failed and len(results)==1 and (args.stress_full_weight or "regional" in next(iter(results.values()))):
                 try:
                     summary["bodyslide_preview"] = ws5_native.export_native(Path(out)/"converted",
                         Path(directory)/"bodyslide_preview",native_capture,Converter)
@@ -1597,12 +1631,13 @@ def main():
         ledger = {k:compact[k] for k in ("run","seconds","experiment","engine","probe_target") if k in compact}
         ledger["detail_file"] = str(report)
         ledger["shapes"] = {name:dict(reason=data.get("reason"),selected=data.get("selected"),
-            h9b_totals=data.get("h9b_totals"),candidates={key:dict(accepted=v["accepted"],
+            h9b_totals=data.get("h9b_totals"),candidate_totals=data.get("candidate_totals"),candidates={key:dict(accepted=v["accepted"],
                 judge_totals=v["judge_totals"]) for key,v in data.get("scales",{}).items()})
             for name,data in compact["shapes"].items()}
 
         Report.append_experiment(os.path.join(Bench.BENCH_DIR, "experiments.jsonl"), run,
-            ("Trace actual stress-stage contributions to final worst edges" if args.stress_trace else
+            ("Train both stacked stress poses at full sweep weights with exact H9b replay control" if args.stress_full_weight else
+             "Trace actual stress-stage contributions to final worst edges" if args.stress_trace else
              "Evaluate region-aware edge progress and quarter-step backtracking with unchanged safety gates" if args.edge_backtrack else
              "Target stress-amplified edges with unchanged regional hard floors" if args.edge_repair else
              "Compare midline collision depth and edge growth before and after stress" if args.panel_audit else
@@ -1638,10 +1673,11 @@ def main():
              "Compare 24 and 192 iterations of the same bounded residual after H9b"
              if args.convergence_check else
              "Test a bounded joint residual after H9b on the unchanged pre-stress grid"),
+            "tools/ws5_probe.py, tools/ws5_upstream.py" if args.stress_full_weight else
             "tools/ws5_probe.py, tools/ws5_stress_trace.py" if args.stress_trace else
             "tools/ws5_probe.py, tools/ws5_regional.py" if args.regional_hard_lp else
             "tools/ws5_probe.py, SolverV2.py, Converter.py", fp, fp, ledger,
-            verdict, author="agent", task=("WS5:A2-P7a-stress-trace" if args.stress_trace else "WS5:A2-P6h-edge-backtrack" if args.edge_backtrack else "WS5:A2-P6g-edge-repair" if args.edge_repair else "WS5:A2-P6f-panel-audit" if args.panel_audit else "WS5:A2-P6e-spike-guards" if args.spike_guards else "WS5:A2-P6d-visual-pose-guards" if args.visual_pose_guards else "WS5:A2-P6c-visual-audit" if args.visual_audit else "WS5:A2-P6b-reverse-witnesses" if args.reverse_witnesses else "WS5:A2-P6a-adaptive" if args.adaptive_guards else "WS5:A2-residual-P5d-cross-outfit" if explicit_target else "WS5:A2-residual-P5c-repair-search" if args.regional_repair_search else "WS5:A2-residual-P5b-fold-guard" if args.regional_fold_guard else "WS5:A2-residual-P5a-local-hard-lp" if args.regional_hard_lp else "WS5:A2-residual-P4d-local" if args.tucked_local_comparison else
+            verdict, author="agent", task=("WS5:A2-P7b-full-weight-training" if args.stress_full_weight else "WS5:A2-P7a-stress-trace" if args.stress_trace else "WS5:A2-P6h-edge-backtrack" if args.edge_backtrack else "WS5:A2-P6g-edge-repair" if args.edge_repair else "WS5:A2-P6f-panel-audit" if args.panel_audit else "WS5:A2-P6e-spike-guards" if args.spike_guards else "WS5:A2-P6d-visual-pose-guards" if args.visual_pose_guards else "WS5:A2-P6c-visual-audit" if args.visual_audit else "WS5:A2-P6b-reverse-witnesses" if args.reverse_witnesses else "WS5:A2-P6a-adaptive" if args.adaptive_guards else "WS5:A2-residual-P5d-cross-outfit" if explicit_target else "WS5:A2-residual-P5c-repair-search" if args.regional_repair_search else "WS5:A2-residual-P5b-fold-guard" if args.regional_fold_guard else "WS5:A2-residual-P5a-local-hard-lp" if args.regional_hard_lp else "WS5:A2-residual-P4d-local" if args.tucked_local_comparison else
                 "WS5:A2-residual-P4d-hard-tucked" if args.hard_tucked else
                 "WS5:A2-residual-P4c-hard-edges" if args.hard_edge_limits else
                 "WS5:A2-residual-P4b-reg-convergence" if args.regularized_convergence else
@@ -1668,6 +1704,7 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
+
 
 
 
