@@ -63,7 +63,7 @@ def replay(converter, engine, sg, fields, editable, stress, *, rounds=None):
     Create independent engine caches and shape bindings. Caller must first verify
     bitwise equality of the normal training replay with the observed H9b fields.
     """
-    local = type(engine)(engine.ref,margin=engine.margin,
+    local = converter.MorphConformEngine(engine.ref,margin=engine.margin,
                          single_margin=engine.single_margin,
                          normal_threshold=engine.normal_threshold)
     sg = copy.deepcopy(sg)

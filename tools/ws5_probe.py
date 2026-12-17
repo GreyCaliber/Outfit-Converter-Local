@@ -1574,7 +1574,15 @@ def main():
             if native_capture:
                 native_capture.update(target=target,shape=shape)
         Converter.PARALLEL_WORKERS = 1
-        Converter.WS5_OBSERVER = observe
+        def observed(*args,**kwargs):
+            try:
+                return observe(*args,**kwargs)
+            except Exception as exc:
+                import traceback
+                summary["observer_error"] = dict(type=type(exc).__name__,message=str(exc),
+                    traceback=traceback.format_exc())
+                raise
+        Converter.WS5_OBSERVER = observed
         with (stage_trace.installed() if stage_trace else pre_capture.installed() if pre_capture else nullcontext()), tempfile.TemporaryDirectory(dir=directory) as out:
             with (nullcontext(None) if args.verbose else (Path(directory)/"conversion.log").open("w",encoding="utf-8")) as log:
                 with (nullcontext() if log is None else redirect_stdout(log)), (nullcontext() if log is None else redirect_stderr(log)):
@@ -1595,7 +1603,9 @@ def main():
             if summary["missing_panels"]:
                 print("Missing panels",summary["missing_panels"])
         if failed or not results:
-            raise RuntimeError("Conversion failed or no requested shape matched: "+shape_query)
+            observer_error = summary.get("observer_error",{})
+            detail = (": "+observer_error["type"]+": "+observer_error["message"]) if observer_error else ""
+            raise RuntimeError("Conversion failed or no requested shape matched: "+shape_query+detail)
         if args.tucked_local_comparison and any(
                 "local_edge05_audit" not in data.get("hard_tucked",{}) for data in results.values()):
             raise RuntimeError("Incomplete tucked/local experiment")

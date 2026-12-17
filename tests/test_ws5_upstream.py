@@ -12,6 +12,13 @@ class Engine:
         self.normal_threshold=normal_threshold
 
 
+class LazyEngine:
+    def __init__(self,factory):
+        self._engine=factory()
+    def __getattr__(self,name):
+        return getattr(self._engine,name)
+
+
 class TestUpstream(unittest.TestCase):
     def test_only_two_training_weights_change(self):
         stress=[dict(name=n,weights={"S":v},targets={"S"},min_weight=.2)
@@ -40,14 +47,15 @@ class TestUpstream(unittest.TestCase):
             fields["S"]-=.25
             return {"S"}
         converter=SimpleNamespace(run_stress_rounds=rounds,limit_pose_stretch=limiter,
-            ENABLE_COARSE_STRETCH_FIX=True,STRETCH_LIMIT_RATIO=1.5)
+            ENABLE_COARSE_STRETCH_FIX=True,STRETCH_LIMIT_RATIO=1.5,
+            MorphConformEngine=Engine)
         cap=PreStressCapture(converter)
         with cap.installed():
             converter.run_stress_rounds(Engine(),sg,{"S":v.copy()},set(),p,{}, {})
             pre=cap.consume(sg)
             self.assertEqual(pre.binding["calls"],0)
             self.assertEqual(sg.binding["calls"],1)
-            alt=replay(converter,Engine(),pre,fields,{"S"},p,rounds=cap.rounds)
+            alt=replay(converter,LazyEngine(Engine),pre,fields,{"S"},p,rounds=cap.rounds)
         self.assertTrue(np.array_equal(alt["S"],np.full_like(v,1.75)))
         self.assertTrue(np.array_equal(fields["S"],v))
         self.assertEqual(pre.binding["calls"],0)
