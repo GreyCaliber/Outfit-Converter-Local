@@ -6,6 +6,7 @@ or injects fixed/untraced data into live conversion state.
 from contextlib import contextmanager
 import hashlib
 from unittest.mock import patch
+from weakref import ref
 
 import numpy as np
 
@@ -98,7 +99,10 @@ class PreStressTrace:
             return matches[0]
         if len(matches) > 1:
             did = id(delta)
-            by_delta = [item for item in matches if item["delta_queue"].get(did)]
+            by_delta = [
+                item for item in matches
+                if any(source() is delta for source, _ in item["delta_queue"].get(did, ()))
+            ]
             if len(by_delta) == 1:
                 return by_delta[0]
             raise ValueError("Ambiguous identical-geometry shape during Converter.limit_delta_stretch")
@@ -106,11 +110,15 @@ class PreStressTrace:
 
     def _match_slider_for_stretch(self, entry, delta):
         did = id(delta)
-        queue = entry["delta_queue"].get(did)
+        # A skipped conform result can be collected and its id reused by a later slider.
+        queue = [
+            (source, name) for source, name in entry["delta_queue"].pop(did, ())
+            if source() is delta
+        ]
         if queue:
-            slider_name = queue.pop(0)
-            if not queue:
-                entry["delta_queue"].pop(did, None)
+            _, slider_name = queue.pop(0)
+            if queue:
+                entry["delta_queue"][did] = queue
             return slider_name
         # Defensive fallback when an intermediate buffer copy occurred before stretch.
         for slider_name in entry["order"]:
@@ -164,12 +172,8 @@ class PreStressTrace:
                 push_vec = push_call["push_vector"] if push_call is not None else None
                 push_count = push_call["push_moved_count"] if push_call is not None else None
 
-                if authored_copy is None:
-                    path = "generated"
-                elif push_call is None and np.array_equal(conform_copy, authored_copy):
-                    path = "unchanged"
-                else:
-                    path = "authored_upgrade"
+                # Record which path ran even when conforming left the authored field intact.
+                path = "generated" if authored_copy is None else "authored_upgrade"
 
                 rec = {
                     "slider": slider_name,
@@ -195,7 +199,7 @@ class PreStressTrace:
                 if slider_name not in entry["sliders"]:
                     entry["order"].append(slider_name)
                 entry["sliders"][slider_name] = rec
-                entry["delta_queue"].setdefault(id(result), []).append(slider_name)
+                entry["delta_queue"].setdefault(id(result), []).append((ref(result), slider_name))
                 return result
 
             return traced
@@ -259,7 +263,6 @@ class PreStressTrace:
                 rec["stretch_changed_verts"] = int(n_changed)
                 rec["stretch_net_change"] = (post_stretch - pre_stretch).copy()
                 rec["terminal_delta"] = post_stretch
-                entry["delta_queue"].setdefault(id(new_d), []).append(slider_name)
                 return new_d, n_changed
 
             return traced
@@ -310,9 +313,17 @@ class PreStressTrace:
             for cm in reversed(stack):
                 cm.__exit__(None, None, None)
 
-    def _matching_entries(self, sg):
+    def _matching_entries(self, sg, source_verts=None):
         m_digest = mesh_digest(sg.verts, sg.tris)
         vt_digest = verts_topo_digest(sg.verts, getattr(sg, "topo", None))
+        if source_verts is not None:
+            vid = id(source_verts)
+            entry = self._live.get(vid)
+            if entry is None:
+                return m_digest, []
+            if entry["mesh_digest"] != m_digest or entry["vt_digest"] != vt_digest:
+                raise ValueError("Pre-stress trace geometry differs from observed shape")
+            return m_digest, [(vid, entry)]
         return m_digest, [
             (vid, entry)
             for vid, entry in self._live.items()
@@ -341,25 +352,20 @@ class PreStressTrace:
                 return f"Traced slider missing from pre_stress_fields: {s}"
         return None
 
-    def discard(self, sg, pre_stress_fields=None, editable=None):
+    def discard(self, sg, pre_stress_fields=None, editable=None, *, source_verts=None):
         """Drop buffered state for an unselected shape without keeping history."""
-        _, matches = self._matching_entries(sg)
-        if not matches:
+        _, matches = self._matching_entries(sg, source_verts)
+        if len(matches) > 1 and pre_stress_fields is not None and editable is not None:
+            matches = [(vid, entry) for vid, entry in matches
+                       if self._terminal_mismatch_reason(entry, pre_stress_fields, editable) is None]
+        if len(matches) != 1:
             return 0
-        if len(matches) == 1 or pre_stress_fields is None or editable is None:
-            for vid, _ in matches:
-                self._live.pop(vid, None)
-            return len(matches)
-        removed = 0
-        for vid, entry in matches:
-            if self._terminal_mismatch_reason(entry, pre_stress_fields, editable) is None:
-                self._live.pop(vid, None)
-                removed += 1
-        return removed
+        self._live.pop(matches[0][0])
+        return 1
 
-    def consume(self, sg, pre_stress_fields, editable, *, discard_unselected=False):
+    def consume(self, sg, pre_stress_fields, editable, *, discard_unselected=False, source_verts=None):
         """Match the selected shape, verify exact pre-stress parity, and finalize records."""
-        m_digest, matches = self._matching_entries(sg)
+        m_digest, matches = self._matching_entries(sg, source_verts)
         if not matches:
             raise ValueError("Missing pre-stress trace for selected shape")
         valid = []

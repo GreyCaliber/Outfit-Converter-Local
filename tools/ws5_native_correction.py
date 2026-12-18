@@ -1,6 +1,7 @@
 """P11b: verify traced/untraced OSD parity and decompose signed per-pose corrections."""
 from pathlib import Path
 import struct
+import time
 from types import SimpleNamespace
 import xml.etree.ElementTree as ET
 
@@ -9,6 +10,17 @@ import numpy as np
 import ws5_native
 import ws5_native_audit as native
 import ws5_native_context as context
+import ws5_authored_spike
+import ws5_prestress_repair
+import ws5_prestress_clearance
+from ws5_bustier_residual import guard_first_residual
+from ws5_native_endpoint import outcome
+from ws5_native_distortion import (
+    compare_bustier_pushes, conform_input_spikes, pre_stress_distortion,
+    retained_distortion_calls, stress_distortion,
+)
+from ws5_stress_trace import StressTrace
+import ws5_upstream
 
 TOL = context.TOL
 VERT_TOL = 1e-5
@@ -296,20 +308,34 @@ def editable_serialization_evidence(traced_dir, capture, cloth, morph, failures)
         record["expected_roundtrip_max_error"] = _max_xyz_error(observer, reconstruct(idx, delta))
         if actual is not None:
             _, disk_idx, disk_delta = actual
+            reconstructed = reconstruct(disk_idx, disk_delta)
             common, expected_rows, actual_rows = np.intersect1d(idx, disk_idx, return_indices=True)
             record.update(
                 expected_only_indices=len(np.setdiff1d(idx, disk_idx)),
                 actual_only_indices=len(np.setdiff1d(disk_idx, idx)),
                 shared_local_max_error=_max_xyz_error(delta[expected_rows], disk_delta[actual_rows]) if len(common) else None,
-                disk_reconstruction_max_error=_max_xyz_error(disk, reconstruct(disk_idx, disk_delta)),
+                disk_reconstruction_max_error=_max_xyz_error(disk, reconstructed),
             )
-            source = capture["trace"]["sliders"].get(name, {}).get("authored_input")
+            trace = capture["trace"]["sliders"].get(name, {})
+            source = trace.get("authored_input")
             if source is not None:
                 authored_idx, authored_delta = morph.sparse_osd_from_dense(
                     morph.apply_xf_deltas(source, writer_xf, invert=True)
                 )
                 record["authored_payload_matches"] = (
                     _osd_payload(authored_idx, authored_delta) == actual[0]
+                )
+                # An empty editable write leaves the original block in the OSD.
+                # Compare decoded fields because authored blocks can contain tiny sparse rows.
+                record["retained_authored_verified"] = bool(
+                    trace.get("path") == "authored_upgrade"
+                    and not len(idx)
+                    and np.isfinite(observer).all()
+                    and transforms_match
+                    and not ref["invert"] and not ref["zap"]
+                    and name in cloth["fields"]
+                    and np.array_equal(source, reconstructed)
+                    and np.array_equal(reconstructed, disk)
                 )
     return {"writer_reader_transforms_match": bool(transforms_match), "sliders": records}
 
@@ -474,6 +500,16 @@ def run(
     scoring,
     *,
     timing=None,
+    half_first_bustier=False,
+    fold_guard_locks=None,
+    authored_spike_locks=None,
+    pre_stress_repair=False,
+    pre_stress_clearance_locks=None,
+    pre_stress_local=False,
+    pre_stress_projected=False,
+    pre_stress_reference_patch=False,
+    pre_stress_reference_search=False,
+    pre_stress_reference_batch=False,
 ):
     """Run P11b verification and signed XYZ stage correction trace on native assets."""
     byte_parity = verify_generated_osd_byte_parity(untraced_dir, traced_dir, capture, morph=morph)
@@ -507,20 +543,33 @@ def run(
     completed_pre, attribution = context.reconcile(
         pre, observed, disk, editable, stress + guards, sg.verts
     )
-    if attribution["editable_parity_failures"]:
-        failures = attribution["editable_parity_failures"]
+    failures = attribution["editable_parity_failures"]
+    retained_authored = {}
+    if failures:
         evidence = editable_serialization_evidence(traced_dir, capture, cloth, morph, failures)
-        raise EditableSerializationParityError(failures, byte_parity, evidence)
+        retained_authored = {
+            row["slider"]: capture["trace"]["sliders"][row["slider"]]["authored_input"]
+            for row in evidence["sliders"] if row.get("retained_authored_verified")
+        }
+        unexplained = [row for row in failures if row["slider"] not in retained_authored]
+        if unexplained:
+            raise EditableSerializationParityError(unexplained, byte_parity, evidence)
+        attribution["editable_parity_failures"] = []
+        attribution["retained_authored_writes"] = evidence["sliders"]
 
     n_verts = len(sg.verts)
     fixed_context, reconciled_h9b, stage_maps, counts = _build_stage_maps(
         capture["trace"], pre, observed, disk, completed_pre, editable, n_verts
     )
     counts["fixed_fields_completed"] = len(attribution["fixed_fields_completed"])
+    counts["retained_authored_writes"] = len(retained_authored)
     counts["zapped_vertices"] = int(cloth["zap"].sum())
 
     stack = morph.stack_weighted_deltas
+    expected_written = {**reconciled_h9b, **retained_authored}
     sg_eval = SimpleNamespace(verts=cloth["v"], tris=cloth["t_active"])
+    edges = np.column_stack(metrics.unique_edges(sg_eval.tris))
+    triangle_ids = np.flatnonzero(~cloth["zap"][cloth["t"]].any(axis=1))
     rest = metrics.prepare_body_surface(body.base_verts, body.base_tri_arr, body.base_normals)
     oracle = metrics.build_rest_oracle(
         sg_eval.verts,
@@ -535,6 +584,13 @@ def run(
     max_recon_tol = TOL
     judge_pre_totals = {m: 0 for m in JUDGE_MEASURES}
     judge_disk_totals = {m: 0 for m in JUDGE_MEASURES}
+    pre_stress_distortion_totals = {}
+    conform_input_spike_totals = {}
+    input_sources = {
+        "authored": stage_maps["authored_initial"],
+        "generated": stage_maps["generated_entry_or_unobserved"],
+        "fixed": fixed_context,
+    }
     trace_sliders = capture["trace"]["sliders"]
 
     for guard in guards:
@@ -561,16 +617,9 @@ def run(
         stretch_vec = sum_signed_weighted_deltas(stage_maps["stretch_limiter"], w, n_verts)
         stress_vec = sum_signed_weighted_deltas(stage_maps["stress"], w, n_verts)
 
-        posed_from_stages = (
-            np.asarray(sg.verts, dtype=np.float64)
-            + fixed_vec
-            + base_init_vec
-            + gen_entry_vec
-            + auth_up_vec
-            + gen_post_vec
-            + stretch_vec
-            + stress_vec
-        )
+        posed_conform_entry = np.asarray(sg.verts, dtype=np.float64) + fixed_vec + base_init_vec + gen_entry_vec
+        posed_conformed = posed_conform_entry + auth_up_vec + gen_post_vec
+        posed_from_stages = posed_conformed + stretch_vec + stress_vec
         posed_reconciled = np.asarray(sg.verts, dtype=np.float64) + np.asarray(
             stack(reconciled_h9b, w, sg.verts), dtype=np.float64
         )
@@ -595,9 +644,17 @@ def run(
             raise ValueError(
                 f"Stage telescoping reconstruction error {telescoping_err:.6g} exceeds {TOL} at {pose_key}"
             )
+        pre_error = float(np.max(np.abs(posed_conformed + stretch_vec - posed_pre_recon)))
+        if pre_error > TOL:
+            raise ValueError(f"Pre-stress reconstruction error {pre_error:.6g} exceeds {TOL} at {pose_key}")
         pose_tol = max(TOL, VERT_TOL + sum(abs(float(val)) for val in w.values()) * TOL)
-        recon_err = float(np.linalg.norm(posed_disk - posed_reconciled, axis=1).max(initial=0.0))
-        if recon_err > pose_tol:
+        posed_written = posed_reconciled
+        if retained_authored:
+            posed_written = np.asarray(sg.verts, dtype=np.float64) + np.asarray(
+                stack(expected_written, w, sg.verts), dtype=np.float64
+            )
+        recon_err = float(np.linalg.norm(posed_disk - posed_written, axis=1).max(initial=0.0))
+        if not np.isfinite(recon_err) or recon_err > pose_tol:
             raise ValueError(
                 f"Pose reconstruction error {recon_err:.6g} exceeds tolerance {pose_tol:.6g} at {pose_key}"
             )
@@ -611,9 +668,12 @@ def run(
         if not np.isfinite(body_posed).all():
             raise ValueError(f"Non-finite native body vertices at {pose_key}")
         surf = metrics.prepare_body_surface(body_posed, body.base_tri_arr)
+        pre_vertices = posed_pre_recon.astype(sg_eval.verts.dtype)
+        post_vertices = posed_reconciled.astype(sg_eval.verts.dtype)
+        disk_vertices = posed_disk.astype(sg_eval.verts.dtype)
         try:
-            m_pre = judge(sg_eval, posed_pre_recon.astype(sg_eval.verts.dtype), surf, rest, oracle, scoring, pose_key)
-            m_disk = judge(sg_eval, posed_disk.astype(sg_eval.verts.dtype), surf, rest, oracle, scoring, pose_key)
+            m_pre = judge(sg_eval, pre_vertices, surf, rest, oracle, scoring, pose_key)
+            m_disk = judge(sg_eval, disk_vertices, surf, rest, oracle, scoring, pose_key)
         except Exception as exc:
             raise ValueError(f"Native judge failed at {pose_key}: {exc}") from exc
 
@@ -645,8 +705,157 @@ def run(
             "pre_stress": {m: m_pre[m] for m in JUDGE_MEASURES},
             "h9b_disk": {m: m_disk[m] for m in JUDGE_MEASURES},
         }
+        pose_rec["stress_distortion"] = stress_distortion(
+            sg_eval, edges, triangle_ids, pre_vertices, post_vertices, disk_vertices,
+            stage_maps["stress"], w, metrics,
+        )
+        dtype = sg_eval.verts.dtype
+        pre_attribution = pre_stress_distortion(
+            sg_eval, edges, triangle_ids, posed_conform_entry.astype(dtype),
+            (posed_conform_entry + auth_up_vec).astype(dtype),
+            (posed_conform_entry + gen_post_vec).astype(dtype), posed_conformed.astype(dtype),
+            pre_vertices, disk_vertices, metrics,
+        )
+        pose_rec["pre_stress_distortion"] = pre_attribution
+        for kind, labels in pre_attribution.items():
+            totals = pre_stress_distortion_totals.setdefault(kind, {})
+            for label, ids in labels.items():
+                totals[label] = totals.get(label, 0) + len(ids)
+        sources, witnesses = conform_input_spikes(
+            sg_eval, edges, posed_conform_entry.astype(dtype), fixed_vec, base_init_vec, gen_entry_vec,
+            pre_attribution["spike_vertices"]["present_at_conform_input"], input_sources, w, metrics,
+        )
+        pose_rec["conform_input_spikes"] = dict(sources=sources, witnesses=witnesses)
+        for label, ids in sources.items():
+            conform_input_spike_totals[label] = conform_input_spike_totals.get(label, 0) + len(ids)
         poses[pose_key] = pose_rec
 
+    stress_calls = None
+    if capture.get("pre_sg") is not None:
+        start = time.perf_counter()
+
+        def stack_with_context(fields, weights, verts):
+            return stack({**fixed_context, **{s: fields[s] for s in editable}}, weights, verts)
+
+        trace = StressTrace(converter, stack_with_context, lambda _: guards, split_first_bustier=True)
+        with trace.installed():
+            replayed = ws5_upstream.replay(converter, capture["engine"], capture["pre_sg"], pre, editable, stress)
+            ws5_upstream.require_parity(replayed, observed)
+            stages = trace.consume(sg, pre, observed)
+        first = retained_distortion_calls(sg_eval, edges, triangle_ids, stages, poses, metrics)
+        label = "rounds1/calibration01/BustierXL"
+        bustier_poses = {
+            key: {"stress_distortion": {kind: {"stress_introduced_retained": ids}
+                                        for kind, ids in calls[label].items()}}
+            for key, calls in first.items() if label in calls
+        }
+        bustier = None
+        if bustier_poses:
+            if trace.bustier_realized is None:
+                raise ValueError("Missing first BustierXL redistribution boundary")
+            bustier = dict(
+                training_pose_pushes=compare_bustier_pushes(
+                    sg_eval, edges, trace.bustier_pushes, trace.bustier_realized, metrics,
+                ),
+                first_appearance=retained_distortion_calls(
+                    sg_eval, edges, triangle_ids, trace.bustier_steps, bustier_poses, metrics,
+                ),
+            )
+        stress_calls = dict(
+            replay_parity=True, stage_count=len(stages),
+            first_appearance=first, first_bustier=bustier,
+            seconds=round(time.perf_counter() - start, 3),
+        )
+
+    candidate_report = None
+    candidate_label = "half_first_bustier" if half_first_bustier else "fold_guarded_first_bustier"
+    if half_first_bustier or fold_guard_locks is not None:
+        if stress_calls is None:
+            raise ValueError("First-push trial requires an exact H9b stress replay")
+        start = time.perf_counter()
+        replay_args = converter, capture["engine"], capture["pre_sg"], pre, editable, stress
+        candidate_report = dict(selected="h9b", fraction=0.5, accepted=False)
+        if half_first_bustier:
+            replayed = ws5_upstream.half_first_bustier_push(*replay_args)
+        else:
+            def adjust(local, push, verts, normals, tris, topo, binding, body_surf, posed):
+                live_sg = SimpleNamespace(verts=verts, normals=normals, topo=topo, binding=binding)
+                masks = fold_guard_locks(local, live_sg)
+                locked = np.logical_or.reduce([mask for name, mask in masks.items() if name != "front_chest"])
+                guarded, info = guard_first_residual(
+                    verts, sg_eval.tris, posed, push, binding, locked,
+                    lambda points: local._query_body_signed_dist_pts(points, body_surf), metrics,
+                )
+                candidate_report["first_residual"] = info
+                return guarded
+
+            replayed = ws5_upstream.first_bustier_push_trial(*replay_args, adjust)
+        try:
+            candidate, changes = context.materialize(
+                replayed, pre, observed, disk, editable, context.tier3_sliders(stress), cloth["xf"], morph,
+                retained_authored=retained_authored,
+            )
+        except ValueError as exc:
+            candidate_report.update(reason=str(exc), strict_shadow_pass=False)
+        else:
+            if not changes["changed_sliders"]:
+                candidate_report.update(changes, reason="no_serialized_change", strict_shadow_pass=False)
+            else:
+                score = ws5_upstream.evaluate(
+                    SimpleNamespace(ref=body), sg_eval, disk, candidate, guards, scoring, metrics,
+                    stack, judge, candidate_label=candidate_label, measures_to_score=JUDGE_MEASURES,
+                )
+                candidate_report.update(changes, **outcome(score), poses=score["poses"],
+                                        regression_poses=score["judge_regressions"])
+        candidate_report["seconds"] = round(time.perf_counter() - start, 3)
+
+    authored_trial = timing_trial = None
+    if pre_stress_repair and (authored_spike_locks is None or stress_calls is None or not byte_parity["passed"]):
+        raise ValueError("Pre-stress repair requires native byte parity and exact H9b stress replay")
+    control = {} if pre_stress_repair else None
+    if authored_spike_locks is not None:
+        authored_trial = ws5_authored_spike.run(
+            capture, cloth, body, poses, morph, metrics, scoring, judge, authored_spike_locks, JUDGE_MEASURES,
+            control=control,
+        )
+
+    if pre_stress_repair:
+        start = time.perf_counter()
+        timing_trial = ws5_prestress_repair.run(
+            converter, capture, cloth, body, completed_pre, authored_trial, control, retained_authored,
+            morph, metrics, scoring, judge, JUDGE_MEASURES,
+        )
+        timing_trial["seconds"] = round(time.perf_counter() - start, 3)
+
+    clearance_trial = None
+    if pre_stress_clearance_locks is not None:
+        if stress_calls is None or not byte_parity["passed"]:
+            raise ValueError("Pre-stress clearance trial requires native byte parity and exact H9b replay")
+        start = time.perf_counter()
+        clearance_args = (
+            converter, capture, cloth, body, completed_pre, retained_authored, morph, metrics,
+            scoring, judge, JUDGE_MEASURES, pre_stress_clearance_locks,
+        )
+        if pre_stress_reference_batch:
+            clearance_trial = ws5_prestress_clearance.run_reference_batch(*clearance_args)
+        else:
+            clearance_trial = ws5_prestress_clearance.run(
+                *clearance_args, individual=pre_stress_local, projected=pre_stress_projected,
+                reference_patch=pre_stress_reference_patch, reference_search=pre_stress_reference_search,
+            )
+        clearance_trial["seconds"] = round(time.perf_counter() - start, 3)
+
+    clearance_label = ws5_prestress_clearance.LABEL
+    if pre_stress_reference_batch:
+        clearance_label = ws5_prestress_clearance.REFERENCE_BATCH_LABEL
+    elif pre_stress_reference_search:
+        clearance_label = ws5_prestress_clearance.REFERENCE_SEARCH_LABEL
+    elif pre_stress_reference_patch:
+        clearance_label = ws5_prestress_clearance.REFERENCE_PATCH_LABEL
+    elif pre_stress_projected:
+        clearance_label = ws5_prestress_clearance.PROJECTED_LABEL
+    elif pre_stress_local:
+        clearance_label = ws5_prestress_clearance.LOCAL_LABEL
     peak_w = context.peak_weights(guards)
     per_slider = {}
     for s in sorted(set(trace_sliders) | set(disk) | set(editable)):
@@ -711,11 +920,19 @@ def run(
             "pre_stress_totals": judge_pre_totals,
             "h9b_disk_totals": judge_disk_totals,
         },
+        "stress_calls": stress_calls,
+        "pre_stress_distortion_totals": pre_stress_distortion_totals,
+        "conform_input_spike_totals": conform_input_spike_totals,
+        **({candidate_label: candidate_report} if candidate_report is not None else {}),
+        **({ws5_authored_spike.LABEL: authored_trial} if authored_trial is not None else {}),
+        **({ws5_prestress_repair.LABEL: timing_trial} if timing_trial is not None else {}),
+        **({clearance_label: clearance_trial} if clearance_trial is not None else {}),
         "timing": timing or {},
         "sliders": per_slider,
         "poses": poses,
         "limitation": (
             "Read-only signed XYZ correction trace on native body/garment with reconciled fixed context; "
+            "conform input includes unobserved generated transport and completed no-push generated fields; "
             "no production changes, no fixed-context injection into live solve."
         ),
     }

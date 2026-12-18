@@ -66,11 +66,12 @@ def tier3_sliders(stress):
     return out
 
 
-def materialize(replayed,completed,observed,disk,editable,blocked,xf,morph):
+def materialize(replayed,completed,observed,disk,editable,blocked,xf,morph,*,retained_authored=None):
     """Never change fixed or Tier3 fields; apply only existing editable blocks."""
     result={s:d.copy() for s,d in disk.items()}
     touched=[]
     suppressed=[]
+    retained=[]
     for name,new in replayed.items():
         if name not in editable:
             if not np.array_equal(new,completed[name]):
@@ -85,8 +86,14 @@ def materialize(replayed,completed,observed,disk,editable,blocked,xf,morph):
             continue
         if name not in disk:
             raise ValueError("Replay requires a new disk slider: "+name)
+        if not np.isfinite(new).all():
+            raise ValueError("Nonfinite replayed field: "+name)
         idx,d=morph.sparse_osd_from_dense(morph.apply_xf_deltas(new,xf,invert=True))
         if not len(idx):
+            # The converter skips an empty write, leaving the verified authored block in place.
+            if retained_authored and name in retained_authored and np.array_equal(disk[name],retained_authored[name]):
+                retained.append(name)
+                continue
             raise ValueError("Replay would empty an existing disk block: "+name)
         converted=morph.apply_xf_deltas(morph.dense_delta_from_osd_block(len(new),idx,d),xf)
         if not np.isfinite(converted).all():
@@ -94,7 +101,10 @@ def materialize(replayed,completed,observed,disk,editable,blocked,xf,morph):
         if not np.array_equal(result[name],converted):
             touched.append(name)
             result[name]=converted
-    return result,dict(changed_sliders=sorted(touched),tier3_changes_suppressed=sorted(suppressed))
+    report=dict(changed_sliders=sorted(touched),tier3_changes_suppressed=sorted(suppressed))
+    if retained:
+        report["retained_authored_writes"]=sorted(retained)
+    return result,report
 
 
 def native_ref(parts):

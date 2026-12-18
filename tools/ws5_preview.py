@@ -166,6 +166,8 @@ def compact_correction_trace(report):
         "serialization_drift_totals",
         "overlapping_reference_totals",
         "native_judge",
+        "pre_stress_distortion_totals",
+        "conform_input_spike_totals",
         "timing",
         "limitation",
     )
@@ -184,7 +186,40 @@ def compact_correction_trace(report):
             report["attribution"],
             "editable_parity_failures",
             "fixed_fields_completed",
+            "retained_authored_writes",
         )
+    if report.get("stress_calls"):
+        item["stress_calls"] = select_fields(report["stress_calls"], "replay_parity", "stage_count", "seconds")
+    for key in ("half_first_bustier", "fold_guarded_first_bustier", "authored_spike_relaxation",
+                "pre_stress_authored_repair", "pre_stress_clearance_repair", "pre_stress_local_repair",
+                "pre_stress_projected_repair", "pre_stress_reference_patch", "pre_stress_reference_search",
+                "pre_stress_reference_batch"):
+        if report.get(key):
+            item[key] = select_fields(
+                report[key], "selected", "reason", "seconds", "fraction", "first_residual",
+                "strict_shadow_pass", "h9b_totals", "candidate_totals", "regressions",
+                "raw_vertex_audit", "changed_sliders", "tier3_changes_suppressed", "retained_authored_writes",
+                "slider", "source_pose", "source_spikes", "unlocked_vertices", "changed_vertices",
+                "tucked_support", "final_guard", "post_stress_control", "protected_drift",
+                "spike_transition_totals", "endpoint_results", "clearance_attempts",
+                "clearance_samples", "chosen_scale", "chosen_vertex", "geometry_pass_count",
+                "patch_center", "patch_vertices", "patch_max_edit", "patch_centers_tested",
+                "patch_centers_with_gain", "patch_centers_guarded", "patch_centers_passing", "patch_guard_outcomes",
+            )
+            if key in ("pre_stress_local_repair", "pre_stress_projected_repair"):
+                attempts = report[key].get("clearance_attempts", [])
+                reasons = {}
+                for attempt in attempts:
+                    reason = attempt["reason"]
+                    reasons[reason] = reasons.get(reason, 0) + 1
+                item[key].pop("clearance_attempts", None)
+                item[key]["local_edit_outcomes"] = reasons
+            if key in ("pre_stress_reference_patch", "pre_stress_reference_search",
+                       "pre_stress_reference_batch") and "clearance_attempts" in item[key]:
+                item[key]["clearance_attempts"] = [
+                    {k: v for k, v in attempt.items() if k != "pose_metrics"}
+                    for attempt in report[key]["clearance_attempts"]
+                ]
     poses = report.get("poses", {})
     key_poses = {}
     for pk in ("BustierXL@1", "PlusOnBaphomet@1", "WinterOnBustierExact@1", "PlusOnBaphometExact@1", "PlusXLOnly@1"):
@@ -236,7 +271,12 @@ def compact_report(summary):
     result["detail_file"] = "probe.json"
     result["shapes"] = {}
     for name,data in summary.get("shapes",{}).items():
-        if summary.get("experiment") == "P11b_native_correction_trace":
+        if summary.get("experiment") in (
+            "P11b_native_correction_trace", "P12a_half_first_bustier", "P12b_fold_guarded_first_bustier",
+            "P13a_authored_spike_relaxation", "P14a_pre_stress_authored_repair", "P14b_pre_stress_clearance_repair",
+            "P14c_pre_stress_local_repair", "P14d_pre_stress_projected_repair", "P15a_pre_stress_reference_patch",
+            "P15b_pre_stress_reference_search", "P15c_pre_stress_reference_batch",
+        ):
             result["shapes"][name] = compact_correction_trace(data)
             continue
         if summary.get("experiment","").startswith(("P10_","P10b_","P10c_","P10d_")):

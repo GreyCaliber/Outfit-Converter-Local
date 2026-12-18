@@ -42,19 +42,19 @@ class PreStressCapture:
     def installed(self):
         def wrapped(engine,sg,fields,editable,stress,ver,seen):
             if self.current is None:
-                self.current=(fields,copy.deepcopy(sg))
+                self.current=(fields,copy.deepcopy(sg),sg.verts)
             elif self.current[0] is not fields:
                 raise ValueError("Unconsumed pre-stress binding")
             return self.rounds(engine,sg,fields,editable,stress,ver,seen)
         with patch.object(self.converter,"run_stress_rounds",new=wrapped):
             yield
 
-    def consume(self,sg):
+    def consume(self,sg,*,include_source=False):
         state=self.current
         self.current=None
         if state is None or not np.array_equal(state[1].verts,sg.verts) or not np.array_equal(state[1].tris,sg.tris):
             raise ValueError("Missing or mismatched pre-stress binding")
-        return state[1]
+        return (state[1],state[2]) if include_source else state[1]
 
 
 def replay(converter, engine, sg, fields, editable, stress, *, rounds=None):
@@ -118,7 +118,51 @@ def require_parity(control,legacy):
                          (len(different),error,", ".join(different[:5])))
 
 
-def evaluate(engine,sg,legacy,candidate,schedule,scoring,metrics,stack,judge,*,candidate_label="full_training"):
+def first_bustier_push_trial(converter, engine, sg, fields, editable, stress, adjust):
+    """Shadow replay with one adjustment to the first BustierXL residual."""
+    original_rounds = converter.run_stress_rounds
+    first_call = True
+    applied = False
+
+    def rounds(local, *round_args):
+        calibrate = local.calibrate_stacked_stress_pose
+
+        def calibrate_once(*args, **kwargs):
+            nonlocal first_call, applied
+            if not first_call:
+                return calibrate(*args, **kwargs)
+            first_call = False
+            if args[6] != "BustierXL":
+                raise ValueError("Expected BustierXL as the first calibration")
+            push = local._compute_pushout_vector
+
+            def adjust_push(*push_args, **push_kwargs):
+                nonlocal applied
+                vector, moved = push(*push_args, **push_kwargs)
+                if not applied and push_kwargs.get("num_iters") == 4 and push_kwargs.get("smooth_outliers"):
+                    applied = True
+                    return adjust(local, vector, *push_args), moved
+                return vector, moved
+
+            with patch.object(local, "_compute_pushout_vector", new=adjust_push):
+                return calibrate(*args, **kwargs)
+
+        with patch.object(local, "calibrate_stacked_stress_pose", new=calibrate_once):
+            return original_rounds(local, *round_args)
+
+    result = replay(converter, engine, sg, fields, editable, stress, rounds=rounds)
+    if not applied:
+        raise ValueError("First BustierXL residual was not observed")
+    return result
+
+
+def half_first_bustier_push(converter, engine, sg, fields, editable, stress):
+    return first_bustier_push_trial(
+        converter, engine, sg, fields, editable, stress, lambda _, vector, *args: vector * 0.5,
+    )
+
+
+def evaluate(engine,sg,legacy,candidate,schedule,scoring,metrics,stack,judge,*,candidate_label="full_training",measures_to_score=MEASURES):
     """Independent all-pose diagnostics; deliberately no production acceptance."""
     ref=engine.ref
     rest=metrics.prepare_body_surface(ref.base_verts,ref.base_tri_arr,ref.base_normals)
@@ -131,8 +175,8 @@ def evaluate(engine,sg,legacy,candidate,schedule,scoring,metrics,stack,judge,*,c
     center=np.abs(v[:,0])<=4.5
     edges=np.flatnonzero((center[a]|center[b])&(lengths>1e-6))
     tucked=oracle["rest_signed"]<-.05
-    totals={k:{m:0 for m in MEASURES} for k in ("h9b",candidate_label)}
-    regressions={m:[] for m in MEASURES}
+    totals={k:{m:0 for m in measures_to_score} for k in ("h9b",candidate_label)}
+    regressions={m:[] for m in measures_to_score}
     raw_totals=dict(new_raw_vertex_confirmed=0,tucked_vertex_depth_worsened=0)
     poses,ends={},{}
     for p in schedule:
@@ -144,8 +188,8 @@ def evaluate(engine,sg,legacy,candidate,schedule,scoring,metrics,stack,judge,*,c
         for label,fields in (("h9b",legacy),(candidate_label,candidate)):
             posed=sg.verts+stack(fields,w,sg.verts)
             measures=judge(sg,posed,surface,rest,oracle,scoring,name)
-            info[label]={m:measures[m] for m in MEASURES}
-            for m in MEASURES:
+            info[label]={m:measures[m] for m in measures_to_score}
+            for m in measures_to_score:
                 totals[label][m]+=measures[m]
             q=metrics.query_signed_distance(posed,surface,eps=eps)
             raw[label]=q
@@ -155,7 +199,7 @@ def evaluate(engine,sg,legacy,candidate,schedule,scoring,metrics,stack,judge,*,c
             if len(edges):
                 growth=np.linalg.norm(posed[a[edges]]-posed[b[edges]],axis=1)-lengths[edges]
                 info[label]["center_max_edge_growth"]=float(growth.max(initial=0.))
-        for m in MEASURES:
+        for m in measures_to_score:
             if info[candidate_label][m]>info["h9b"][m]+1e-6:
                 regressions[m].append(name)
         old,new=raw["h9b"],raw[candidate_label]

@@ -13,6 +13,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 
 import ws5_native_correction as nc
 import ws5_preview
+from bench import Metrics
 
 
 def _write_osd(path, blocks, *, version=1):
@@ -92,6 +93,9 @@ def _make_metrics():
         DEFAULT_EPS_REST=0.0,
         prepare_body_surface=lambda v, t, n=None: SimpleNamespace(verts=v, tris=t),
         build_rest_oracle=lambda v, t, rest, eps_rest=0.0: SimpleNamespace(eps=eps_rest),
+        unique_edges=Metrics.unique_edges,
+        compute_spikes=Metrics.compute_spikes,
+        compute_folds=Metrics.compute_folds,
     )
 
 
@@ -103,6 +107,176 @@ def _clean_judge(sg_eval, posed, surf, rest, oracle, scoring, pose_key):
 
 
 class TestNativeCorrection(unittest.TestCase):
+    def test_authored_relaxation_freezes_other_vertices_and_midline_x(self):
+        field = np.array([[3, 4, 0], [0, 0, 0], [0, 0, 2]], dtype=np.float32)
+        edges = (np.array([0, 0]), np.array([1, 2]))
+        active = np.array([True, False, False])
+        caps = np.array([1.0, 1.0, 1.0])
+        freeze_x = np.array([True, False, False])
+        correction = nc.ws5_authored_spike.local_relaxation(field, edges, active, caps, freeze_x)
+        np.testing.assert_array_equal(correction[1:], 0.0)
+        self.assertEqual(correction[0, 0], 0.0)
+        self.assertLess(correction[0, 1], 0.0)
+        self.assertGreater(correction[0, 2], 0.0)
+        self.assertAlmostEqual(float(np.linalg.norm(correction[0])), 1.0)
+
+    def test_conform_input_spike_attributes_signed_authored_and_generated_motion(self):
+        rest = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, -1, 0]], dtype=np.float32)
+        tris = np.array([[0, 1, 2], [1, 0, 3]])
+        sg = SimpleNamespace(verts=rest, tris=tris)
+        edges = np.column_stack(Metrics.unique_edges(tris))
+        authored = np.zeros_like(rest)
+        generated = authored.copy()
+        authored[3, 1] = 5.0
+        generated[3, 1] = 5.0
+        ids, witnesses = nc.conform_input_spikes(
+            sg, edges, rest + authored + generated, np.zeros_like(rest), authored, generated, [3],
+            {"authored": {"Negative": -authored / 2}, "generated": {"Positive": generated}},
+            {"Negative": -2.0, "Positive": 1.0}, Metrics,
+        )
+        self.assertEqual(ids["requires_authored_and_generated"], [3])
+        witness, = witnesses
+        self.assertEqual(witness["vertex"], 3)
+        self.assertEqual([row["projected"] for row in witness["top_sliders"]], [5.0, 5.0])
+        self.assertEqual([row["weight"] for row in witness["top_sliders"]], [-2.0, 1.0])
+
+    def test_pre_stress_fold_attribution_separates_conform_paths_and_limiter(self):
+        rest = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, -1, 0]], dtype=np.float32)
+        tris = np.array([[0, 1, 2], [1, 0, 3]])
+        sg = SimpleNamespace(verts=rest, tris=tris)
+        edges = np.column_stack(Metrics.unique_edges(tris))
+        delta = np.zeros_like(rest)
+        delta[3, 1] = 1.5
+        final = rest + delta
+        cases = (
+            (rest, rest + delta * 0.5, rest + delta * 0.5, final, "requires_both_paths"),
+            (rest, final, rest, final, "reproduced_by_authored_only"),
+            (rest, rest, rest, rest, "introduced_by_limiter"),
+            (final, final, final, final, "present_at_conform_input"),
+        )
+        for entry, authored, generated, conformed, expected in cases:
+            with self.subTest(expected=expected):
+                result = nc.pre_stress_distortion(
+                    sg, edges, np.array([3, 7]), entry, authored, generated, conformed, final, final, Metrics,
+                )["fold_triangles"]
+                self.assertEqual({k: v for k, v in result.items() if v}, {expected: [3, 7]})
+
+    def test_first_residual_guard_trims_fold_only_when_clearance_allows(self):
+        rest = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, -1, 0]], dtype=np.float32)
+        tris = np.array([[0, 1, 2], [1, 0, 3]])
+        push = np.zeros_like(rest)
+        push[3, 1] = 1.5
+        binding = dict(base_signed=np.ones(4), target_clearance=np.full(4, 0.1))
+        locked = np.zeros(4, dtype=bool)
+
+        def trial(distance):
+            return nc.guard_first_residual(rest, tris, rest, push, binding, locked, distance, Metrics)
+
+        adjusted, info = trial(lambda q: np.ones(len(q)))
+        self.assertEqual(info["reason"], "attenuated")
+        self.assertEqual(info["changed_vertices"], 1)
+        self.assertLess(info["adjusted_folds"], info["raw_folds"])
+        np.testing.assert_array_equal(adjusted, push * 0.5)
+
+        preserved, info = trial(lambda q: q[:, 1])
+        np.testing.assert_array_equal(preserved, push)
+        self.assertEqual(info["reason"], "clearance_guard")
+
+        locked[3] = True
+        preserved, info = trial(lambda q: np.ones(len(q)))
+        np.testing.assert_array_equal(preserved, push)
+        self.assertEqual(info["reason"], "no_eligible_fold_vertices")
+
+    def test_stress_distortion_uses_original_triangle_ids_and_signed_edge_motion(self):
+        rest = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, -1, 0]], dtype=np.float32)
+        tris = np.array([[0, 1, 2], [1, 0, 3]])
+        after = rest.copy()
+        after[3] = [0, 10, 2]
+        sg = SimpleNamespace(verts=rest, tris=tris)
+        edges = np.column_stack(Metrics.unique_edges(tris))
+        fields = {"Negative": -(after - rest) * 0.5}
+
+        def report(disk):
+            return nc.stress_distortion(
+                sg, edges, np.array([3, 7]), rest, after, disk, fields, {"Negative": -2.0}, Metrics,
+            )
+
+        retained = report(after)
+        self.assertEqual(retained["fold_triangles"]["stress_introduced_retained"], [3, 7])
+        self.assertIn(3, retained["spike_vertices"]["stress_introduced_retained"])
+        witnesses = retained["fold_triangles"]["retained_witnesses"]
+        projections = [row["edge_change"]["top_sliders"][0] for row in witnesses if row["edge_change"]]
+        self.assertTrue(projections)
+        self.assertEqual(projections[0]["weight"], -2.0)
+        self.assertGreater(projections[0]["projected"], 0.0)
+
+        calls = nc.retained_distortion_calls(
+            sg, edges, np.array([3, 7]),
+            [
+                ("pre_stress", {"Winter": rest}),
+                ("rounds1/calibration01/Winter", {"Winter": after}),
+                ("pose_stretch/01", {"Winter": rest}),
+                ("rounds2/calibration01/Winter", {"Winter": after}),
+            ],
+            {"Winter": {"stress_distortion": retained}}, Metrics,
+        )
+        first, = calls["Winter"]
+        self.assertEqual(first, "rounds1/calibration01/Winter")
+        self.assertEqual(calls["Winter"][first]["fold_triangles"], [3, 7])
+
+        resolved = report(rest)
+        self.assertEqual(resolved["fold_triangles"]["serialization_resolved"], [3, 7])
+        self.assertEqual(resolved["fold_triangles"]["stress_introduced_retained"], [])
+
+    def test_retained_authored_write_reconstructs_disk_without_hiding_stage_drift(self):
+        with TemporaryDirectory() as tmp:
+            u_dir, t_dir = Path(tmp) / "untraced", Path(tmp) / "traced"
+            verts = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0]], dtype=np.float32)
+            tris = np.array([[0, 1, 2]], dtype=np.int32)
+            zero = np.zeros_like(verts)
+            authored = zero.copy()
+            authored[0, 2] = 0.1
+            authored[1, 2] = 1e-7
+            block = dict(name="Auth", block="Auth", osd="Test.osd")
+            for directory in (u_dir, t_dir):
+                folder = _write_osp(directory, sliders=[block])
+                _write_osd(folder / "Test.osd", {"Auth": ([0, 1], authored[:2])})
+            capture = dict(
+                target="Dress", shape="DressShape", sg=SimpleNamespace(verts=verts, tris=tris),
+                fields={"Auth": authored}, legacy={"Auth": zero}, editable={"Auth"}, stress=[],
+                guards=[dict(pose_key="Winter@1", weights={"Auth": -2.0})],
+                trace={"counts": {}, "sliders": {"Auth": dict(
+                    path="authored_upgrade", authored_input=authored, authored_upgrade_net_change=zero,
+                    post_push_conform_change=None, stretch_net_change=zero, push_vector=None,
+                    push_moved_count=None, stretch_changed_verts=0,
+                )}},
+            )
+            cloth = dict(v=verts, t=tris, t_active=tris, xf=None,
+                         fields={"Auth": authored}, zap=np.zeros(len(verts), dtype=bool))
+            part = dict(v=verts, t_active=tris, fields={})
+
+            def run():
+                with patch.object(nc.native, "load_outfit", return_value=(cloth, [part], {"sliderset": "TestSet"})):
+                    return nc.run(u_dir, t_dir, capture, None, None, _make_morph(), _make_metrics(), _clean_judge, {})
+
+            report = run()
+            self.assertEqual(report["counts"]["retained_authored_writes"], 1)
+            self.assertEqual(report["reconstruction"]["max_reconciled_to_disk_error"], 0.0)
+            self.assertAlmostEqual(report["poses"]["Winter@1"]["stress"]["max"], 0.2)
+            self.assertAlmostEqual(report["poses"]["Winter@1"]["serialization_drift"]["max"], 0.2)
+            evidence, = report["attribution"]["retained_authored_writes"]
+            self.assertFalse(evidence["authored_payload_matches"])
+            self.assertTrue(evidence["retained_authored_verified"])
+
+            # Both outputs can agree while disagreeing with the original authored field.
+            unrelated = authored * 2
+            for directory in (u_dir, t_dir):
+                folder = _write_osp(directory, sliders=[block])
+                _write_osd(folder / "Test.osd", {"Auth": ([0, 1], unrelated[:2])})
+            cloth["fields"]["Auth"] = unrelated
+            with self.assertRaisesRegex(nc.EditableSerializationParityError, "Auth"):
+                run()
+
     def test_serialization_diagnostics_distinguish_skipped_write_from_wrong_payload(self):
         with TemporaryDirectory() as converted:
             names = ("Empty", "Different")

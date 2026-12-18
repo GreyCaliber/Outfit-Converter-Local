@@ -1,3 +1,4 @@
+import copy
 import sys
 import unittest
 from pathlib import Path
@@ -197,14 +198,30 @@ class TestProbe(unittest.TestCase):
                 [*args, "--stress-full-weight"],
                 [*args, "--visual-audit"],
                 [*args, "--native-context-replay"],
+                ["probe", "--native-pre-stress-authored-repair"],
+                [*args, "--native-pre-stress-authored-repair", "--native-authored-spike-relaxation"],
+                [*args, "--native-pre-stress-authored-repair", "--native-half-first-bustier"],
+                ["probe", "--native-pre-stress-clearance-repair"],
+                [*args, "--native-pre-stress-clearance-repair", "--native-pre-stress-authored-repair"],
+                ["probe", "--native-pre-stress-local-repair"],
+                [*args, "--native-pre-stress-local-repair", "--native-pre-stress-clearance-repair"],
+                ["probe", "--native-pre-stress-projected-repair"],
+                [*args, "--native-pre-stress-projected-repair", "--native-pre-stress-local-repair"],
+                ["probe", "--native-pre-stress-reference-patch"],
+                [*args, "--native-pre-stress-reference-patch", "--native-pre-stress-projected-repair"],
+                ["probe", "--native-pre-stress-reference-search"],
+                [*args, "--native-pre-stress-reference-search", "--native-pre-stress-reference-patch"],
+                ["probe", "--native-pre-stress-reference-batch"],
+                [*args, "--native-pre-stress-reference-batch", "--native-pre-stress-reference-search"],
             ):
                 with self.subTest(bad_args=bad_args), patch.object(sys, "argv", bad_args):
                     with self.assertRaises(SystemExit) as error:
                         probe.main()
                     self.assertEqual(error.exception.code, 2)
             fp.assert_not_called()
-            with patch.object(sys, "argv", [*args, "--verbose"]), self.assertRaisesRegex(SystemExit, "Engine mismatch"):
-                probe.main()
+            with patch.object(sys, "argv", [*args, "--native-pre-stress-authored-repair", "--verbose"]):
+                with self.assertRaisesRegex(SystemExit, "Engine mismatch"):
+                    probe.main()
             fp.assert_called_once()
 
     def test_native_correction_trace_probe_isolated(self):
@@ -258,16 +275,21 @@ class TestProbe(unittest.TestCase):
                 out_dir.mkdir(parents=True, exist_ok=True)
                 pass_log.append((out_dir.name, probe.Converter.WS5_OBSERVER is not None))
                 eng = probe.MorphEngine.MorphConformEngine()
+                prepared = []
                 for t_name, shape_name in (("HelperT", "HelperShape_helper"), ("CloakTarget", "Cloak-main")):
                     sg = SimpleNamespace(verts=verts.copy(), normals=None, tris=tris.copy(), topo=topo,
                                          binding={}, is_body=False, applied_xf=None)
                     d0 = eng.conform_single_slider_delta(sg.verts, None, sg.tris, sg.topo, {}, "Breasts")
                     d1, _ = probe.Converter.limit_delta_stretch(sg.verts, sg.topo, d0, 1.8)
+                    prepared.append((t_name, shape_name, sg, d1))
+                # Real conversion conforms both shapes before calling either observer.
+                for t_name, shape_name, sg, d1 in prepared:
                     pre_fields = {"Breasts": d1.copy()}
                     post_fields = {"Breasts": d1.copy()}
+                    probe.Converter.run_stress_rounds(eng, sg, post_fields, {"Breasts"}, [], {}, {})
                     if probe.Converter.WS5_OBSERVER is not None:
                         probe.Converter.WS5_OBSERVER(
-                            eng, sg, pre_fields, {"Breasts"},
+                            eng, copy.deepcopy(sg), pre_fields, {"Breasts"},
                             [
                                 dict(name="WinterOnBustier", weights={"Breasts": 1.0}),
                                 dict(name="PlusOnBaphomet", weights={"Breasts": 1.0}),
@@ -335,6 +357,7 @@ class TestProbe(unittest.TestCase):
             self.assertEqual(rc, 0)
             self.assertEqual(pass_log, [("untraced", False), ("traced", True)])
             nc_run.assert_called_once()
+            np.testing.assert_array_equal(nc_run.call_args.args[2]["pre_sg"].verts, verts)
             self.assertIsNone(probe.Converter.WS5_OBSERVER)
 
             probe_data = json.loads((run / "probe.json").read_text(encoding="utf-8"))

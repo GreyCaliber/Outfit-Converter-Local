@@ -19,13 +19,13 @@ FIT=("BustierXL@0","PlusOnBaphomet@0","BustierXL@1","PlusOnBaphomet@1")
 BASE_DRIFT_LIMIT=2e-5
 
 
-def dense_grid(verts,tris,positions,spacing=.75,budget=650000):
+def dense_grid(verts,tris,positions,spacing=.75,budget=650000,*,edge_growth=0.):
     """One conservative material grid sized by longest edge over guard poses."""
     counts=np.full(len(tris),2,dtype=int)
     for v in positions:
         p=v[tris]
         longest=np.linalg.norm(p-np.roll(p,1,axis=1),axis=2).max(axis=1)
-        counts=np.maximum(counts,np.ceil(longest/spacing).astype(int))
+        counts=np.maximum(counts,np.ceil((longest+edge_growth)/spacing).astype(int))
     estimate=len(verts)+int(np.sum((counts+1)*(counts+2)//2+1))
     if counts.max(initial=0)>96 or estimate>budget:
         raise ValueError(f"Native endpoint protection grid exceeds budget ({estimate} rows)")

@@ -6,11 +6,15 @@ import numpy as np
 
 
 class StressTrace:
-    def __init__(self, converter, stack, schedule_factory):
+    def __init__(self, converter, stack, schedule_factory, *, split_first_bustier=False):
         self.converter = converter
         self.stack = stack
         self.schedule_factory = schedule_factory
         self.current = None
+        self.split_first_bustier = split_first_bustier
+        self.bustier_steps = []
+        self.bustier_pushes = []
+        self.bustier_realized = None
 
     def _record(self, label, fields):
         state = self.current
@@ -20,6 +24,51 @@ class StressTrace:
         posed = {p["pose_key"]: (v+self.stack(fields,p["weights"],v)).copy()
                  for p in state["schedule"]}
         state["stages"].append((label,posed))
+
+    def _split_bustier(self, engine, sg, fields, calibrate, args, kwargs):
+        """Capture the original push vectors and exact phase boundaries on replay."""
+        push = engine._compute_pushout_vector
+        front_mask = engine._front_chest_mask
+        limit_spikes = engine._limit_pose_spikes
+        weights = args[7]
+        in_push = False
+
+        def record(label):
+            poses = {p["pose_key"]: sg.verts + self.stack(fields, p["weights"], sg.verts)
+                     for p in self.current["schedule"]}
+            self.bustier_steps.append((label, poses))
+
+        def before_push(*push_args, **push_kwargs):
+            nonlocal in_push
+            in_push = True
+            try:
+                result = push(*push_args, **push_kwargs)
+            finally:
+                in_push = False
+            if push_kwargs.get("num_iters") == 4 and push_kwargs.get("smooth_outliers"):
+                start = sg.verts + self.stack(fields, weights, sg.verts)
+                self.bustier_pushes.append((start, result[0].copy()))
+                if len(self.bustier_pushes) == 2:
+                    record("redistribution_pass_1")
+            return result
+
+        def before_midline(*mask_args, **mask_kwargs):
+            if self.bustier_pushes and self.bustier_realized is None and not in_push:
+                record("residual_redistribution")
+                self.bustier_realized = sg.verts + self.stack(fields, weights, sg.verts)
+            return front_mask(*mask_args, **mask_kwargs)
+
+        def before_spike_limit(*limit_args, **limit_kwargs):
+            record("midline_bridge_stretch_seams")
+            return limit_spikes(*limit_args, **limit_kwargs)
+
+        record("pre_stress")
+        with patch.object(engine, "_compute_pushout_vector", new=before_push), \
+             patch.object(engine, "_front_chest_mask", new=before_midline), \
+             patch.object(engine, "_limit_pose_spikes", new=before_spike_limit):
+            result = calibrate(*args, **kwargs)
+        record("after_spike_limit")
+        return result
 
     @contextmanager
     def installed(self):
@@ -42,8 +91,11 @@ class StressTrace:
             def trace_calibrate(*args, **kwargs):
                 nonlocal count
                 # Actual call, not a cache hit; original method owns mutations.
-                result = calibrate(*args, **kwargs)
                 count += 1
+                if self.split_first_bustier and (run, count, args[6]) == (1, 1, "BustierXL"):
+                    result = self._split_bustier(engine, sg, s_dict, calibrate, args, kwargs)
+                else:
+                    result = calibrate(*args, **kwargs)
                 self._record("rounds%d/calibration%02d/%s"%(run,count,args[6]),s_dict)
                 return result
 

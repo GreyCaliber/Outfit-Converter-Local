@@ -52,6 +52,27 @@ class TestNativeContext(unittest.TestCase):
             c.materialize({"edit":self.b,"fixed":self.b,"BVoreL":self.b},
                 pre,pre,disk,{"edit","BVoreL"},{"BVoreL"},None,morph)
 
+    def test_empty_candidate_preserves_verified_authored_block(self):
+        def sparse(delta):
+            indices = np.flatnonzero(np.linalg.norm(delta, axis=1) > 1e-5)
+            return indices, delta[indices]
+
+        morph = SimpleNamespace(sparse_osd_from_dense=sparse, apply_xf_deltas=lambda d, xf, invert=False: d)
+        observed = {"Belly": self.v}
+        disk = {"Belly": self.a}
+        replayed = {"Belly": np.full_like(self.v, 1e-6)}
+        args = (replayed, observed, observed, disk, {"Belly"}, set(), None, morph)
+        out, report = c.materialize(*args, retained_authored={"Belly": self.a.copy()})
+        np.testing.assert_array_equal(out["Belly"], self.a)
+        self.assertEqual(report["changed_sliders"], [])
+        self.assertEqual(report["retained_authored_writes"], ["Belly"])
+        for unrelated in ({}, {"Belly": self.b}):
+            with self.assertRaisesRegex(ValueError, "would empty"):
+                c.materialize(*args, retained_authored=unrelated)
+        replayed["Belly"][0, 0] = np.nan
+        with self.assertRaisesRegex(ValueError, "Nonfinite"):
+            c.materialize(*args, retained_authored=disk)
+
 
 if __name__=="__main__":
     unittest.main()

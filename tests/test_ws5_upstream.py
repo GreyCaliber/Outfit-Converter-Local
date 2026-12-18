@@ -1,7 +1,7 @@
 import unittest
 from types import SimpleNamespace
 import numpy as np
-from tools.ws5_upstream import full_training, replay, require_parity, PreStressCapture
+from tools.ws5_upstream import full_training, half_first_bustier_push, replay, require_parity, PreStressCapture
 
 
 class Engine:
@@ -20,6 +20,39 @@ class LazyEngine:
 
 
 class TestUpstream(unittest.TestCase):
+    def test_half_first_bustier_push_changes_only_one_residual(self):
+        verts = np.zeros((2, 3), dtype=np.float32)
+        sg = SimpleNamespace(verts=verts, topo=None)
+        fields = {"S": verts.copy()}
+        seen = []
+
+        class ResidualEngine(Engine):
+            def _compute_pushout_vector(self, **kwargs):
+                return np.ones_like(verts), 2
+
+            def calibrate_stacked_stress_pose(self, *args):
+                # Count a final-measurement query as well as two redistribution passes.
+                for iters in (4, 4, 1):
+                    push, moved = self._compute_pushout_vector(num_iters=iters, smooth_outliers=True)
+                    seen.append((args[6], iters, float(push[0, 0]), moved))
+                    if iters == 4:
+                        args[5]["S"] += push
+
+        def rounds(engine, sg, fields, editable, stress, ver, cache):
+            for pose in stress:
+                engine.calibrate_stacked_stress_pose(verts, None, None, None, {},
+                                                     fields, pose, {"S": 1.0})
+
+        converter = SimpleNamespace(MorphConformEngine=ResidualEngine, run_stress_rounds=rounds,
+                                    ENABLE_COARSE_STRETCH_FIX=False, STRETCH_LIMIT_RATIO=0.0)
+        result = half_first_bustier_push(
+            converter, ResidualEngine(), sg, fields, {"S"}, ["BustierXL", "PlusOnBaphomet", "BustierXL"],
+        )
+        self.assertEqual(seen[0], ("BustierXL", 4, 0.5, 2))
+        self.assertTrue(all(size == 1.0 for _, _, size, _ in seen[1:]))
+        np.testing.assert_array_equal(result["S"], verts + 5.5)
+        np.testing.assert_array_equal(fields["S"], verts)
+
     def test_only_two_training_weights_change(self):
         stress=[dict(name=n,weights={"S":v},targets={"S"},min_weight=.2)
                 for n,v in (("BustierXL",1.),("WinterOnBustier",.7),("PlusOnBaphomet",.75))]

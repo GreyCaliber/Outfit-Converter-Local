@@ -1461,8 +1461,49 @@ def main():
     parser.add_argument("--visual-audit",action="store_true",help="Read-only H9b audit on exact configured WinterOnBustier, PlusOnBaphomet and standalone PlusXL; use --probe-shape * for all non-helper shapes")
     parser.add_argument("--native-correction-trace",action="store_true",
                         help="P11b: trace untraced/traced OSD byte parity and signed pre-stress+stress stage corrections")
+    first_bustier_trial = parser.add_mutually_exclusive_group()
+    first_bustier_trial.add_argument("--native-half-first-bustier", action="store_true",
+                                    help="P12a: test half the first BustierXL residual in shadow replay")
+    first_bustier_trial.add_argument("--native-fold-guarded-first-bustier", action="store_true",
+                                    help="P12b: reduce the first BustierXL residual on new folds where clearance allows")
+    first_bustier_trial.add_argument("--native-authored-spike-relaxation", action="store_true",
+                                    help="P13a: shadow test local BreastsNewSH relaxation at persistent authored spikes")
+    first_bustier_trial.add_argument("--native-pre-stress-authored-repair", action="store_true",
+                                    help="P14a: apply the P13a edit before unmodified H9b stress replay")
+    first_bustier_trial.add_argument("--native-pre-stress-clearance-repair", action="store_true",
+                                    help="P14b: guard edits selected on the pre-stress mesh before replay")
+    first_bustier_trial.add_argument("--native-pre-stress-local-repair", action="store_true",
+                                    help="P14c: screen individual pre-stress vertex edits before checking clearance")
+    first_bustier_trial.add_argument("--native-pre-stress-projected-repair", action="store_true",
+                                    help="P14d: project local spike edits against clearance across guard poses")
+    first_bustier_trial.add_argument("--native-pre-stress-reference-patch", action="store_true",
+                                    help="P15a: reconstruct a pre-stress patch using reference body deformation")
+    first_bustier_trial.add_argument("--native-pre-stress-reference-search", action="store_true",
+                                    help="P15b: screen eligible reference patch centers before surface checks")
+    first_bustier_trial.add_argument("--native-pre-stress-reference-batch", action="store_true",
+                                    help="P15c: check clearance of every reference patch with a clean spike gain")
     parser.add_argument("--verbose",action="store_true",help="Show full conversion output instead of writing it to conversion.log")
     args = parser.parse_args()
+    if args.native_half_first_bustier and not args.native_correction_trace:
+        parser.error("--native-half-first-bustier requires --native-correction-trace")
+    if args.native_fold_guarded_first_bustier and not args.native_correction_trace:
+        parser.error("--native-fold-guarded-first-bustier requires --native-correction-trace")
+    if args.native_pre_stress_reference_batch and not args.native_correction_trace:
+        parser.error("--native-pre-stress-reference-batch requires --native-correction-trace")
+    if args.native_pre_stress_reference_search and not args.native_correction_trace:
+        parser.error("--native-pre-stress-reference-search requires --native-correction-trace")
+    if args.native_pre_stress_reference_patch and not args.native_correction_trace:
+        parser.error("--native-pre-stress-reference-patch requires --native-correction-trace")
+    if args.native_pre_stress_projected_repair and not args.native_correction_trace:
+        parser.error("--native-pre-stress-projected-repair requires --native-correction-trace")
+    if args.native_pre_stress_local_repair and not args.native_correction_trace:
+        parser.error("--native-pre-stress-local-repair requires --native-correction-trace")
+    if args.native_pre_stress_clearance_repair and not args.native_correction_trace:
+        parser.error("--native-pre-stress-clearance-repair requires --native-correction-trace")
+    if args.native_pre_stress_authored_repair and not args.native_correction_trace:
+        parser.error("--native-pre-stress-authored-repair requires --native-correction-trace")
+    if args.native_authored_spike_relaxation and not args.native_correction_trace:
+        parser.error("--native-authored-spike-relaxation requires --native-correction-trace")
     if args.native_correction_trace:
         if not (args.probe_osp and args.probe_shape) or args.probe_shape=="*":
             parser.error("--native-correction-trace requires a unique --probe-osp and --probe-shape")
@@ -1652,7 +1693,17 @@ def main():
             patch_experiment = "P10_native_patch_repair"
             patch_task = "WS5:A2-P10-native-patch-repair"
             patch_hypothesis = "Directly target connected buried front cloth area at full Plus on the native body"
-    experiment = ("P11b_native_correction_trace" if args.native_correction_trace else
+    experiment = ("P15c_pre_stress_reference_batch" if args.native_pre_stress_reference_batch else
+                  "P15b_pre_stress_reference_search" if args.native_pre_stress_reference_search else
+                  "P15a_pre_stress_reference_patch" if args.native_pre_stress_reference_patch else
+                  "P14d_pre_stress_projected_repair" if args.native_pre_stress_projected_repair else
+                  "P14c_pre_stress_local_repair" if args.native_pre_stress_local_repair else
+                  "P14b_pre_stress_clearance_repair" if args.native_pre_stress_clearance_repair else
+                  "P14a_pre_stress_authored_repair" if args.native_pre_stress_authored_repair else
+                  "P13a_authored_spike_relaxation" if args.native_authored_spike_relaxation else
+                  "P12b_fold_guarded_first_bustier" if args.native_fold_guarded_first_bustier else
+                  "P12a_half_first_bustier" if args.native_half_first_bustier else
+                  "P11b_native_correction_trace" if args.native_correction_trace else
                   patch_experiment if args.native_patch_repair else
                   "P9b1_native_endpoint_serialization_repair" if args.native_endpoint_serialization_repair else "P9b_native_endpoint" if args.native_endpoint_replay else "P9a_native_context" if args.native_context_replay else "P8b_native_visibility" if args.native_visibility_audit else "P8a_surface_visibility" if args.surface_visibility_audit else "P7c_base_preserving" if args.stress_base_preserving else "P7b_full_weight_training" if args.stress_full_weight else "P7a_stress_trace" if args.stress_trace else "P6h_edge_backtrack" if args.edge_backtrack else "P6g_edge_repair" if args.edge_repair else "P6f_panel_audit" if args.panel_audit else "P6e_spike_guards" if args.spike_guards else "P6d_visual_pose_guards" if args.visual_pose_guards else "P6c_visual_mismatch_audit" if args.visual_audit else "P6b_reverse_witnesses" if args.reverse_witnesses else "P6a_adaptive_guards" if args.adaptive_guards else "P5d_cross_outfit" if explicit_target else "P5c_regional_repair_search" if args.regional_repair_search else "P5b_regional_fold_guard" if args.regional_fold_guard else "P5a_regional_hard_lp" if args.regional_hard_lp else "P4d_tucked_local" if args.tucked_local_comparison else (
         "P4d_tucked" if args.hard_tucked else "P4c_edges" if args.hard_edge_limits else "other"))
@@ -1690,15 +1741,17 @@ def main():
         audit_rest = None
         stage_trace = ws5_stress_trace.StressTrace(Converter,MorphEngine.stack_weighted_deltas,
             lambda stress:ws5_visual_audit.panel_schedule(schedule,stress)) if args.stress_trace else None
-        pre_capture = ws5_upstream.PreStressCapture(Converter) if args.stress_full_weight else None
+        pre_capture = ws5_upstream.PreStressCapture(Converter) if (args.stress_full_weight or args.native_correction_trace) else None
         pre_trace = ws5_pre_stress_trace.PreStressTrace(Converter, MorphEngine.MorphConformEngine) if args.native_correction_trace else None
         def observe(engine, sg, fields, editable, stress, target, shape, legacy=None):
             nonlocal audit_rest
             snapshots = stage_trace.consume(sg,fields,legacy) if stage_trace is not None else None
-            pre_sg = pre_capture.consume(sg) if pre_capture is not None else None
+            pre_sg, source_verts = (None, None)
+            if pre_capture is not None:
+                pre_sg, source_verts = pre_capture.consume(sg, include_source=True)
             if explicit_target and Bench.is_ignored_helper_shape(shape,target):
                 if pre_trace is not None:
-                    pre_trace.discard(sg, fields, editable)
+                    pre_trace.discard(sg, fields, editable, source_verts=source_verts)
                 return
             if args.ws3_fixable:
                 matched = any(probe_name_key(name)==probe_name_key(shape_query) for name in (target,shape))
@@ -1712,7 +1765,7 @@ def main():
                 matched = "breastplate (bouncy)" in (target + " " + shape).lower()
             if not matched:
                 if pre_trace is not None:
-                    pre_trace.discard(sg, fields, editable)
+                    pre_trace.discard(sg, fields, editable, source_verts=source_verts)
                 return
             key = target + " / " + shape
             if explicit_target and results and not (args.visual_audit and shape_query=="*"):
@@ -1721,7 +1774,7 @@ def main():
             if args.verbose:
                 print("WS5 sampling", key, flush=True,file=console)
             if args.native_correction_trace:
-                trace_report = pre_trace.consume(sg, fields, editable, discard_unselected=False)
+                trace_report = pre_trace.consume(sg, fields, editable, source_verts=source_verts)
                 guards = ws5_visual_audit.extend_guard_schedule(schedule, stress, plus_only)
                 guards.extend(
                     dict(pose_key="Tier3:" + p["name"], weights=p["weights"])
@@ -1741,6 +1794,7 @@ def main():
                     target=target,
                     shape=shape,
                     trace=trace_report,
+                    pre_sg=pre_sg,
                 )
                 results[key] = dict(reason="pending_native_correction_trace")
                 return
@@ -1867,7 +1921,7 @@ def main():
 
                 Converter.WS5_OBSERVER = observed
                 t1 = time.perf_counter()
-                with pre_trace.installed(), conversion_output(log_path, args.verbose, "a"):
+                with pre_capture.installed(), pre_trace.installed(), conversion_output(log_path, args.verbose, "a"):
                     failed = Converter.main(
                         mods=[entry["orig_osp"]],
                         force_fresh=True,
@@ -1910,6 +1964,21 @@ def main():
                             judge_snapshot,
                             pack.get("scoring", {}),
                             timing=timing,
+                            half_first_bustier=args.native_half_first_bustier,
+                            fold_guard_locks=lock_masks if args.native_fold_guarded_first_bustier else None,
+                            authored_spike_locks=lock_masks if (args.native_authored_spike_relaxation
+                                                                 or args.native_pre_stress_authored_repair) else None,
+                            pre_stress_repair=args.native_pre_stress_authored_repair,
+                            pre_stress_clearance_locks=lock_masks if (
+                                args.native_pre_stress_clearance_repair or args.native_pre_stress_local_repair
+                                or args.native_pre_stress_projected_repair or args.native_pre_stress_reference_patch
+                                or args.native_pre_stress_reference_search or args.native_pre_stress_reference_batch
+                            ) else None,
+                            pre_stress_local=args.native_pre_stress_local_repair,
+                            pre_stress_projected=args.native_pre_stress_projected_repair,
+                            pre_stress_reference_patch=args.native_pre_stress_reference_patch,
+                            pre_stress_reference_search=args.native_pre_stress_reference_search,
+                            pre_stress_reference_batch=args.native_pre_stress_reference_batch,
                         )
                         results[native_audit_capture["key"]] = report
                     except Exception as exc:
@@ -2035,8 +2104,20 @@ def main():
                         "counts",
                         "reconstruction",
                         "stage_totals",
+                        "pre_stress_distortion_totals",
+                        "conform_input_spike_totals",
                         "serialization_drift_totals",
                         "native_judge",
+                        "half_first_bustier",
+                        "fold_guarded_first_bustier",
+                        "authored_spike_relaxation",
+                        "pre_stress_authored_repair",
+                        "pre_stress_clearance_repair",
+                        "pre_stress_local_repair",
+                        "pre_stress_projected_repair",
+                        "pre_stress_reference_patch",
+                        "pre_stress_reference_search",
+                        "pre_stress_reference_batch",
                     ) if k in data
                 })
         elif args.native_patch_repair:
@@ -2049,7 +2130,17 @@ def main():
                     ("h9b_totals","candidate_totals","strict_shadow_pass") if k in patch})
         fp_ledger = summary.get("fingerprint", fp) if args.native_correction_trace else fp
         Report.append_experiment(os.path.join(Bench.BENCH_DIR, "experiments.jsonl"), run,
-            ("Verify traced/untraced native OSD byte parity and decompose signed per-pose stage corrections with complete fixed context" if args.native_correction_trace else
+            ("Test all clean reference patches for clearance before choosing a stress replay candidate" if args.native_pre_stress_reference_batch else
+             "Screen all eligible reference patch centers and guard the best clean gain" if args.native_pre_stress_reference_search else
+             "Reconstruct one local authored morph patch from bound reference deformation" if args.native_pre_stress_reference_patch else
+             "Project each local edit against pose clearance before spike and surface checks" if args.native_pre_stress_projected_repair else
+             "Screen each local edit for removed and introduced spikes before clearance" if args.native_pre_stress_local_repair else
+             "Select pre-stress spike edits and require surface clearance before H9b replay" if args.native_pre_stress_clearance_repair else
+             "Test the same decoded P13a edits before unchanged H9b stress replay" if args.native_pre_stress_authored_repair else
+             "Test one-ring relaxation of the authored BreastsNewSH field at persistent spikes with protected support frozen" if args.native_authored_spike_relaxation else
+             "Test attenuation at first BustierXL fold vertices only where sampled clearance allows it" if args.native_fold_guarded_first_bustier else
+             "Test whether halving the first BustierXL residual reduces retained folds without losing clearance" if args.native_half_first_bustier else
+             "Verify traced/untraced native OSD byte parity and decompose signed per-pose stage corrections with complete fixed context" if args.native_correction_trace else
              patch_hypothesis if args.native_patch_repair else
              "Revert coupled groups with serialized base drift and recheck unchanged P9b guards" if args.native_endpoint_serialization_repair else
              "Full-endpoint native-context replay and group-protected base-preserving transfer" if args.native_endpoint_replay else
@@ -2094,6 +2185,13 @@ def main():
              "Compare 24 and 192 iterations of the same bounded residual after H9b"
              if args.convergence_check else
              "Test a bounded joint residual after H9b on the unchanged pre-stress grid"),
+            "tools/ws5_prestress_clearance.py, tools/ws5_native_correction.py, tools/ws5_probe.py" if (args.native_pre_stress_clearance_repair or args.native_pre_stress_local_repair
+                or args.native_pre_stress_projected_repair or args.native_pre_stress_reference_patch
+                or args.native_pre_stress_reference_search or args.native_pre_stress_reference_batch) else
+            "tools/ws5_prestress_repair.py, tools/ws5_authored_spike.py, tools/ws5_native_correction.py, tools/ws5_probe.py" if args.native_pre_stress_authored_repair else
+            "tools/ws5_authored_spike.py, tools/ws5_native_correction.py, tools/ws5_probe.py" if args.native_authored_spike_relaxation else
+            "tools/ws5_bustier_residual.py, tools/ws5_upstream.py, tools/ws5_native_correction.py, tools/ws5_probe.py" if args.native_fold_guarded_first_bustier else
+            "tools/ws5_upstream.py, tools/ws5_native_correction.py, tools/ws5_probe.py" if args.native_half_first_bustier else
             "tools/ws5_probe.py, tools/ws5_pre_stress_trace.py, tools/ws5_native_correction.py" if args.native_correction_trace else
             patch_sources if args.native_patch_repair else
             "tools/ws5_probe.py, tools/ws5_native_endpoint.py" if args.native_endpoint_replay else
@@ -2104,7 +2202,17 @@ def main():
             "tools/ws5_probe.py, tools/ws5_stress_trace.py" if args.stress_trace else
             "tools/ws5_probe.py, tools/ws5_regional.py" if args.regional_hard_lp else
             "tools/ws5_probe.py, SolverV2.py, Converter.py", fp_ledger, fp_ledger, ledger,
-            verdict, author="agent", task=("WS5:A2-P11b-native-correction-trace" if args.native_correction_trace else
+            verdict, author="agent", task=("WS5:A2-P15c-pre-stress-reference-batch" if args.native_pre_stress_reference_batch else
+                "WS5:A2-P15b-pre-stress-reference-search" if args.native_pre_stress_reference_search else
+                "WS5:A2-P15a-pre-stress-reference-patch" if args.native_pre_stress_reference_patch else
+                "WS5:A2-P14d-pre-stress-projected-repair" if args.native_pre_stress_projected_repair else
+                "WS5:A2-P14c-pre-stress-local-repair" if args.native_pre_stress_local_repair else
+                "WS5:A2-P14b-pre-stress-clearance-repair" if args.native_pre_stress_clearance_repair else
+                "WS5:A2-P14a-pre-stress-authored-repair" if args.native_pre_stress_authored_repair else
+                "WS5:A2-P13a-authored-spike-relaxation" if args.native_authored_spike_relaxation else
+                "WS5:A2-P12b-fold-guarded-first-bustier" if args.native_fold_guarded_first_bustier else
+                "WS5:A2-P12a-half-first-bustier" if args.native_half_first_bustier else
+                "WS5:A2-P11b-native-correction-trace" if args.native_correction_trace else
                 patch_task if args.native_patch_repair else
                 "WS5:A2-P9b1-native-endpoint-serialization-repair" if args.native_endpoint_serialization_repair else "WS5:A2-P9b-native-endpoint" if args.native_endpoint_replay else "WS5:A2-P9a-native-context" if args.native_context_replay else "WS5:A2-P8b-native-visibility" if args.native_visibility_audit else "WS5:A2-P8a-surface-visibility" if args.surface_visibility_audit else "WS5:A2-P7c-base-preserving" if args.stress_base_preserving else "WS5:A2-P7b-full-weight-training" if args.stress_full_weight else "WS5:A2-P7a-stress-trace" if args.stress_trace else "WS5:A2-P6h-edge-backtrack" if args.edge_backtrack else "WS5:A2-P6g-edge-repair" if args.edge_repair else "WS5:A2-P6f-panel-audit" if args.panel_audit else "WS5:A2-P6e-spike-guards" if args.spike_guards else "WS5:A2-P6d-visual-pose-guards" if args.visual_pose_guards else "WS5:A2-P6c-visual-audit" if args.visual_audit else "WS5:A2-P6b-reverse-witnesses" if args.reverse_witnesses else "WS5:A2-P6a-adaptive" if args.adaptive_guards else "WS5:A2-residual-P5d-cross-outfit" if explicit_target else "WS5:A2-residual-P5c-repair-search" if args.regional_repair_search else "WS5:A2-residual-P5b-fold-guard" if args.regional_fold_guard else "WS5:A2-residual-P5a-local-hard-lp" if args.regional_hard_lp else "WS5:A2-residual-P4d-local" if args.tucked_local_comparison else
                 "WS5:A2-residual-P4d-hard-tucked" if args.hard_tucked else

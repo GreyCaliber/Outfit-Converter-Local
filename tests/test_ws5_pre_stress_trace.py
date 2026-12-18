@@ -119,7 +119,7 @@ def _run_pipeline(converter, engine, sg_selected, sg_same_size, sg_body, *, obse
 
     authored_inputs = {
         "AuthoredUpgrade": np.full_like(sg_selected.verts, 0.2),
-        "AuthoredUnchanged": np.full_like(sg_selected.verts, 0.3),
+        "AuthoredUnchanged": np.full_like(sg_selected.verts, 0.6),
         "AuthoredNoPushBridge": np.full_like(sg_selected.verts, 0.15),
     }
 
@@ -139,7 +139,7 @@ def _run_pipeline(converter, engine, sg_selected, sg_same_size, sg_body, *, obse
             if mutate_inputs and d is not inp:
                 inp[:] = -99.0
             deltas[name][s] = d
-            if not is_body and s != "AuthoredUnchanged":
+            if not is_body:
                 editable[name].add(s)
         deltas[name]["UntouchedDisk"] = np.full_like(sg.verts, 0.12)
 
@@ -250,11 +250,22 @@ class TestPreStressTrace(unittest.TestCase):
         self.assertIsNone(a_nopush["push_vector"])
         self.assertIsNone(a_nopush["push_entry_delta"])
 
-        # Unchanged conform return and untouched disk slider
-        self.assertEqual(sliders["AuthoredUnchanged"]["path"], "unchanged")
-        self.assertFalse(sliders["AuthoredUnchanged"]["editable"])
-        self.assertIsNone(sliders["AuthoredUnchanged"]["stretch_pre_delta"])
+        # An editable authored field can pass through conforming and change in both later stages.
+        a_no_change = sliders["AuthoredUnchanged"]
+        self.assertEqual(a_no_change["path"], "authored_upgrade")
+        self.assertTrue(a_no_change["editable"])
+        self.assertIsNone(a_no_change["push_vector"])
+        np.testing.assert_array_equal(a_no_change["conform_delta"], a_no_change["authored_input"])
+        np.testing.assert_array_equal(a_no_change["authored_upgrade_net_change"], np.zeros_like(sg_sel.verts))
+        self.assertEqual(a_no_change["stretch_changed_verts"], 1)
+        np.testing.assert_array_equal(a_no_change["terminal_delta"], captured["pre"]["AuthoredUnchanged"])
+        self.assertAlmostEqual(float(a_no_change["stretch_net_change"][0, 2]), -0.05, places=6)
+        stress_change = captured["post"]["AuthoredUnchanged"] - a_no_change["terminal_delta"]
+        self.assertAlmostEqual(float(stress_change[0, 0]), 0.5, places=6)
+
+        # An authored field that bypasses conforming belongs to fixed context.
         self.assertEqual(sliders["UntouchedDisk"]["path"], "unchanged")
+        self.assertFalse(sliders["UntouchedDisk"]["editable"])
         self.assertIsNone(sliders["UntouchedDisk"]["conform_delta"])
         self.assertIsNone(sliders["UntouchedDisk"]["push_vector"])
 
