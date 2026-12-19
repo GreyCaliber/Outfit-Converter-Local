@@ -34,9 +34,28 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const BENCH_DIR = path.join(__dirname, '.dv_bench');
 
+const RUN_FILES = new Map<string, string>([
+  ['fast', 'baselines/fast.json'],
+  ['fast_v12_legacy', 'baselines/fast_v12_legacy.json'],
+]);
+const ALLOWED_VERDICTS = new Set(['investigate', 'accepted', 'rejected', 'kept', 'closed', 'pending']);
+const MAX_ADDED_EXPERIMENTS = 200;
+const MAX_XML_CHARS = 256_000;
+const MAX_SLIDER_INPUT_COUNT = 500;
+const MAX_CUSTOM_RECORDS = 2000;
+
+function resolveConfined(relPath: string, baseDir = BENCH_DIR): string | null {
+  const baseResolved = path.resolve(baseDir);
+  const full = path.resolve(baseResolved, relPath);
+  if (full !== baseResolved && !full.startsWith(baseResolved + path.sep)) {
+    return null;
+  }
+  return full;
+}
+
 function readJsonSafe<T>(relPath: string, baseDir = BENCH_DIR): T | null {
-  const full = path.join(baseDir, relPath);
-  if (!fs.existsSync(full)) return null;
+  const full = resolveConfined(relPath, baseDir);
+  if (!full || !fs.existsSync(full)) return null;
   try {
     return JSON.parse(fs.readFileSync(full, 'utf-8')) as T;
   } catch {
@@ -45,13 +64,24 @@ function readJsonSafe<T>(relPath: string, baseDir = BENCH_DIR): T | null {
 }
 
 function readTextSafe(relPath: string, baseDir = BENCH_DIR): string {
-  const full = path.join(baseDir, relPath);
-  if (!fs.existsSync(full)) return '';
+  const full = resolveConfined(relPath, baseDir);
+  if (!full || !fs.existsSync(full)) return '';
   try {
     return fs.readFileSync(full, 'utf-8');
   } catch {
     return '';
   }
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function parseFiniteNumber(value: unknown, fallback: number): number | null {
+  if (value === undefined || value === null) return fallback;
+  if (typeof value === 'boolean') return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
 }
 
 function loadExperiments(): Array<Record<string, unknown>> {
@@ -73,9 +103,11 @@ function loadExperiments(): Array<Record<string, unknown>> {
 
 const inMemoryExperiments = loadExperiments();
 
+const initialExperimentCount = inMemoryExperiments.length;
+
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: '10mb' }));
+  app.use(express.json({ limit: '1mb' }));
 
   app.get('/api/overview', (_req, res) => {
     const testPack = readJsonSafe<Record<string, unknown>>('test_pack.json');
@@ -129,12 +161,13 @@ async function startServer() {
   });
 
   app.get('/api/bench/runs', (req, res) => {
-    const runId = String(req.query.run || 'fast');
-    const fileMap: Record<string, string> = {
-      fast: 'baselines/fast.json',
-      fast_v12_legacy: 'baselines/fast_v12_legacy.json',
-    };
-    const data = readJsonSafe<BenchRunData>(fileMap[runId] || 'baselines/fast.json');
+    const runId = typeof req.query.run === 'string' ? req.query.run : 'fast';
+    const relPath = RUN_FILES.get(runId);
+    if (!relPath) {
+      res.status(400).json({ error: 'Invalid benchmark run identifier.' });
+      return;
+    }
+    const data = readJsonSafe<BenchRunData>(relPath);
     if (!data) {
       res.status(404).json({ error: `Benchmark run '${runId}' not found.` });
       return;
@@ -160,13 +193,33 @@ async function startServer() {
   });
 
   app.post('/api/bench/compare', (req, res) => {
-    const { runA = 'fast_v12_legacy', runB = 'fast', customRunB } = req.body || {};
-    const fileMap: Record<string, string> = {
-      fast: 'baselines/fast.json',
-      fast_v12_legacy: 'baselines/fast_v12_legacy.json',
-    };
-    const dataA = readJsonSafe<BenchRunData>(fileMap[runA] || 'baselines/fast_v12_legacy.json');
-    const dataB = customRunB || readJsonSafe<BenchRunData>(fileMap[runB] || 'baselines/fast.json');
+    const body = isPlainObject(req.body) ? req.body : {};
+    const runA = typeof body.runA === 'string' ? body.runA : 'fast_v12_legacy';
+    const runB = typeof body.runB === 'string' ? body.runB : 'fast';
+    const relA = RUN_FILES.get(runA);
+    const relB = RUN_FILES.get(runB);
+    if (!relA || (!body.customRunB && !relB)) {
+      res.status(400).json({ error: 'Invalid benchmark run identifier.' });
+      return;
+    }
+
+    let dataB: BenchRunData | null = null;
+    if (body.customRunB !== undefined) {
+      if (
+        !isPlainObject(body.customRunB) ||
+        !Array.isArray(body.customRunB.records) ||
+        body.customRunB.records.length > MAX_CUSTOM_RECORDS ||
+        !body.customRunB.records.every((r) => isPlainObject(r))
+      ) {
+        res.status(400).json({ error: `customRunB must be an object with a records array (max ${MAX_CUSTOM_RECORDS} items).` });
+        return;
+      }
+      dataB = body.customRunB as unknown as BenchRunData;
+    } else if (relB) {
+      dataB = readJsonSafe<BenchRunData>(relB);
+    }
+
+    const dataA = readJsonSafe<BenchRunData>(relA);
     if (!dataA || !dataB) {
       res.status(404).json({ error: 'Unable to load benchmark runs for comparison.' });
       return;
@@ -191,36 +244,45 @@ async function startServer() {
   });
 
   app.post('/api/bench/judge-eval', (req, res) => {
-    const {
-      pen_confirmed = 0,
-      pen_tris = 0,
-      body_poke = 0,
-      pen_max = 0,
-      n_contact = 100,
-      spike_verts = 0,
-      fold_tris = 0,
-      tris_count = 500,
-      worst_edge_stretch = 1.0,
-      stretch_edges = 0,
-      crush = 0,
-      smear = 0,
-    } = req.body || {};
+    const body = isPlainObject(req.body) ? req.body : {};
+    const pen_confirmed = parseFiniteNumber(body.pen_confirmed, 0);
+    const pen_tris = parseFiniteNumber(body.pen_tris, 0);
+    const body_poke = parseFiniteNumber(body.body_poke, 0);
+    const pen_max = parseFiniteNumber(body.pen_max, 0);
+    const n_contact = parseFiniteNumber(body.n_contact, 100);
+    const spike_verts = parseFiniteNumber(body.spike_verts, 0);
+    const fold_tris = parseFiniteNumber(body.fold_tris, 0);
+    const tris_count = parseFiniteNumber(body.tris_count, 500);
+    const worst_edge_stretch = parseFiniteNumber(body.worst_edge_stretch, 1.0);
+    const stretch_edges = parseFiniteNumber(body.stretch_edges, 0);
+    const crush = parseFiniteNumber(body.crush, 0);
+    const smear = parseFiniteNumber(body.smear, 0);
+
+    const nums = [
+      pen_confirmed, pen_tris, body_poke, pen_max, n_contact,
+      spike_verts, fold_tris, tris_count, worst_edge_stretch,
+      stretch_edges, crush, smear,
+    ];
+    if (nums.some((n) => n === null || n < 0)) {
+      res.status(400).json({ error: 'All judge metrics must be finite non-negative numbers.' });
+      return;
+    }
 
     const clip_judge = judgeClipLabel({
-      pen_confirmed: Number(pen_confirmed),
-      pen_tris: Number(pen_tris),
-      body_poke: Number(body_poke),
-      pen_max: Number(pen_max),
-      n_contact: Number(n_contact),
+      pen_confirmed: pen_confirmed!,
+      pen_tris: pen_tris!,
+      body_poke: body_poke!,
+      pen_max: pen_max!,
+      n_contact: n_contact!,
     });
     const distort_judge = judgeDistortLabel({
-      spike_verts: Number(spike_verts),
-      fold_tris: Number(fold_tris),
-      tris_count: Number(tris_count),
-      worst_edge_stretch: Number(worst_edge_stretch),
-      stretch_edges: Number(stretch_edges),
-      crush: Number(crush),
-      smear: Number(smear),
+      spike_verts: spike_verts!,
+      fold_tris: fold_tris!,
+      tris_count: tris_count!,
+      worst_edge_stretch: worst_edge_stretch!,
+      stretch_edges: stretch_edges!,
+      crush: crush!,
+      smear: smear!,
     });
 
     res.json({ clip_judge, distort_judge });
@@ -248,20 +310,38 @@ async function startServer() {
   });
 
   app.post('/api/experiments', (req, res) => {
-    const { task, hypothesis, verdict = 'investigate', notes = '' } = req.body || {};
+    const body = isPlainObject(req.body) ? req.body : {};
+    const task = typeof body.task === 'string' ? body.task.trim() : '';
+    const hypothesis = typeof body.hypothesis === 'string' ? body.hypothesis.trim() : '';
+    const rawVerdict = typeof body.verdict === 'string' ? body.verdict.trim().toLowerCase() : 'investigate';
+    const notes = typeof body.notes === 'string' ? body.notes.trim() : '';
+
     if (!task || !hypothesis) {
       res.status(400).json({ error: 'task and hypothesis are required' });
       return;
     }
+    if (task.length > 120 || hypothesis.length > 1000 || notes.length > 2000) {
+      res.status(400).json({ error: 'Input exceeds maximum allowed length.' });
+      return;
+    }
+    if (!ALLOWED_VERDICTS.has(rawVerdict)) {
+      res.status(400).json({ error: 'Invalid verdict value.' });
+      return;
+    }
+    if (inMemoryExperiments.length >= initialExperimentCount + MAX_ADDED_EXPERIMENTS) {
+      res.status(429).json({ error: 'In-memory experiment log limit reached.' });
+      return;
+    }
+
     const entry = {
       timestamp: new Date().toISOString(),
       id: `web_${Date.now()}`,
       author: 'workbench',
-      task: String(task),
+      task,
       change: 'MorphEngine.py / Converter.py',
-      hypothesis: String(hypothesis),
-      verdict: String(verdict),
-      notes: String(notes),
+      hypothesis,
+      verdict: rawVerdict,
+      notes,
       summary: {},
     };
     inMemoryExperiments.push(entry);
@@ -269,27 +349,81 @@ async function startServer() {
   });
 
   app.post('/api/tools/classify-sliders', (req, res) => {
-    const { sliders } = req.body || {};
-    const list: string[] = Array.isArray(sliders)
-      ? sliders.map(String)
-      : String(sliders || '')
-          .split(/[\r\n,]+/)
-          .map((s) => s.trim())
-          .filter(Boolean);
+    const body = isPlainObject(req.body) ? req.body : {};
+    const raw = body.sliders;
+    const list: string[] = Array.isArray(raw)
+      ? raw.slice(0, MAX_SLIDER_INPUT_COUNT).map((s) => String(s).trim().slice(0, 128)).filter(Boolean)
+      : typeof raw === 'string'
+        ? raw
+            .slice(0, 64_000)
+            .split(/[\r\n,]+/)
+            .map((s) => s.trim().slice(0, 128))
+            .filter(Boolean)
+            .slice(0, MAX_SLIDER_INPUT_COUNT)
+        : [];
     res.json({ results: list.map((name) => classifySlider(name)) });
   });
 
   app.post('/api/tools/inspect-xml', (req, res) => {
-    const { xml } = req.body || {};
+    const body = isPlainObject(req.body) ? req.body : {};
+    const xml = body.xml;
     if (!xml || typeof xml !== 'string') {
       res.status(400).json({ error: 'xml string is required' });
+      return;
+    }
+    if (xml.length > MAX_XML_CHARS) {
+      res.status(400).json({ error: `xml exceeds maximum allowed length (${MAX_XML_CHARS} characters).` });
       return;
     }
     res.json(inspectBodySlideXml(xml));
   });
 
   app.post('/api/tools/config-hash', (req, res) => {
-    const overrides = req.body || {};
+    const body = isPlainObject(req.body) ? req.body : {};
+    const overrides: Partial<typeof DEFAULT_CONFIG> = {};
+    const numKeys = [
+      'STRETCH_LIMIT_RATIO',
+      'KNOT_MAX_FORWARD',
+      'STRESS_SMOOTH_HOPS',
+      'STRESS_SMOOTH_ITERS',
+      'STRESS_SMOOTH_FACTOR',
+      'STRESS_FEATHER_HOPS',
+      'STRESS_FEATHER_ITERS',
+      'RIGID_CHARM_MAX_VERTS',
+      'RIGID_CHARM_MAX_EXTENT',
+      'PENETRATION_MARGIN',
+      'SINGLE_SLIDER_MARGIN',
+      'NORMAL_ALIGNMENT_THRESHOLD',
+    ] as const;
+    const boolKeys = [
+      'PATCH_EXISTING_SLIDERS',
+      'ENABLE_STRESS_POSE_CALIBRATION',
+      'ENABLE_COARSE_STRETCH_FIX',
+      'ENABLE_CLOSED_CHARM_FIX',
+      'SPLIT_UNBACKED_OSD_CHAINS',
+      'FWD_DIR_HORIZONTAL_ONLY',
+      'CONSISTENT_REST_NORMALS',
+    ] as const;
+
+    for (const key of numKeys) {
+      if (key in body) {
+        const val = parseFiniteNumber(body[key], Number(DEFAULT_CONFIG[key]));
+        if (val === null) {
+          res.status(400).json({ error: `Invalid numeric value for ${key}.` });
+          return;
+        }
+        overrides[key] = val;
+      }
+    }
+    for (const key of boolKeys) {
+      if (key in body) {
+        if (typeof body[key] !== 'boolean') {
+          res.status(400).json({ error: `Invalid boolean value for ${key}.` });
+          return;
+        }
+        overrides[key] = body[key];
+      }
+    }
     res.json({ configHash: computeConfigHash(overrides) });
   });
 
@@ -297,6 +431,18 @@ async function startServer() {
     res.status(501).json({
       error: 'Windows-native NiflyDLL.dll / BodySlide ShapeData conversion is only runnable on Windows via Converter.py.',
     });
+  });
+
+  app.use((err: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (err instanceof SyntaxError && 'body' in err) {
+      res.status(400).json({ error: 'Malformed JSON request body.' });
+      return;
+    }
+    if (isPlainObject(err) && err.type === 'entity.too.large') {
+      res.status(413).json({ error: 'Request body exceeds 1 MB limit.' });
+      return;
+    }
+    next(err);
   });
 
   const isProd = process.env.NODE_ENV === 'production';
