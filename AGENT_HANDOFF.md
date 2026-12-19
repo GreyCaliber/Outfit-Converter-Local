@@ -12,7 +12,7 @@ Read next: [R1–R7 & invariants](Readme.md#4-hard-ground-rules--agent-disciplin
 - **P18 pipeline verified:** Gorget matched the archived pose scores and OSD bytes at all eight fit stages, with 27/27 relative passes. Fourteen poses exceeded the `4.0u` absolute stretch cap, peaking at `6.230u` (full Winter). Blades, Steel and Cloak-main reproduced their earlier target-stage fallbacks.
 - **P20 entry controls:** Queen Marika ClothInside and Imperial Medium Cloak-upper verified byte and score parity on all 27 guards and kept H9b after `0/8` targets passed on each. Queen Marika's standalone scoring lacks the outer-layer context used by Bench. Cloak-upper's remaining confirmed endpoint vertices are all Z-extremity locked, with zero movable two-ring support.
 - **Nordic Carved S2:** Clean for penetration, poke and spikes on 26/27 H9b guards, including all stacked poses. The pipeline now reuses passing H9b targets exactly. Tier 3 BVore alone failed on two seam-coupled locked vertices (`0.045429u`), so shared fitting did not run.
-- **H13 (`P21a`) completed & disproved (3/3 shapes):** Relaxing only `z_extremity` (`P21a-zext`) or `normal_alignment` (`P21a-norm`) left **100% of remaining hits locked by `tucked`** — Cloak-main `12/12` (`poke 115→0`, `spk 12→0`, `stretch 7.349u`), Cloak-upper `40/40` (`+0`), S2 `Tier3:BVore 2/2` (`+0`). Exposed a concrete code mismatch: Judge `build_rest_oracle` tests native `rest` at the **vertex only** (`>= -0.05u`), whereas `ws5_feasibility.pose_context` locks `tucked` on **`rest` OR `ref`** across vertices, dense triangle grids, midpoints, and centroids. Next: read-only `tools/ws5_tucked_audit.py`.
+- **H13 (`P21a`) + `ws5_tucked_audit.py` closed (3/3 shapes, 54/54 hits explained):** Relaxing `z_extremity` or `normal_alignment` alone left 100% of remaining hits locked by `tucked` (`Cloak-main` `12/12`, `Cloak-upper` `40/40`, `S2` `2/2`). Decomposition proved **`rest_vert=0`, `ref_vert=0`, `rest_tri_bleed=54/54`, `ref_tri_bleed=54/54`** — every remaining witness sits at `restV -0.0029..-0.0498u` (just shy of Judge's `-0.0500u` corner threshold; `S2` is `-0.0480u`, `Cloak-upper` `-0.0498u`) while an adjacent triangle interior dips `-0.074..-0.750u` inside the rest body. Permanent **solver-lock vs Judge-oracle contradiction** (not a `ref`-vs-`rest` mismatch).
 
 ## 2. Shape Status
 
@@ -65,8 +65,8 @@ Copy-Item "D:\Modlists\Tools\Outfit Converter\.dv_bench\runs\ws5_probe_20261218_
 
 ## 7. Next Queue
 
-1. **P20 controls:** Use Nordic Carved `S2` as the stacked-pose control, carrying its documented Tier 3 BVore baseline defect. The full 27-pose clean-control gate is pending. See the [S2 control results](docs/WS5_EXPERIMENT_HISTORY.md#nordic-carved-s2-control-and-passing-target-retention).
-2. **Cloak-main spot check:** Owner visual check on the `0.009–0.081u` Z-extremity hits.
+1. **Resolve `rest_tri_bleed` gate contradiction (owner decision):** Decide between **(a) keeping Judge `1.4` frozen and treating `tucked`-locked corners as unfixable floor in the WS5 target gate** (lets `P18-pipeline` attempt `Cloak-main`'s giant PlusOn chest arch and makes `S2` a clean control), or **(b) scoping a versioned Judge `1.5`** with triangle-consistent rest oracle. Keep `rest_tri_bleed` locks intact (on `Cloak-upper`, adjacent triangles dip to `-0.7504u`).
+2. **Cache-locked Bucket 1 backlog (deferred until next cache re-capture):** `MorphEngine.py` (`read_osd`/`write_osd` bounds), `Converter.py` (`--rerun` path containment & explicit preset fallback warnings), `Common.py:33` (drive-root slash). `bench/Report.py:693–694` and `SolverV2.py:106` already landed.
 3. **P19 (closed):** `P19a–P19i` complete upstream attribution; H9b retained on all shapes. Local `P19h` = Tier 3 pinning (`global_a_w`); `P19i` = `region_w` + Tier 3 pinning (kept separate from commit `5277c17`’s earlier `P19h` draft name).
 
 ## 8. Adoption Gates (Owner Decides)

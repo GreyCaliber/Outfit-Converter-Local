@@ -886,3 +886,24 @@ The repeat Cloak-upper run `ws5_cached_20261219_043737_270_p34832` matched all e
 - **100% of remaining hits on all three shapes are locked by `tucked`** (`12/12` on Cloak-main, `40/40` on Cloak-upper, `2/2` on S2 `Tier3:BVore`). Neither `z_extremity` nor `normal_alignment` was the sole blocker.
 - **Root-cause mismatch identified in code:** `Metrics.build_rest_oracle` (`bench/Metrics.py:712–713`) sets `vert_ok` using native `rest` at the **vertex only** (`>= -0.05u`, `DEFAULT_EPS_REST = 0.05`), whereas `ws5_feasibility.pose_context` (`tools/ws5_feasibility.py:178–182`) locks a vertex as `tucked` if `< -0.05u` on **`rest` OR `ref`** across **vertex, dense triangle grid (`spacing=0.75`), edge midpoints, or centroids**.
 - Next diagnostic: `tools/ws5_tucked_audit.py` (read-only) decomposes those `12`, `40`, and `2` tucked witnesses into `rest_vert`, `rest_tri_bleed`, `ref_vert`, and `ref_tri_bleed`.
+
+### `ws5_tucked_audit.py` decomposition (54/54 hits = `rest_tri_bleed` + `ref_tri_bleed`)
+
+| Shape | `tucked_hits` (`unique_verts`) | `rest_vert` | `ref_vert` | `rest_tri_bleed` | `ref_tri_bleed` | Witness range (`restV` / `restTri`) |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Cloak-main (`ws5_cached_20261219_140056_758_p19648`) | `12` (`3`: v162, v164, v165) | `0` | `0` | `12` | `12` | `-0.0043..-0.0307u` / `-0.0737..-0.0815u` |
+| Cloak-upper (`ws5_cached_20261219_140602_129_p29644`) | `40` (`6`: v35, v37, v102, v108, v114, v186) | `0` | `0` | `40` | `40` | `-0.0029..-0.0498u` / `-0.1459..-0.7504u` |
+| Nordic Carved S2 (`ws5_cached_20261219_142728_291_p29536`) | `2` (`2`: v43, v199) | `0` | `0` | `2` | `2` | `-0.0480u` / `-0.0965..-0.1116u` |
+
+**Conclusion:**
+- **`rest` and `ref` agree on 100% of witnesses** (`0` `rest_vert`, `0` `ref_vert`). It is **not** a `ref`-vs-`rest` body mismatch.
+- Every single blocked witness sits just outside the Judge's `-0.0500u` corner threshold (`restV` down to **`-0.0498u`** on Cloak-upper and **`-0.0480u`** on S2—just `0.002u` shy!) while sharing a triangle whose interior/midpoint dips **`-0.0737u` to `-0.7504u`** inside the body at rest.
+- Because `ws5_feasibility.pose_context` locks **all corners** of tucked triangles while Judge `1.4` (`build_rest_oracle`) exempts **only vertex corners** `< -0.05u`, those `3` / `6` / `2` vertices are **permanently unmovable by the solver and permanently penalized by the Judge**.
+- **Design decision pending owner approval:** (a) keep Judge `1.4` frozen and exclude/tolerate `rest_tri_bleed`-locked corners as a documented unfixable floor in the WS5 target gate (allowing `P18-pipeline` to fix the giant PlusOn arch on `Cloak-main` and `S2` to act as a `27/27` control), (b) test a **versioned Judge `1.5`** with triangle-consistent `vert_ok`, or (c) relax only **non-`rest_vert`** `rest_tri_bleed` corners (shadow test; risky on Cloak-upper's `-0.75u` seams).
+
+### Cache-safe Bucket 1 audit fixes (2026-12-19)
+
+- **`bench/Report.py:693–694`** (`tests/test_reporting.py` **`8/8 OK`**): fixed `classify_change_detailed` so `any_reg=True` + `sweep_reg=False` + `sweep_imp=True` returns `("mixed", True)` instead of `("worse", True)`.
+- **`SolverV2.py:106`** (`tests/test_solver_v2.py`, `py_compile` passed; run on Windows for `numpy`): rejected `bool` values for `max_sweeps`.
+- Intentionally **held back** to preserve all 6 replay caches (`tools/ws5_replay_cache.py:80`) and `engine_hash` `5bd0c1`: `MorphEngine.py` (`read_osd`/`write_osd`), `Converter.py` (`--rerun` containment / preset fallbacks), `Common.py` (`clean_path_arg`).
+

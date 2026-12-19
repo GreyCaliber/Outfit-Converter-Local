@@ -193,7 +193,7 @@ def pose_context(state, probe):
 
 def run(state, probe, directory, *, coupled=False, refine=False, transfer_check=False,
         assemble=False, finish_winter=False, keep_baseline_within_stretch=None,
-        context=None):
+        context=None, floor_fn=None):
     c, cloth, body = state["capture"], state["cloth"], state["body"]
     m, stack = probe.Metrics, probe.MorphEngine.stack_weighted_deltas
     ref, source = c["ref"], c["pre_sg"]
@@ -212,9 +212,11 @@ def run(state, probe, directory, *, coupled=False, refine=False, transfer_check=
         weights = guards[key]
         disk = v + stack(cloth["fields"], weights, v)
         base = state["scores"][key]["h9b_disk"]
+        base_issues = (floor_fn(key, disk, base, base, 0.) if floor_fn is not None
+                       else failures(base, base, 0.))
         if (coupled and assemble and keep_baseline_within_stretch is not None
                 and base["worst_edge_stretch"] <= keep_baseline_within_stretch
-                and not failures(base, base, 0.)):
+                and not base_issues):
             # A passing disk pose needs no displacement to serve as a target.
             targets[key] = disk
             kept = dict(score=base, rms=0., peak=0., failures=[], group_error=0.)
@@ -292,7 +294,8 @@ def run(state, probe, directory, *, coupled=False, refine=False, transfer_check=
                 score = probe.judge_snapshot(sg, x, surf, rest, oracle, scoring, key)
                 dist = np.linalg.norm(delta, axis=1)
                 rms = float(np.sqrt(np.mean(dist ** 2)))
-                issues = failures(score, base, rms)
+                issues = (floor_fn(key, x, score, base, rms) if floor_fn is not None
+                          else failures(score, base, rms))
                 attempts[name] = dict(score=score, rms=rms, peak=float(dist.max()), failures=issues)
                 if coupled:
                     attempts[name]["group_error"] = group_error
