@@ -5,8 +5,6 @@ from pathlib import Path
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT / "tools"), str(ROOT)]
-import Bench
 
 
 def main():
@@ -16,7 +14,7 @@ def main():
     args = parser.parse_args()
     if Path(args.cached_run).name != args.cached_run or not args.cached_run.startswith("ws5_cached_"):
         parser.error("Expected a ws5_cached_* run folder name")
-    path = Path(Bench.BENCH_DIR) / "runs" / args.cached_run / "screening.json"
+    path = ROOT / ".dv_bench" / "runs" / args.cached_run / "screening.json"
     report = json.loads(path.read_text(encoding="utf-8"))
     trial_name = args.trial or next(
         (k for k in report["trials"] if k.startswith(("P21b-", "P21a-"))),
