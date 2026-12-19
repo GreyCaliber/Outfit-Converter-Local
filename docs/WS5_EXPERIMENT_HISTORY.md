@@ -872,5 +872,17 @@ Hypothesis: an H9b pose that already passes the relative pose checks and the pip
 
 The repeat Cloak-upper run `ws5_cached_20261219_043737_270_p34832` matched all eight previous target arrays and pose reports. Use S2 as the stacked-pose control with a recorded Tier 3 defect. The full 27-pose clean-control gate remains pending.
 
+## H13 (`P21a`) single-clause `cannot_push` relaxation shadow test
 
+`tools/ws5_rim_unlock.py` (with `context=None` hook on `tools/ws5_feasibility.py:run`, registered in `tools/ws5_cached.py`, unit tests in `tests/test_ws5_rim_unlock.py`, `5/5 OK` in `0.009s`) tests relaxing **only one** `cannot_push` clause (`P21a-zext` for `z_extremity`; `P21a-norm` for `normal_alignment`) while keeping all other `cannot_push` clauses, `rim`, `knot`, `ribbon`, `bridge`, `charm`, `zap`, `inactive`, `tucked`, seam/tube coupling, and `MAX_MOVE`/`MAX_RMS` intact. All three runs passed `--verify-zaps` and retained H9b (`no_complete_target_set`).
 
+| Shape | Run / trial / time | Unlocked | `passed` | `pen_conf` (H9b→Trial) | `pen_tris` | `poke` / `spk` / `fold` | Motion (`moved` / `peak` / `rms`) | `peak_worst_edge` (`over_4.0`) | `still_locked_by` |
+| --- | --- | ---: | ---: | --- | --- | --- | --- | --- | --- |
+| Cloak-main | `ws5_cached_20261219_140056_758_p19648`, `P21a-zext`, `30.88s` | `384/399` (`sole=384`) | `0/8` | `152→12` (`-140`) | `480→44` (`-436`) | `115→0` / `12→0` / `195→22` | `384` / `0.4131u` / `0.0683u` | `7.3487u` (`5`) | `z_extremity:12, tucked:12` |
+| Cloak-upper | `ws5_cached_20261219_140602_129_p29644`, `P21a-zext`, `3.906s` | `39/147` (`sole=39`) | `0/8` | `40→40` (`+0`) | `65→65` | `0→0` / `0→0` / `65→65` | `39` / `0.7328u` / `0.2892u` | `0.0000u` (`0`) | `z_extremity:40, tucked:40, normal_alignment:7` |
+| Nordic Carved S2 | `ws5_cached_20261219_142728_291_p29536`, `P21a-norm`, `2.437s` | `299/238` (`sole=150`) | `26/27` | `2→2` (`+0`) | `4→4` | `0→0` / `0→0` / `120→120` | `259` / `1.6020u` / `0.0539u` | `0.0000u` (`0`) | `tucked:2, normal_alignment:1` |
+
+**Finding (H13 disproved on 3/3 shapes; `tucked` mismatch exposed):**
+- **100% of remaining hits on all three shapes are locked by `tucked`** (`12/12` on Cloak-main, `40/40` on Cloak-upper, `2/2` on S2 `Tier3:BVore`). Neither `z_extremity` nor `normal_alignment` was the sole blocker.
+- **Root-cause mismatch identified in code:** `Metrics.build_rest_oracle` (`bench/Metrics.py:712–713`) sets `vert_ok` using native `rest` at the **vertex only** (`>= -0.05u`, `DEFAULT_EPS_REST = 0.05`), whereas `ws5_feasibility.pose_context` (`tools/ws5_feasibility.py:178–182`) locks a vertex as `tucked` if `< -0.05u` on **`rest` OR `ref`** across **vertex, dense triangle grid (`spacing=0.75`), edge midpoints, or centroids**.
+- Next diagnostic: `tools/ws5_tucked_audit.py` (read-only) decomposes those `12`, `40`, and `2` tucked witnesses into `rest_vert`, `rest_tri_bleed`, `ref_vert`, and `ref_tri_bleed`.
