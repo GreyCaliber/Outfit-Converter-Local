@@ -10,9 +10,10 @@ from types import ModuleType
 import ws5_replay_cache as cache
 
 SLIDER_TRIALS = ("P18a", "P18b", "P18c", "P18d", "P18e", "P18f", "P18g", "P18h", "P18i", "P18j")
+P19_TRIALS = ("P19a", "P19b", "P19c")
 TRIALS = ("control", "P14c", "P14d", "P15a", "P15b", "P15c",
           "P16b", "P16b2", "P16b3", "P16b4", "P16b5", "P16b6", "P16b7", "P17a", "P17b", "P17c", "P17d", "P17e", "P17f", "P17g",
-          "P17h", "P17i", *SLIDER_TRIALS)
+          "P17h", "P17i", *SLIDER_TRIALS, *P19_TRIALS)
 
 
 def load_probe():
@@ -181,6 +182,14 @@ def main():
                                          refine=name in ("P16b3", "P16b4", "P16b5", "P16b6"),
                                          transfer_check=name in ("P16b4", "P16b5", "P16b6"),
                                          assemble=name in ("P16b5", "P16b6"), finish_winter=name == "P16b6")
+        elif name in P19_TRIALS:
+            import ws5_stress_redistribution
+            report["stress_redistribution_source"] = cache.digest(ws5_stress_redistribution.__file__)
+            result = ws5_stress_redistribution.run(state, probe, name)
+            summary_block = ws5_stress_redistribution.format_compact_table(name, result)
+            log_path = Path(directory) / f"{name}_summary.txt"
+            log_path.write_text(summary_block + "\n", encoding="utf-8")
+            print(summary_block, flush=True)
         else:
             result = run_trial(name, state, probe)
         result["seconds"] = round(time.perf_counter() - trial_start, 3)
