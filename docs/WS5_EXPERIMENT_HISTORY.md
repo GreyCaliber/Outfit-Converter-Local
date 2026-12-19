@@ -782,6 +782,28 @@ foreach ($p19Source in $p19Sources) {
 }
 ```
 
+## P19i `region_w` anatomical-group redistribution (with pinned Tier 3)
+
+`P19i` (`tools/ws5_stress_redistribution.py`, registered in `tools/ws5_cached.py`, unit test in `tests/test_ws5_stress_redistribution.py`) smoothly blends `uniform_w` (8 passes, `0.5/0.5`) strictly inside H9b’s existing `breast_fb`/`belly_fb`/`back_fb` groups with Tier 3 pinned at final H9b values (`exclude_tier3=True`, `pin_tier3=True`), avoiding any ID collision with local `P19h`.
+
+| Shape | Run / time | `pen_conf` | `pen_tris` | `body_poke` | `pen_max` | `spikes` | `folds` | `mid_cross` | `stretch_e` | `worst_edge` | `new_raw` / `tuck_w` / `s_reg` / `t3_sup` |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Blades T4 | `ws5_cached_20261219_131605_411_p22632`, `63.403s` | `+690` (`18`) | `+1109` (`17`) | `-4` (`11`) | `-0.030` (`18`) | `+49` (`13`) | `-657` (`2`) | `-1582` (`1`) | `-28` (`13`) | `-0.193` (`1`) | `1013 / 376 / 4 / 0` |
+| Gorget | `ws5_cached_20261219_131731_598_p31860` | — | — | — | — | — | — | — | — | — | `ValueError: Replay would empty an existing disk block: BreastCenterBig` |
+| Steel Breastplate | `ws5_cached_20261219_131810_622_p12052`, `37.39s` | `+100` (`22`) | `+51` (`13`) | `+26` (`15`) | `+0.275` (`16`) | `-267` (`5`) | `-322` (`3`) | `-21` (`3`) | `+67` (`19`) | `+2.673` (`19`) | `335 / 502 / 11 / 0` |
+
+*(Cloak-main was not run in this batch; H9b stayed selected everywhere.)*
+
+**P19 series conclusion (complete attribution, H9b retained):**
+- `P19i` cut Blades T4 `mid_cross` from **`2,092 → 510`** (below pre-stress `640`) and `tucked_worse` from **`1,337 → 376`** (`3.6×` lower; Steel `797 → 502`), proving H9b’s `mid_cross` explosion and `uniform_w`’s tucked regressions both stem from cross-region slider leakage.
+- However, H9b’s hardcoded 3-group slider list (`breast_fb`/`belly_fb`/`back_fb`) is too narrow: it dropped `BreastCenterBig` to empty on Gorget, pushed Blades T4 `pen_conf +690`, and regressed Steel `pen_conf +100` / `worst_edge +2.673`.
+- Across all nine trials (`P19a–P19i`), every single-pass redistribution rule trades one failure mode for another. Close P19 as complete upstream attribution; retain H9b in production and focus next on Option 2 (locked-rim / H13 shadow ceiling) or Option 3 (P20 clean control & WS5 decision prep).
+
+## 2026-12-19 H9b visual reference screenshots (`Gorget` and `Cloak-main`)
+
+- **`Imperial Light Gorget` (H9b baseline):** `BodySlide_PoXrd8INkr_8040bb84.png` (**WinterOnBustier**) matches the earlier `P18j` Winter shot (`BodySlide_9aGi5R2ezo_b6a29104.png`) nearly 1:1 (smeared lower center panel, stretched rivets, asymmetric bottom tips), visually confirming the stretch is inherited from H9b. `BodySlide_i7EfmYEeJJ_98f6b931.png` (**PlusOnBaphomet**) shows the large lower-center triangular skin clip that `P18j` fixed.
+- **`Imperial Light Cloak-main` (H9b baseline):** `BodySlide_kQTrtbVHKH_b7107bdc.png` (**PlusOnBaphomet**) shows a large lower-center arch skin clip (`44` confirmed / `141` pen tris / `51` poke in H9b, which `P16b6` dropped to `4` / `13` / `1`), plus a small pinhole on the front collar band and slight inner-neck rim/collar-tip kinks. `BodySlide_gihhOlcu0h_cb26db75.png` (**WinterOnBustier**) covers the lower center panel with heavy vertical stretching/pleating (elongated rivets) and a thin inner-neck rim seam. The `0.009–0.081u` Z-extremity hits from P16b7 are minor visually compared with the PlusOn chest arch, but still block `P18-pipeline`’s strict zero-hit target gate.
+
 ## P17i follow-up on the rejected Steel full-Winter candidates
 
 ```powershell

@@ -12,9 +12,10 @@ import ws5_replay_cache as cache
 SLIDER_TRIALS = ("P18a", "P18b", "P18c", "P18d", "P18e", "P18f", "P18g", "P18h", "P18i", "P18j")
 SLIDER_PIPELINE = "P18-pipeline"
 P19_TRIALS = ("P19a", "P19b", "P19c", "P19d", "P19e", "P19f", "P19g", "P19h", "P19i")
+RIM_UNLOCK_TRIALS = ("P21a-zext", "P21a-norm")
 TRIALS = ("control", "P14c", "P14d", "P15a", "P15b", "P15c",
           "P16b", "P16b2", "P16b3", "P16b4", "P16b5", "P16b6", "P16b7", "P17a", "P17b", "P17c", "P17d", "P17e", "P17f", "P17g",
-          "P17h", "P17i", *SLIDER_TRIALS, SLIDER_PIPELINE, *P19_TRIALS)
+          "P17h", "P17i", *SLIDER_TRIALS, SLIDER_PIPELINE, *P19_TRIALS, *RIM_UNLOCK_TRIALS)
 
 PROBE_SOURCE = "tools/ws5_probe.py"
 PRE_EXACT_SELECTOR = "e7f881e3b468656459e0abb832fd93eea90a926d1fb41c32ec596e742edf960c"
@@ -218,6 +219,15 @@ def main():
             report["stress_redistribution_source"] = cache.digest(ws5_stress_redistribution.__file__)
             result = ws5_stress_redistribution.run(state, probe, name)
             summary_block = ws5_stress_redistribution.format_compact_table(name, result)
+            log_path = Path(directory) / f"{name}_summary.txt"
+            log_path.write_text(summary_block + "\n", encoding="utf-8")
+            print(summary_block, flush=True)
+        elif name in RIM_UNLOCK_TRIALS:
+            import ws5_rim_unlock
+            report["rim_unlock_source"] = cache.digest(ws5_rim_unlock.__file__)
+            report["feasibility_source"] = cache.digest(ws5_rim_unlock.feasibility.__file__)
+            result = ws5_rim_unlock.run(state, probe, name, Path(directory))
+            summary_block = ws5_rim_unlock.format_compact_table(name, result)
             log_path = Path(directory) / f"{name}_summary.txt"
             log_path.write_text(summary_block + "\n", encoding="utf-8")
             print(summary_block, flush=True)

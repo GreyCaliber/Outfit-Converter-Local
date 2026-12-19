@@ -192,13 +192,14 @@ def pose_context(state, probe):
 
 
 def run(state, probe, directory, *, coupled=False, refine=False, transfer_check=False,
-        assemble=False, finish_winter=False, keep_baseline_within_stretch=None):
+        assemble=False, finish_winter=False, keep_baseline_within_stretch=None,
+        context=None):
     c, cloth, body = state["capture"], state["cloth"], state["body"]
     m, stack = probe.Metrics, probe.MorphEngine.stack_weighted_deltas
     ref, source = c["ref"], c["pre_sg"]
     v, t, scoring = cloth["v"], cloth["t_active"], state["scoring"]
     (sg, mean, samples, rest, oracle, (u, w), locked, freeze, coupled_lock, coupled_freeze,
-     groups, blocked) = pose_context(state, probe)
+     groups, blocked) = pose_context(state, probe) if context is None else context
     guards = {g["pose_key"]: g["weights"] for g in c["guards"]}
     results = {}
     targets = {}
