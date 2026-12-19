@@ -23,6 +23,10 @@ TRIAL_MODES = {
                  hypothesis="Smooth a_mat alignment 8 passes (0.5/0.5) instead of 2 (0.6/0.4) to damp neighbor slider jumps."),
     "P19c": dict(mode="uniform_w", first_only=True,
                  hypothesis="Use pure w/sum(w^2) redistribution on the first BustierXL call only (matches P12 scope)."),
+    "P19d": dict(mode="global_a_w", first_only=False,
+                 hypothesis="Use one pose-global mean alignment share per slider (zero per-vertex switching, alignment-aware)."),
+    "P19e": dict(mode="uniform_w_global_pos", first_only=False,
+                 hypothesis="Use uniform_w restricted to sliders with positive pose-global mean alignment to residual_push."),
 }
 
 MEASURES = (
@@ -46,12 +50,30 @@ def redistribution_scales(a_mat, w_arr, residual_push, eligible, topo, mode,
     n_elig = len(eligible)
     scales = np.zeros((n_verts, n_elig), dtype=np.float32)
 
+    has_push = np.linalg.norm(residual_push, axis=1) > 1e-4
     if mode == "uniform_w":
         w_sq_sum = float(np.sum(w_arr * w_arr))
+        if w_sq_sum > 1e-4 and np.any(has_push):
+            scales[has_push, :] = (w_arr / w_sq_sum)[None, :]
+        return scales
+
+    if mode in ("global_a_w", "uniform_w_global_pos"):
+        if not np.any(has_push):
+            return scales
+        if mode == "global_a_w":
+            # Pose-global mean alignment per slider: zero per-vertex switching.
+            a_global = np.mean(a_mat[has_push], axis=0).astype(np.float32)
+        else:
+            # Binary pose-global gate: exclude sliders with zero mean positive alignment.
+            a_global = (np.mean(a_mat[has_push], axis=0) > 1e-4).astype(np.float32)
+        denom_g = float(np.dot(a_global, w_arr * w_arr))
+        if denom_g > 1e-4:
+            scales[has_push, :] = ((w_arr * a_global) / denom_g)[None, :]
+            return scales
+        # Fallback to uniform_w if no slider has positive mean alignment in this call.
+        w_sq_sum = float(np.sum(w_arr * w_arr))
         if w_sq_sum > 1e-4:
-            has_push = np.linalg.norm(residual_push, axis=1) > 1e-4
-            if np.any(has_push):
-                scales[has_push, :] = (w_arr / w_sq_sum)[None, :]
+            scales[has_push, :] = (w_arr / w_sq_sum)[None, :]
         return scales
 
     # Match H9b alignment smoothing (or stronger 8-pass damping for smooth_a8).

@@ -238,6 +238,36 @@ class TestP19StressRedistribution(unittest.TestCase):
         block = p19.format_compact_table("P19a", result)
         self.assertLessEqual(len(block.splitlines()), 14)
 
+    def test_global_a_w_and_global_pos_eliminate_switching_and_preserve_push(self):
+        verts, normals, tris, topo, _, _ = _make_synthetic_case()
+        a_mat = np.array([
+            [1.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+        ], dtype=np.float32)
+        w_arr = np.array([1.2, 0.4, 0.8], dtype=np.float32)
+        push = np.tile(np.array([[0.0, 0.5, 0.0]], dtype=np.float32), (len(verts), 1))
+        mask = np.zeros(len(verts), dtype=bool)
+        s_g = p19.redistribution_scales(
+            a_mat, w_arr, push, ["S1", "S2", "S3"], topo, "global_a_w",
+            [], [], [], 0.0, 0.0, 0.0, mask, mask, mask,
+        )
+        s_pos = p19.redistribution_scales(
+            a_mat, w_arr, push, ["S1", "S2", "S3"], topo, "uniform_w_global_pos",
+            [], [], [], 0.0, 0.0, 0.0, mask, mask, mask,
+        )
+        for scales in (s_g, s_pos):
+            # Identical row across all pushed vertices (zero per-vertex switching).
+            np.testing.assert_allclose(scales, np.tile(scales[0], (len(verts), 1)), rtol=1e-6, atol=1e-6)
+            # Zero share given to unaligned slider S3.
+            self.assertEqual(float(np.abs(scales[:, 2]).max()), 0.0)
+            # Exact training-pose push reconstruction.
+            np.testing.assert_allclose(scales @ w_arr, np.ones(len(verts)), rtol=1e-6, atol=1e-6)
+        # global_a_w favors higher-mean-alignment S1 more strongly than binary uniform_w_global_pos.
+        self.assertGreater(s_g[0, 0] / s_g[0, 1], s_pos[0, 0] / s_pos[0, 1])
+
 
 if __name__ == "__main__":
     unittest.main()

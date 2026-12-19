@@ -708,3 +708,21 @@ Both 25% per-field candidates peaked at 0.1822u and left the spike set unchanged
   Worst `pen_max` regressions during stress included `Tier3:DevourmentBelly` (`0.458 → 1.838u`), `BustierXL@0.5` (`0.316 → 1.420u`), `BustierXL@0.4` (`0.253 → 1.055u`), `BustierXL@0.6` (`0.405 → 1.106u`), `BustierXL@0.9` (`0.730 → 1.364u`), and `BustierXL@1` (`0.891 → 1.483u`).
 - **Ledger & workflow notes.** Branch confirmed as `solver`. `.dv_bench/experiments.jsonl` holds 27 native `ws5_probe_*` entries (entry 27, `ws5_probe_20261218_185955_895_p22280`, is the P18j native shadow pass logged under `WS5:A2-P11b-native-correction-trace` because the shadow script wraps `ws5_probe`; `ws5_cached_*` screens remain documented here). Owner requested **logs/JSON on disk and compact tables/summaries on console** for all future tests.
 
+## P19a–P19c stress redistribution (4 shapes, cached)
+
+`tools/ws5_stress_redistribution.py` verifies bitwise H9b wrapper parity before testing single-factor redistribution variants on the verified P16a replay caches (no production edits).
+
+- **`P19a` (`uniform_w`, all calls):** pure `w / sum(w^2)` sharing (zero per-vertex `a_mat` switching).
+- **`P19b` (`smooth_a8`, all calls):** H9b `a_mat` smoothed 8 passes (`0.5/0.5`) instead of 2 (`0.6/0.4`).
+- **`P19c` (`uniform_w`, first `BustierXL` call only):** matches P12’s scope.
+
+| Shape | `P19a` run / time | `pen_conf` | `pen_tris` | `body_poke` | `pen_max` | `spikes` | `folds` | `stretch_e` | `worst_edge` | `new_raw` / `tuck_w` / `t3_sup` |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Blades T4 | `60.0s` (`calls 20→10`) | `-126` | `-285` | `+18` | `-0.059` | `-31` | `-510` | `-9` | `-0.465` (`0` reg) | `72 / 1337 / 4` |
+| Gorget | `ws5_cached_20261218_234459_273_p32428`, `29.6s` | `-99` | `-193` | `-32` | `+0.009` | `+11` | `-10` | `-32` | `+0.465` (`22` reg) | `7 / 0 / 2` |
+| Steel Breastplate | `ws5_cached_20261219_001521_192_p4616`, `39.2s` | `+29` | `-25` | `-329` | `+1.852` | `-26` | `-251` | `-145` | `-0.515` | `190 / 767 / 5` |
+| Cloak-main | `ws5_cached_20261219_001914_673_p7592`, `31.4s` | `-43` (`0` reg) | `-134` (`0` reg) | `-71` (`0` reg) | `-0.009` (`0` reg) | `-1` | `-73` | `-29` | `-0.101` | `0 / 721 / 2` |
+
+**Takeaway:** `P19a` improved `fold_tris` (**−844 total**), `pen_tris` (**−637**), and `stretch_edges` (**−215**) on **4/4 shapes**, while `P19b` barely moved either Blades (`folds -21`, `calls=20`) or Gorget (`folds -3`, `calls=20`). `P19c` on Blades got `-308` folds and `-119` `mid_cross` (`0` reg) but regressed `worst_edge_stretch` on all 27 poses (`+0.139`), confirming mixed `uniform_w`/`a_mat` across calls fights itself. Next: test `P19d` (`global_a_w`) and `P19e` (`uniform_w_global_pos`) to keep zero per-vertex switching while filtering out globally unaligned sliders that may cause Gorget’s `+0.465` stretch and Steel’s `+1.852` `pen_max`.
+
+
