@@ -10,10 +10,29 @@ from types import ModuleType
 import ws5_replay_cache as cache
 
 SLIDER_TRIALS = ("P18a", "P18b", "P18c", "P18d", "P18e", "P18f", "P18g", "P18h", "P18i", "P18j")
-P19_TRIALS = ("P19a", "P19b", "P19c", "P19d", "P19e", "P19f", "P19g")
+SLIDER_PIPELINE = "P18-pipeline"
+P19_TRIALS = ("P19a", "P19b", "P19c", "P19d", "P19e", "P19f", "P19g", "P19h")
 TRIALS = ("control", "P14c", "P14d", "P15a", "P15b", "P15c",
           "P16b", "P16b2", "P16b3", "P16b4", "P16b5", "P16b6", "P16b7", "P17a", "P17b", "P17c", "P17d", "P17e", "P17f", "P17g",
-          "P17h", "P17i", *SLIDER_TRIALS, *P19_TRIALS)
+          "P17h", "P17i", *SLIDER_TRIALS, SLIDER_PIPELINE, *P19_TRIALS)
+
+PROBE_SOURCE = "tools/ws5_probe.py"
+PRE_EXACT_SELECTOR = "e7f881e3b468656459e0abb832fd93eea90a926d1fb41c32ec596e742edf960c"
+EXACT_SELECTOR_REVISIONS = {
+    "5f0044e6be3091b6eb8a04a4a780a704a3863d29c4d3a771209d3441684c6fcd",  # CRLF
+    "515ac43f70490d5773b143323d824c27f4e3e63ca1afb18f3b9a74e9712e6d93",  # LF
+}
+
+
+def check_capture_dependencies(saved, current, *, allow_stress_replay=False):
+    """Accept the two line endings of the audited selector-only probe revision."""
+    old = saved["code"].get(PROBE_SOURCE)
+    new = current["code"].get(PROBE_SOURCE)
+    selector_revision = old == PRE_EXACT_SELECTOR and new in EXACT_SELECTOR_REVISIONS
+    if selector_revision:
+        saved = dict(saved, code={**saved["code"], PROBE_SOURCE: new})
+    changes = cache.check_dependencies(saved, current, allow_stress_replay=allow_stress_replay)
+    return changes, new if selector_revision else None
 
 
 def load_probe():
@@ -74,7 +93,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run", help="Native ws5_probe run folder name under .dv_bench/runs")
     parser.add_argument("--trials", choices=TRIALS, nargs="+", default=["control"])
-    parser.add_argument("--target-report", type=Path, help="P16b6 screening.json used by the P18 trials")
+    parser.add_argument("--target-report", type=Path, help="P16b6 screening.json (optional with P18-pipeline)")
     parser.add_argument("--witness-report", type=Path, help="Prior screening report for P17d–P17g, P17i or P18d–P18f")
     parser.add_argument("--strain-report", type=Path, help="P18d report for P18e or P18e report for P18f")
     parser.add_argument("--edge-report", type=Path, help="P18f screening.json used by P18g")
@@ -109,8 +128,10 @@ def main():
     folder = Path(probe.Bench.BENCH_DIR) / "runs" / args.run / "replay_cache"
     changed = {}
     zap_check = {}
+    selector_revision = None
 
     def validate(identity):
+        nonlocal selector_revision
         if identity["run"] != args.run:
             raise ValueError("Cache run identity mismatch")
         current = cache.dependencies(probe, identity["target"])
@@ -122,7 +143,9 @@ def main():
                 if prior and current["assets"][path] != prior:
                     zap_check.update(path=path, expected=current["assets"][path])
                     current["assets"][path] = prior
-        for filename in cache.check_dependencies(identity["inputs"], current, allow_stress_replay=True):
+        engine_changes, selector_revision = check_capture_dependencies(
+            identity["inputs"], current, allow_stress_replay=True)
+        for filename in engine_changes:
             changed[filename] = current["code"][filename]
 
     identity, loaded = cache.read_bundle(folder, validate)
@@ -137,10 +160,18 @@ def main():
                   runner_source=cache.digest(__file__), manifest_sha256=cache.digest(folder / "manifest.json"),
                   load_and_verify_seconds=round(time.perf_counter() - start, 3), trials={},
                   trial_source=cache.digest(cache.ROOT / "tools/ws5_prestress_clearance.py"))
+    if selector_revision is not None:
+        report["compatible_probe_selector_revision"] = selector_revision
     print(f"Verified {identity['key']} on {parity['guards']} poses. Screening report {output}", flush=True)
     for name in dict.fromkeys(args.trials):
         trial_start = time.perf_counter()
-        if name in SLIDER_TRIALS:
+        if name == SLIDER_PIPELINE:
+            import ws5_slider_pipeline
+            report["slider_pipeline_source"] = cache.digest(ws5_slider_pipeline.__file__)
+            report["slider_fit_source"] = cache.digest(ws5_slider_pipeline.fit.__file__)
+            report["feasibility_source"] = cache.digest(ws5_slider_pipeline.feasibility.__file__)
+            result = ws5_slider_pipeline.run(state, probe, Path(directory), report, args.target_report)
+        elif name in SLIDER_TRIALS:
             import ws5_slider_fit
             report["slider_fit_source"] = cache.digest(ws5_slider_fit.__file__)
             result = ws5_slider_fit.run(state, probe, Path(directory), args.target_report,

@@ -192,7 +192,7 @@ def pose_context(state, probe):
 
 
 def run(state, probe, directory, *, coupled=False, refine=False, transfer_check=False,
-        assemble=False, finish_winter=False):
+        assemble=False, finish_winter=False, keep_baseline_within_stretch=None):
     c, cloth, body = state["capture"], state["cloth"], state["body"]
     m, stack = probe.Metrics, probe.MorphEngine.stack_weighted_deltas
     ref, source = c["ref"], c["pre_sg"]
@@ -210,10 +210,20 @@ def run(state, probe, directory, *, coupled=False, refine=False, transfer_check=
             break
         weights = guards[key]
         disk = v + stack(cloth["fields"], weights, v)
+        base = state["scores"][key]["h9b_disk"]
+        if (coupled and assemble and keep_baseline_within_stretch is not None
+                and base["worst_edge_stretch"] <= keep_baseline_within_stretch
+                and not failures(base, base, 0.)):
+            # A passing disk pose needs no displacement to serve as a target.
+            targets[key] = disk
+            kept = dict(score=base, rms=0., peak=0., failures=[], group_error=0.)
+            results[key] = dict(baseline=base, modes={"coupled": dict(attempts={"h9b": kept},
+                                                                  best="h9b", passed=True)})
+            print(key, "coupled", "h9b", [], flush=True)
+            continue
         pre = source.verts + stack(state["completed_pre"], weights, source.verts)
         surf = m.prepare_body_surface(body.base_verts + stack(body.body_eval_deltas, weights, body.base_verts),
                                       body.base_tri_arr)
-        base = state["scores"][key]["h9b_disk"]
         origin = samples @ disk
         query = m.query_signed_distance(origin, surf)
         planes = origin, query["signed_dist"], surf.face_normals[query["nearest_tri"]]

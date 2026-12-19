@@ -748,5 +748,107 @@ Paired zero-switching runs (`P19d`: `global_a_w`; `P19e`: `uniform_w_global_pos`
 
 **Takeaway:** `P19d` (`global_a_w`) kept peak stretch down on Gorget (`-0.100`), Steel (`-1.338`, `pen_max +0.044`), and Cloak (`-0.328`), with fewer spikes on all 4 shapes. `P19e` (`uniform_w_global_pos`) gave zero clearance/spike regressions on Cloak-main (`worst_edge -0.593`), massive distortion drops on Steel (`folds -405`, `spikes -261`, `stretch_e -308`), and `-107` `mid_cross` (`0` reg) on Blades, but still leaked `pen_max +1.732` on Steel and `+0.959` `worst_edge` on Gorget. Every trial still hit `tier3_suppressed` (`2–5` sliders) because `calibrate_stacked_stress_pose` allocates `residual_push` to `BVoreL`/`BVoreR`/belly Tier-3 sliders that `materialize()` discards. Next: `P19f` (`uniform_w`, `exclude_tier3=True`) and `P19g` (`global_a_w`, `exclude_tier3=True`).
 
+## P19f–P19h Tier 3 context in stress redistribution
+
+P19f and P19g excluded Tier 3 fields from calibration. `limit_pose_stretch` still received the original editable set, and both trials started their Tier 3 fields at pre-stress values. `materialize()` compares against the observed post-stress H9b values, so the suppression count alone cannot establish that calibration wrote a field. P19h repeats P19g with final H9b Tier 3 fields in the stack from the beginning and removes them from the writable set passed to both stages. Replay asserts that those fields survive through the end of recalibration.
+
+| Shape | P19f/P19g cached run | Paired score differences vs P19a/P19d | P19h cached run | P19h wall time / peak RSS |
+| --- | --- | --- | --- | --- |
+| Blades T4 | `ws5_cached_20261219_015233_672_p20224` | Both changed scores on all 27 poses | `ws5_cached_20261219_031227_502_p23000` | 114.831s / 513.4 MiB |
+| Gorget | `ws5_cached_20261219_015448_636_p38364` | Both matched all 27 poses | `ws5_cached_20261219_031154_718_p5964` | 51.455s / 395.4 MiB |
+| Steel Breastplate | `ws5_cached_20261219_015608_572_p8432` | Both changed scores on all 27 poses | `ws5_cached_20261219_031205_510_p38712` | 71.377s / 445.8 MiB |
+| Cloak-main | `ws5_cached_20261219_015738_971_p12296` | Both matched all 27 poses | `ws5_cached_20261219_031157_518_p36912` | 57.413s / 392.0 MiB |
+
+All paired screens used the same manifest per shape and verified H9b bytes, wrapper parity and 27 cached Judge 1.4 scores. Steel `Tier3:BVore` depth grew from H9b `6.605u` and P19a `8.457u` to `8.761u` under P19f. P19f/P19g still suppressed three fields on Blades, five on Steel, and two each on Gorget and Cloak. P19h reduced that count to zero on every shape. All 27 P19h score rows matched P19g on Gorget and Cloak. On Blades, three continuous measures changed by at most `0.00000641u` and all integer scores matched. Steel changed across all 27 poses.
+
+| Shape | P19h confirmed pen Δ | Body poke Δ | Spikes Δ | Folds Δ | Peak worst edge Δ | Per-pose blocker vs H9b |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Blades T4 | −20 | −12 | +5 | −466 | +0.358u | Full Winter `+17` confirmed pen, `+4` pokes, `+0.358u` worst edge |
+| Gorget | −11 | −6 | −2 | −6 | −0.100u | Full Plus `+1` spike and `+0.216u` worst edge |
+| Steel Breastplate | +31 | +101 | −261 | −589 | −1.564u | 16 confirmed-penetration and 18 body-poke regression poses, BVore depth `6.605 → 6.868u` |
+| Cloak-main | −9 | −27 | −12 | −52 | −0.328u | One confirmed-penetration regression pose, five max-depth regression poses |
+
+Counts are sums across poses and the edge column compares maxima across poses. P19h retained H9b on all four shapes. Pinning removed the Tier 3 field mismatch without resolving per-pose regressions, so no candidate advanced to native or visual review. Wall times include cache verification and the runs overlapped.
+
+```powershell
+$p19Sources = @(
+    'ws5_probe_20261218_045409_016_p26192',
+    'ws5_probe_20261218_051431_810_p6160',
+    'ws5_probe_20261218_044147_721_p38608',
+    'ws5_probe_20261218_050603_690_p21948'
+)
+foreach ($p19Source in $p19Sources) {
+    python -X utf8 tools/ws5_cached.py $p19Source --verify-zaps --trials P19h
+}
+```
+
+## P17i follow-up on the rejected Steel full-Winter candidates
+
+```powershell
+python -X utf8 tools/ws5_cached.py ws5_probe_20261218_044147_721_p38608 --verify-zaps --trials P17i --witness-report .dv_bench/runs/ws5_cached_20261218_195707_529_p23608/screening.json
+```
+
+Run `ws5_cached_20261219_031354_573_p33904` reproduced all six original attempts, with observation-only Judge 1.4 scoring added for the full-Winter failures. It verified 27 guard scores and H9b bytes, took 41.580s and peaked at 727,937,024 bytes. For the two 260-row failures (`0.001087u` peak shortfall), the full-Winter candidate changed penetrating triangles `284 → 283`, spike vertices `188 → 187`, and `pen_p99` `3.763425 → 3.766612–3.766948u`. The two 261-row attempts had the same spike and triangle changes and up to `+0.004027u` in `pen_p99`. The reported deltas cover the entire candidate pose. The exact sample gate rejected all four candidates before stress replay.
+
+The cached Steel `3BBB` and `3BBB-NoBoobPhysics` pieces have 13,651 identical index-aligned vertex positions at rest and full Winter. After the saved zaps, they share 211 of the 8,750 and 5,106 active vertex indices, and only 3 of their 16,501 and 9,914 active triangle triples (`body_part_overlap.json`).
+
+## P18 shadow pipeline consolidation
+
+`P18-pipeline` verifies one capture, retains a clean H9b control early, generates P16b6 targets if needed, and runs the P18c–P18j recipe. P18c includes the P18b clearance fit. The existing stage seed choices and decoded pose checks are retained. Each stage retains its report, OSD artifacts and verbose log under `P18-pipeline/<stage>` in the cache run. A missing complete target set, unsupported slider direction or failed stage returns an H9b fallback. A candidate must pass all 27 relative guards and the WS3-derived `4.0u` absolute `worst_edge_stretch` limit. The native validator reads the shape from the capture, verifies the candidate OSD digest for pipeline reports and reapplies the absolute limit after reload. The archived P18j format remains readable for reproducing its original validation.
+
+```powershell
+# Generate targets and screen the shared fit in one cached run.
+python -X utf8 tools/ws5_cached.py ws5_probe_20261218_050603_690_p21948 --verify-zaps --trials P18-pipeline
+
+# Reuse the archived positive control targets to compare the fit stages.
+python -X utf8 tools/ws5_cached.py ws5_probe_20261218_051431_810_p6160 --verify-zaps --trials P18-pipeline --target-report .dv_bench/runs/ws5_cached_20261218_163740_635_p22848/screening.json
+```
+
+Automatic target generation on the other three verified caches preserved H9b. The generated target arrays and every P16b6 pose report matched the archived screens exactly. Each stopped at `no_complete_target_set` before shared fitting.
+
+| Shape | Pipeline cache run | Wall time | Peak working set |
+| --- | --- | ---: | ---: |
+| Cloak-main | `ws5_cached_20261219_034508_850_p20088` | 58.180s | 392.2 MiB |
+| Steel Breastplate | `ws5_cached_20261219_034701_981_p20168` | 65.440s | 440.1 MiB |
+| Blades T4 | `ws5_cached_20261219_034727_373_p23064` | 120.291s | 504.8 MiB |
+
+**Gorget** (`ws5_cached_20261219_034506_360_p31552`) reproduced all eight stage selections, per-pose reports and OSD bytes against archived P18c–P18j. The final fit matched the historical 27/27 relative pass and selected smear strength `0.25`. Fourteen guards exceeded the new absolute stretch limit, with a maximum of `6.229607u` at full Winter and `4.827079u` at full Plus. The pipeline selected H9b and published no native candidate. The run took 496.416s including cache verification and peaked at 588,206,080 bytes. The archived P18j report passed the generalized validator's read-only preflight.
+
+The four available replay caches do not include the Queen Marika visual control or a WS3 `fixable` case. The owner can capture both before P20. The visual label supports choosing the Queen garment for the control. Cache scoring determines whether it is clean across all 27 poses.
+
+```powershell
+python -X utf8 tools/ws5_probe.py --expect-engine 5bd0c1 --native-correction-trace --capture-replay-cache --probe-osp 'Queen Marika CBBE 3BA' --probe-sliderset "[Odd] Queen Marika's Dress (UniBoob) CBBE 3BA" --probe-shape 'QueenMarika_Dress_ClothInside'
+python -X utf8 tools/ws5_probe.py --expect-engine 5bd0c1 --native-correction-trace --capture-replay-cache --probe-osp 'Bikini Rep-Imp Med Armor(3BA).osp' --probe-sliderset 'Bikini Replacer (TEWOBA) - Imperial Medium Armor (3BA)' --probe-shape 'Cloak-upper'
+```
+
+## P20 entry controls on Queen Marika and Imperial Medium Cloak-upper
+
+Both owner captures replayed H9b bytes and reproduced all 27 native-body Judge 1.4 scores. The P18 pipeline found zero of eight passing targets on each shape and retained H9b at `no_complete_target_set`.
+
+| Shape | Owner capture | Cached pipeline | Wall time / peak working set |
+| --- | --- | --- | --- |
+| Queen Marika ClothInside | `ws5_probe_20261219_035432_243_p18572` | `ws5_cached_20261219_040059_467_p23852` | 112.138s / 477.7 MiB |
+| Imperial Medium Cloak-upper | `ws5_probe_20261219_035744_699_p27312` | `ws5_cached_20261219_040011_904_p8792` | 8.518s / 332.0 MiB |
+
+**Queen Marika ClothInside.** The standalone WS5 judge reports confirmed penetration and body poke at all 27 H9b poses. Full Winter had 439 confirmed vertices and 116 body pokes. Full Plus had 385 and 134. Peak worst-edge stretch was `25.267u` at `Tier3:DevourmentBelly`. The mesh and swept-delta hashes and all 22 shared weight rows match the older H9b canary (`ws4_h9b_cord_z_guard_20261215_132621_777_p13416`), which reported clean Tier 1 and Tier 2 sweeps. Switching only the body context to the Bench-style zapped reference on the cached poses still recorded penetration and pokes on all 27. The cached reference normal test classifies 97.3% of the cloth vertices as inward-facing. Bench supplies neighboring cloth coordinates to the rest oracle and can exclude covered inward-facing linings. The WS5 capture scores one cloth shape and lacks the neighboring cloth coordinates, so this check could not verify the outer-layer coverage threshold. Keep the visual label and use a different shape for the standalone clean control. See `body_context_comparison.json` in the Queen Marika cached run.
+
+**Imperial Medium Cloak-upper.** The WS3 `fixable` result allowed an unconstrained outward push of `0.210u` at Full Winter and `0.353u` at Full Plus. The protected P16b6 targets still had five confirmed vertices and eight penetrating triangles at Full Winter and four confirmed vertices and seven triangles at Full Plus, with zero body pokes and spikes. P16b7 (`ws5_cached_20261219_040056_904_p23608`, 7.905s) found every confirmed endpoint vertex locked by the Z-extremity rule, one also by normal alignment, with zero movable two-ring support. Depths were `0.015–0.097u` at Full Winter and `0.027–0.073u` at Full Plus. All three neighbor attempts reproduced the same scores and made zero local movement. This records the limit of the current locked solve on the two endpoints. Keep the WS3 classification and H9b fallback.
+
+**Next clean-control candidate.** Nordic Carved `S2` had zero confirmed penetrations, penetrating triangles, body pokes and spikes over all 22 stacked poses in the historical H9b Judge 1.4 canary. Capture it to verify the current 27-pose WS5 panel.
+
+The first `S2` capture (`ws5_probe_20261219_041419_189_p22032`) stopped at shape selection. The normalized substring `s2` matches `Abs 2 main`, `Abs 2 strap`, `Tas 2`, and `S2`. The opt-in `--probe-shape-exact` requires a full normalized shape or target name match. The replay readers accept the explicitly identified selector-only source change for earlier captures and still check replay bytes and all 27 guard scores. Cloak-upper cached control `ws5_cached_20261219_042553_206_p34804` and archived Gorget native preflight both passed after the change.
+
+```powershell
+python -X utf8 tools/ws5_probe.py --expect-engine 5bd0c1 --native-correction-trace --capture-replay-cache --probe-osp 'Bikini Rep-Nordic Carved(3BA).osp' --probe-sliderset 'Bikini Replacer - Nordic Carved Armor (3BA)' --probe-shape 'S2' --probe-shape-exact
+```
+
+## Nordic Carved S2 control and passing-target retention
+
+Owner capture `ws5_probe_20261219_042704_533_p34156` reproduced H9b bytes and all 27 guard scores. Every guard except `Tier3:BVore` had zero confirmed penetration, penetrating triangles, body poke and spikes. Peak reported worst-edge stretch was `0.0u`. Initial pipeline run `ws5_cached_20261219_043500_852_p28392` passed only four of eight independent targets because target generation added folds, crush or smear to four contact-clean anchors. Full Winter changed from 7 to 15 folds, 1 to 4 crushed faces and 12 to 23 smeared faces.
+
+Hypothesis: an H9b pose that already passes the relative pose checks and the pipeline's `4.0u` stretch limit should serve as its own independent target. The consolidated pipeline now reuses those posed coordinates directly. The separately invoked P16b6 experiment keeps its historical candidate recipe. Run `ws5_cached_20261219_043606_597_p22032` verified the same capture, retained 26 exact H9b pose arrays and reached all 27 guards, with target generation taking 2.167s. `Tier3:BVore` alone still failed with two confirmed vertices and four penetrating triangles. Both witnesses had `0.045429u` depth. Vertex 43 was locked by the normal-alignment guard and vertex 199 was its seam partner. The coupled target preserved both coordinates and the pipeline kept H9b before shared fitting. See `bvore_contact_audit.json` in the second cached run.
+
+The repeat Cloak-upper run `ws5_cached_20261219_043737_270_p34832` matched all eight previous target arrays and pose reports. Use S2 as the stacked-pose control with a recorded Tier 3 defect. The full 27-pose clean-control gate remains pending.
+
 
 

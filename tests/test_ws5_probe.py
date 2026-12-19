@@ -278,13 +278,14 @@ class TestProbe(unittest.TestCase):
                 pass_log.append((out_dir.name, probe.Converter.WS5_OBSERVER is not None))
                 eng = probe.MorphEngine.MorphConformEngine()
                 prepared = []
-                for t_name, shape_name in (("HelperT", "HelperShape_helper"), ("CloakTarget", "Cloak-main")):
+                for t_name, shape_name in (("HelperT", "HelperShape_helper"),
+                                           ("Accessory", "Cloak-main trim"), ("CloakTarget", "Cloak-main")):
                     sg = SimpleNamespace(verts=verts.copy(), normals=None, tris=tris.copy(), topo=topo,
                                          binding={}, is_body=False, applied_xf=None)
                     d0 = eng.conform_single_slider_delta(sg.verts, None, sg.tris, sg.topo, {}, "Breasts")
                     d1, _ = probe.Converter.limit_delta_stretch(sg.verts, sg.topo, d0, 1.8)
                     prepared.append((t_name, shape_name, sg, d1))
-                # Real conversion conforms both shapes before calling either observer.
+                # Real conversion conforms all shapes before calling their observers.
                 for t_name, shape_name, sg, d1 in prepared:
                     pre_fields = {"Breasts": d1.copy()}
                     post_fields = {"Breasts": d1.copy()}
@@ -327,7 +328,7 @@ class TestProbe(unittest.TestCase):
 
             with (patch.object(sys, "argv", ["probe", "--expect-engine", "abcdef",
                                              "--native-correction-trace", "--probe-osp", "Imp Light",
-                                             "--probe-shape", "Cloak-main"]),
+                                             "--probe-shape", "Cloak-main", "--probe-shape-exact"]),
                   patch.object(probe.Report, "build_fingerprint", side_effect=lambda **kw: {
                       "engine_hash": "abcdef123",
                       "inputs_hash": "in1",

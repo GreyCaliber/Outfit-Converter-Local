@@ -395,6 +395,13 @@ def run(state, probe, *, edge_patch=False, witness_report=None, line_search=Fals
                 if bad.any():
                     attempt.update(reason="sampled_clearance_regression", pose=keys[i], samples=int(bad.sum()),
                                    max_shortfall=float((np.minimum(distances[i, active], eps) - signed).max()))
+                    if supported and i == winter:
+                        before = state["scores"][keys[i]]["pre_stress"]
+                        judged = probe.judge_snapshot(sg, posed, surfaces[i], rest, oracle, scoring, keys[i])
+                        attempt["rejected_candidate_judge_changes"] = {
+                            key: {"before": before[key], "after": value}
+                            for key, value in judged.items() if value != before[key]
+                        }
                     if witness_report and not (line_search or competing):
                         prior = prior_attempts[vertex, strength]
                         if (any(attempt[k] != prior[k] for k in ("pose", "samples", "removed", "introduced", "support"))

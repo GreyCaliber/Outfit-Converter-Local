@@ -84,6 +84,19 @@ class ReplayCacheTests(unittest.TestCase):
             cache.check_dependencies(old, altered)
         self.assertEqual(cache.check_dependencies(old, altered, allow_stress_replay=True), ["Converter.py"])
 
+    def test_only_audited_selector_revisions_can_replay_previous_captures(self):
+        path = ws5_cached.PROBE_SOURCE
+        saved = dict(schema=1, python="3", numpy="2", scipy="1", assets={"mesh": "old"}, upstream={},
+                     code={path: ws5_cached.PRE_EXACT_SELECTOR})
+        for revision in ws5_cached.EXACT_SELECTOR_REVISIONS:
+            current = dict(saved, code={path: revision})
+            self.assertEqual(ws5_cached.check_capture_dependencies(saved, current), ([], revision))
+            with self.assertRaisesRegex(ValueError, "Stale cache assets"):
+                ws5_cached.check_capture_dependencies(saved, dict(current, assets={"mesh": "new"}))
+        with self.assertRaisesRegex(ValueError, "Stale cache code"):
+            ws5_cached.check_capture_dependencies(saved, dict(saved, code={path: "unknown"}))
+        self.assertEqual(saved["code"][path], ws5_cached.PRE_EXACT_SELECTOR)
+
     def test_publish_reload_27_poses_and_fail_closed(self):
         v = np.array([[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]], np.float32)
         t = np.array([[0, 1, 2]], np.int32)

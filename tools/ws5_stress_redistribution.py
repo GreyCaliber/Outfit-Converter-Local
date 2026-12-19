@@ -31,6 +31,8 @@ TRIAL_MODES = {
                  hypothesis="Same as P19a (uniform_w) but exclude Tier 3 sliders from calibration so push is not allocated and later discarded by materialize."),
     "P19g": dict(mode="global_a_w", first_only=False, exclude_tier3=True,
                  hypothesis="Same as P19d (global_a_w) but exclude Tier 3 sliders from calibration so push is not allocated and later discarded by materialize."),
+    "P19h": dict(mode="global_a_w", first_only=False, exclude_tier3=True, pin_tier3=True,
+                 hypothesis="Hold Tier 3 fields at their final H9b values throughout P19g replay so calibration and the stretch limiter see the same Tier 3 context as materialization."),
 }
 
 MEASURES = (
@@ -388,11 +390,16 @@ def run(state, probe, trial_name):
 
     # Run the isolated single-factor redistribution trial.
     exclude_tier3 = bool(cfg.get("exclude_tier3", False))
+    pin_tier3 = bool(cfg.get("pin_tier3", False))
+    pinned = {s: capture["legacy"][s] for s in editable & blocked} if pin_tier3 else {}
+    pre_fields.update(pinned)
     replayed, calls = replay_with_mode(
-        converter, morph, capture["engine"], pre_sg, pre_fields, editable, capture["stress"],
+        converter, morph, capture["engine"], pre_sg, pre_fields, editable - pinned.keys(), capture["stress"],
         mode=cfg["mode"], first_only=cfg["first_only"],
         blocked=blocked if exclude_tier3 else None,
     )
+    if any(not np.array_equal(replayed[s], field) for s, field in pinned.items()):
+        raise ValueError("Stress replay changed a pinned Tier 3 field")
     final, changes = context.materialize(
         replayed, capture["fields"], capture["legacy"], cloth["fields"], editable, blocked,
         cloth["xf"], morph, retained_authored=state["retained_authored"],
@@ -424,6 +431,7 @@ def run(state, probe, trial_name):
         mode=cfg["mode"],
         first_only=cfg["first_only"],
         exclude_tier3=exclude_tier3,
+        pinned_tier3_fields=sorted(pinned),
         calibration_calls=calls,
         wrapper_parity=True,
         outcome_tag=tag,

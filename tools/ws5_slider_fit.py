@@ -1,4 +1,4 @@
-"""P18a fit shared Gorget slider corrections to independent posed targets."""
+"""Fit shared slider corrections to independent posed targets."""
 import json
 from collections import Counter
 
@@ -16,6 +16,10 @@ from ws5_native_endpoint import dense_grid
 PRESERVE = ("BustierXL@0", "BustierXL@0.1")
 ROUNDTRIP_TOL = 2e-5
 RANK_TOL = 1e-8
+
+
+class NoSliderDirection(ValueError):
+    """The focus pose cannot move independently of the pinned poses."""
 
 
 def fit(weights, targets, pinned):
@@ -94,7 +98,7 @@ def witness_direction(weights, pinned, focus):
     basis = null_space(weights[pinned], rcond=RANK_TOL)
     row = weights[focus] @ basis
     if row @ row <= RANK_TOL ** 2:
-        raise ValueError("Focus has no slider direction independent of the pinned poses")
+        raise NoSliderDirection("Focus has no slider direction independent of the pinned poses")
     return (basis @ row) / (row @ row)
 
 

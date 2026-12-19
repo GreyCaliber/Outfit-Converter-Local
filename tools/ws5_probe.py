@@ -1434,6 +1434,8 @@ def main():
                         help="P5c: up to three alternative vertex-focused patches, same hard guards")
     parser.add_argument("--probe-osp", help="Unique OSP or mod substring in the configured test pack")
     parser.add_argument("--probe-shape", help="Shape/target substring in that OSP")
+    parser.add_argument("--probe-shape-exact", action="store_true",
+                        help="Require --probe-shape to match the entire shape or target name")
     parser.add_argument("--probe-sliderset", help="Optional exact SliderSet to narrow a manual probe")
     parser.add_argument("--ws3-fixable", action="store_true",
                         help="Pick a configured fixable shape from ceiling_latest.json")
@@ -1619,6 +1621,8 @@ def main():
         parser.error("Manual probe requires --probe-osp and --probe-shape")
     if args.probe_shape and not probe_name_key(args.probe_shape) and not (args.visual_audit and args.probe_shape=="*"):
         parser.error("Empty probe shape selector")
+    if args.probe_shape_exact and (not args.probe_shape or args.probe_shape == "*"):
+        parser.error("--probe-shape-exact requires a named --probe-shape")
     if args.visual_audit and not (args.probe_osp and args.probe_shape):
         parser.error("Visual audit requires an OSP and shape (or quoted *)")
     if explicit_target and not (args.regional_repair_search or args.visual_audit or args.stress_full_weight or args.native_correction_trace):
@@ -1774,7 +1778,7 @@ def main():
                 if pre_trace is not None:
                     pre_trace.discard(sg, fields, editable, source_verts=source_verts)
                 return
-            if args.ws3_fixable:
+            if args.ws3_fixable or args.probe_shape_exact:
                 matched = any(probe_name_key(name)==probe_name_key(shape_query) for name in (target,shape))
             elif args.panel_audit:
                 matched = any(q.casefold() in (target.casefold(),shape.casefold()) for q in args.panel_audit)
