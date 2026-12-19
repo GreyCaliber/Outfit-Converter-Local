@@ -31,6 +31,8 @@ TRIAL_MODES = {
                  hypothesis="Same as P19a (uniform_w) but exclude Tier 3 sliders from calibration so push is not allocated and later discarded by materialize."),
     "P19g": dict(mode="global_a_w", first_only=False, exclude_tier3=True,
                  hypothesis="Same as P19d (global_a_w) but exclude Tier 3 sliders from calibration so push is not allocated and later discarded by materialize."),
+    "P19h": dict(mode="region_w", first_only=False,
+                 hypothesis="Smoothly blend uniform_w within existing anatomical slider groups (breast/belly/back) so push stays in-region with zero per-vertex a_mat switching."),
 }
 
 MEASURES = (
@@ -78,6 +80,43 @@ def redistribution_scales(a_mat, w_arr, residual_push, eligible, topo, mode,
         w_sq_sum = float(np.sum(w_arr * w_arr))
         if w_sq_sum > 1e-4:
             scales[has_push, :] = (w_arr / w_sq_sum)[None, :]
+        return scales
+
+    if mode == "region_w":
+        if not np.any(has_push):
+            return scales
+        w_sq_all = float(np.sum(w_arr * w_arr))
+        if w_sq_all <= 1e-4:
+            return scales
+        u_all = (w_arr / w_sq_all).astype(np.float32)
+
+        def _group_vec(names, g_w_sq):
+            if g_w_sq <= 1e-4:
+                return u_all
+            name_set = set(names)
+            mask_k = np.array([s in name_set for s in eligible], dtype=np.float32)
+            return ((w_arr * mask_k) / float(g_w_sq)).astype(np.float32)
+
+        g_vecs = np.vstack([
+            _group_vec(breast_fb, br_w_sq),
+            _group_vec(belly_fb, be_w_sq),
+            _group_vec(back_fb, bk_w_sq),
+        ])  # (3, n_elig)
+        reg = np.column_stack([
+            on_front_chest.astype(np.float32),
+            on_front_belly.astype(np.float32),
+            on_back.astype(np.float32),
+        ])
+        if topo is not None and topo.get("adj_norm") is not None:
+            adj = topo["adj_norm"]
+            has_nbr = topo["deg"] > 0
+            for _ in range(8):
+                reg[has_nbr] = 0.5 * reg[has_nbr] + 0.5 * (adj @ reg)[has_nbr]
+        reg_sum = reg.sum(axis=1, keepdims=True)
+        valid = reg_sum[:, 0] > 1e-6
+        reg[valid] /= reg_sum[valid]
+        reg[~valid] = 1.0 / 3.0
+        scales[has_push, :] = reg[has_push] @ g_vecs
         return scales
 
     # Match H9b alignment smoothing (or stronger 8-pass damping for smooth_a8).
