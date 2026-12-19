@@ -153,6 +153,17 @@ class TestReporting(unittest.TestCase):
         self.assertLessEqual(len(rep.splitlines()), 60)
         self.assertIn("Diagnostic (non-gating)", rep)
 
+        a_imp = _rec("Set1", "Plate", conf=0, tris=0, maxd=0.0)
+        a_imp["sweep"] = {
+            "BustierXL": {"diagnostic": False, "worst": {"pen_confirmed": 5, "pen_max": 0.5, "float_n": 2}, "first_fail_t": {"Conf": 0.5, "body_poke": None, "Spk": None, "Crsh": None, "stretch": None, "any": 0.5}},
+        }
+        b_mixed = _rec("Set1", "Plate", conf=4, tris=3, maxd=0.4)
+        b_mixed["sweep"] = {
+            "BustierXL": {"diagnostic": False, "worst": {"pen_confirmed": 5, "pen_max": 0.5, "float_n": 2}, "first_fail_t": {"Conf": 0.9, "body_poke": None, "Spk": None, "Crsh": None, "stretch": None, "any": 0.9}},
+        }
+        status_mixed, is_reg_mixed = Report.classify_change(a_imp, b_mixed)
+        self.assertEqual((status_mixed, is_reg_mixed), ("mixed", True))
+
     def test_experiment_log_roundtrip(self):
         fp = Report.build_fingerprint(input_osps=["test.osp"])
         with tempfile.TemporaryDirectory() as tmp:

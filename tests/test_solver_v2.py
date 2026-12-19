@@ -88,3 +88,7 @@ class TestSolverV2(unittest.TestCase):
             solve([[1.]], [0.], [1.], limits=[[2.1]])
         with self.assertRaises(ValueError):
             solve([[1.]], [0.], [1.], bary=[[0.5, 0.5, 0.]])
+        with self.assertRaises(ValueError):
+            solve([[1.]], [0.], [1.], max_sweeps=True)
+        with self.assertRaises(ValueError):
+            solve([[1.]], [0.], [1.], max_sweeps=False)

@@ -690,8 +690,8 @@ def classify_change_detailed(rec_a, rec_b, temp_names=None, temp_caps=None):
     if sweep_reg:
         any_reg = True
         status = "mixed" if (any_imp or sweep_imp) else "worse"
-    elif sweep_imp and not any_reg:
-        status = "better"
+    elif sweep_imp:
+        status = "mixed" if any_reg else "better"
 
     return {
         "status": status,

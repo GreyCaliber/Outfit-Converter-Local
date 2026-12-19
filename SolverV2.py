@@ -103,7 +103,7 @@ def solve_linearized_clearance(
     for i, j in ((0, 1), (0, 2), (1, 2)):
         if np.any((b[:, i] > 0) & (b[:, j] > 0) & (v[:, i] == v[:, j])):
             raise ValueError("positive sample coefficients must reference distinct vertices")
-    if not isinstance(max_sweeps, (int, np.integer)) or max_sweeps < 1 or not np.isfinite(tolerance) or tolerance <= 0:
+    if isinstance(max_sweeps, bool) or not isinstance(max_sweeps, (int, np.integer)) or max_sweeps < 1 or not np.isfinite(tolerance) or tolerance <= 0:
         raise ValueError("invalid projection budget or tolerance")
 
     cap = np.where(free, cap, 0.0)
