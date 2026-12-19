@@ -907,3 +907,17 @@ The repeat Cloak-upper run `ws5_cached_20261219_043737_270_p34832` matched all e
 - **`SolverV2.py:106`** (`tests/test_solver_v2.py`, `py_compile` passed; run on Windows for `numpy`): rejected `bool` values for `max_sweeps`.
 - Intentionally **held back** to preserve all 6 replay caches (`tools/ws5_replay_cache.py:80`) and `engine_hash` `5bd0c1`: `MorphEngine.py` (`read_osd`/`write_osd`), `Converter.py` (`--rerun` containment / preset fallbacks), `Common.py` (`clean_path_arg`).
 
+## P21b strict `rest_tri_bleed` floor gate (Judge `1.4` frozen)
+
+`tools/ws5_floor_gate.py` (unit tests `tests/test_ws5_floor_gate.py`, passed on Windows; `floor_fn=None` hook on `tools/ws5_feasibility.py:run`, registered in `tools/ws5_cached.py`) keeps Judge `1.4` untouched and `rest_tri_bleed` vertices strictly locked to H9b disk. A pose passes only with zero non-floor confirmed vertices, zero non-floor penetrating triangle centroids, zero `body_poke`, zero `spike_verts`, `pen_tris <= base` (`0` if no floor hit), zero regressions on other Judge metrics, and `rms <= 0.75`.
+
+| Shape | Run / trial / time | `bleed_lock` | `passed` (`h9b_kept`) | `pen_conf` (H9b→Target) | `pen_tris` | `poke` / `spk` / `fold` | Floor (`bleed` / `nf_v` / `nf_tri`) | `peak_worst_edge` (`over_4.0`) |
+| --- | --- | ---: | ---: | --- | --- | --- | --- | --- |
+| Cloak-upper | `ws5_cached_20261219_152805_509_p31468`, `P21b-locked`, `2.351s` | `46` | **`27/27`** (`27`) | `135→135` | `218→218` | `0→0` / `0→0` / `164→164` | `135 / 0 / 0` | `0.0000u` (`0`) |
+| Nordic Carved S2 | `ws5_cached_20261219_152820_269_p27224`, `P21b-locked`, `4.377s` | `18` | **`27/27`** (`27`) | `2→2` | `4→4` | `0→0` / `0→0` / `120→120` | `2 / 0 / 0` | `0.0000u` (`0`) |
+| Cloak-main | `ws5_cached_20261219_153133_602_p14004`, `P21b-zext`, `38.68s` | `25` | `4/8` (`0`) | `152→12` (`-140`) | `480→44` (`-436`) | `115→0` / `12→0` / `195→22` | `12 / 0 / 0` | `7.3487u` (`5`) |
+
+- **Two verified `27/27` floor-clean controls established:** `Cloak-upper` and `Nordic Carved S2` both pass **27/27 byte-identical to H9b** under baseline locks with zero non-floor vertex/triangle hits and `0.0000u` stretch.
+- **Cloak-main (`P21b-zext`) jumped `0/8 → 4/8`** with **`non_floor_v=0`, `non_floor_tri=0`, `body_poke=0`, `spike_verts=0`**, and `-173` folds across all 8 anchors. Remaining 4 failing poses (`PlusOnBaphomet@1`, `WinterOnBustierExact@1`, `BustierXL@0.5`, `BustierXL@0`) fail on non-contact metrics (to be printed by `tools/ws5_show_failures.py`).
+
+
