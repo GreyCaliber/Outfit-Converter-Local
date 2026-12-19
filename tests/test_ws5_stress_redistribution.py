@@ -45,8 +45,9 @@ def _make_synthetic_case():
         adj_norm=adj_norm, deg=deg,
         edges_u=np.array([0, 1, 0, 1, 1, 2, 3], dtype=np.int32),
         edges_v=np.array([1, 2, 3, 3, 4, 4, 4], dtype=np.int32),
-        seam_flat_idx=np.array([], dtype=np.int32),
-        seam_group_id=np.array([], dtype=np.int32),
+        seam_flat_idx=None,
+        seam_group_id=None,
+        seam_counts=None,
     )
     binding = dict(
         base_signed=np.zeros(len(verts), dtype=np.float32),
