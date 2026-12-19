@@ -62,6 +62,7 @@ class FloorGateTests(unittest.TestCase):
     def test_trials_registered(self):
         self.assertIn("P21b-locked", ws5_cached.TRIALS)
         self.assertIn("P21b-zext", ws5_cached.TRIALS)
+        self.assertIn("P21c-zext", ws5_cached.TRIALS)
 
     def test_floor_only_hit_passes_and_counts_floor(self):
         bleed_lock, state, probe, rest, oracle, tris, v = _make_state(np.array([True, False, False, False]))

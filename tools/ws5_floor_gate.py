@@ -28,6 +28,7 @@ MAX_EDGE_STRETCH = 4.0  # Matches ws5_slider_pipeline.MAX_EDGE_STRETCH.
 TRIALS = {
     "P21b-locked": None,
     "P21b-zext": "z_extremity",
+    "P21c-zext": "z_extremity",
 }
 
 
@@ -125,10 +126,110 @@ def make_floor_checker(bleed_lock, state, probe, rest, oracle, tris):
     return check, stats
 
 
+def _float_mask(posed, surf, oracle, scoring, metrics):
+    contact_r = float(scoring.get("contact_r", metrics.DEFAULT_CONTACT_R))
+    float_margin = float(scoring.get("float_margin", metrics.DEFAULT_FLOAT_MARGIN))
+    q = metrics.query_signed_distance(
+        posed.astype(float), surf,
+        eps=float(scoring.get("eps", metrics.DEFAULT_VISIBILITY_EPS)),
+    )
+    near_rest = oracle["vert_ok"] & (oracle["rest_dist"] <= contact_r)
+    extra_clear = q["signed_dist"] - oracle["rest_signed"]
+    return near_rest & (extra_clear > float_margin)
+
+
+def _repair_float_pose(key, start, disk, surf, base, sg, rest, oracle, scoring, probe,
+                       locked, freeze, groups, edges, floor_fn):
+    """Pull only over-pushed float_n vertices toward H9b disk and verify strictly."""
+    m = probe.Metrics
+    u, v = edges
+    fmask = _float_mask(start, surf, oracle, scoring, m) & ~locked
+    if not np.any(fmask):
+        return None
+    for group in groups:
+        if fmask[group].any():
+            fmask[group] = True
+    ring1 = fmask.copy()
+    ring1[u[fmask[v]]] = True
+    ring1[v[fmask[u]]] = True
+    for group in groups:
+        if ring1[group].any():
+            ring1[group] = True
+    ring1 &= ~locked
+
+    def _try(name, mask, frac):
+        delta = start.astype(float) - disk
+        delta[mask] *= (1.0 - frac)
+        cand = (disk + feasibility.constrain(delta, locked, freeze, groups)).astype(disk.dtype)
+        cand_delta = cand.astype(float) - disk
+        if np.any(cand_delta[locked]) or np.any(cand_delta[freeze, 0]):
+            return None
+        score = probe.judge_snapshot(sg, cand, surf, rest, oracle, scoring, key)
+        rms = float(np.sqrt(np.mean(np.sum(cand_delta ** 2, axis=1))))
+        issues = floor_fn(key, cand, score, base, rms)
+        return dict(name=name, x=cand, score=score, rms=rms,
+                    peak=float(np.linalg.norm(cand_delta, axis=1).max()),
+                    failures=issues, group_error=0.)
+
+    # Try minimal float-only pullbacks first, then gentle 1-ring blend if needed.
+    # Also try clamping each float vertex back by just the excess clearance along normal.
+    attempts = []
+    for frac in (0.15, 0.30, 0.50, 0.75, 1.0):
+        res = _try(f"float_tether_{frac:.2f}", fmask, frac)
+        if res is not None:
+            attempts.append(res)
+            if not res["failures"]:
+                return res
+    for frac in (0.10, 0.25, 0.50):
+        res = _try(f"float_ring1_{frac:.2f}", ring1, frac)
+        if res is not None:
+            attempts.append(res)
+            if not res["failures"]:
+                return res
+    return None
+
+
+def _run_float_repair_pass(feas, winners, state, probe, relax_ctx, floor_fn):
+    """Apply bounded float_n pullback on poses whose only failure is float_n."""
+    sg, _, _, rest, oracle, edges, _, _, locked, freeze, groups, _ = relax_ctx
+    cloth, body, scoring = state["cloth"], state["body"], state["scoring"]
+    m, stack = probe.Metrics, probe.MorphEngine.stack_weighted_deltas
+    v = cloth["v"]
+    guards = {g["pose_key"]: g["weights"] for g in state["capture"]["guards"]}
+    repaired = []
+    for key, row in feas["poses"].items():
+        mode = row["modes"]["coupled"]
+        if mode["passed"] or key not in winners:
+            continue
+        best_entry = mode["attempts"][mode["best"]]
+        if best_entry["failures"] != ["float_n"]:
+            continue
+        weights = guards[key]
+        disk = v + stack(cloth["fields"], weights, v)
+        surf = m.prepare_body_surface(
+            body.base_verts + stack(body.body_eval_deltas, weights, body.base_verts),
+            body.base_tri_arr,
+        )
+        hit = _repair_float_pose(
+            key, winners[key], disk, surf, row["baseline"], sg, rest, oracle,
+            scoring, probe, locked, freeze, groups, edges, floor_fn,
+        )
+        if hit is not None:
+            name = hit.pop("name")
+            x = hit.pop("x")
+            winners[key] = x
+            mode["attempts"][name] = hit
+            mode["best"] = name
+            mode["passed"] = True
+            repaired.append(key)
+    return repaired
+
+
 def run(state, probe, trial_name, directory):
     if trial_name not in TRIALS:
         raise ValueError(f"Unknown P21b trial: {trial_name}")
     clause = TRIALS[trial_name]
+    do_float_repair = trial_name == "P21c-zext"
     _, relax_ctx, lock_audit = _build_context(state, probe, clause)
     c, cloth = state["capture"], state["cloth"]
     m = probe.Metrics
@@ -155,6 +256,7 @@ def run(state, probe, trial_name, directory):
             keep_baseline_within_stretch=MAX_EDGE_STRETCH,
             context=relax_ctx,
             floor_fn=floor_fn,
+            stop_on_anchor_fail=not do_float_repair,
         )
 
     target_file = out_dir / feas["target_file"]
@@ -162,6 +264,14 @@ def run(state, probe, trial_name, directory):
     if target_file.exists():
         with np.load(target_file, allow_pickle=False) as saved_targets:
             winners = {k: saved_targets[k] for k in saved_targets.files}
+
+    float_repaired = []
+    if do_float_repair and winners:
+        float_repaired = _run_float_repair_pass(feas, winners, state, probe, relax_ctx, floor_fn)
+        if float_repaired:
+            np.savez(target_file, **winners)
+        if len(feas["poses"]) == 27 and all(r["modes"]["coupled"]["passed"] for r in feas["poses"].values()):
+            feas["reason"] = "targets_found"
 
     poses = feas["poses"]
     passed_poses = sum(1 for row in poses.values() if row["modes"]["coupled"]["passed"])
@@ -216,6 +326,7 @@ def run(state, probe, trial_name, directory):
         floor_hits_total=floor_hits_total,
         non_floor_hits_total=non_floor_hits_total,
         non_floor_tri_hits_total=non_floor_tri_hits_total,
+        float_repaired_poses=float_repaired,
         peak_worst_edge_stretch=round(peak_stretch, 4),
         stretch_over_cap=stretch_over_cap,
         totals_base=dict(totals_base),
@@ -248,6 +359,8 @@ def format_compact_table(trial_name, result):
         f"  stretch: peak_worst_edge={result['peak_worst_edge_stretch']:.4f}u "
         f"over_4.0={len(result['stretch_over_cap'])}"
     )
+    if result.get("float_repaired_poses"):
+        lines.append(f"  float_repaired: {len(result['float_repaired_poses'])} ({', '.join(result['float_repaired_poses'][:4])})")
     if result["failing_poses"]:
         shown = ", ".join(result["failing_poses"][:4])
         extra = f" (+{len(result['failing_poses']) - 4} more)" if len(result["failing_poses"]) > 4 else ""

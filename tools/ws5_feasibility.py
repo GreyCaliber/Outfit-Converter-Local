@@ -193,7 +193,7 @@ def pose_context(state, probe):
 
 def run(state, probe, directory, *, coupled=False, refine=False, transfer_check=False,
         assemble=False, finish_winter=False, keep_baseline_within_stretch=None,
-        context=None, floor_fn=None):
+        context=None, floor_fn=None, stop_on_anchor_fail=True):
     c, cloth, body = state["capture"], state["cloth"], state["body"]
     m, stack = probe.Metrics, probe.MorphEngine.stack_weighted_deltas
     ref, source = c["ref"], c["pre_sg"]
@@ -206,8 +206,8 @@ def run(state, probe, directory, *, coupled=False, refine=False, transfer_check=
     pose_keys = ((FULL_PLUS,) if coupled and not transfer_check
                  else (*ANCHORS, *(k for k in guards if k not in ANCHORS)))
     for key in pose_keys:
-        if len(results) == len(ANCHORS) and not all(
-                (r["modes"]["coupled"] if transfer_check else r)["passed"] for r in results.values()):
+        if (stop_on_anchor_fail and len(results) == len(ANCHORS) and not all(
+                (r["modes"]["coupled"] if transfer_check else r)["passed"] for r in results.values())):
             break
         weights = guards[key]
         disk = v + stack(cloth["fields"], weights, v)

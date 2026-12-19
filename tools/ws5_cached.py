@@ -13,7 +13,7 @@ SLIDER_TRIALS = ("P18a", "P18b", "P18c", "P18d", "P18e", "P18f", "P18g", "P18h",
 SLIDER_PIPELINE = "P18-pipeline"
 P19_TRIALS = ("P19a", "P19b", "P19c", "P19d", "P19e", "P19f", "P19g", "P19h", "P19i")
 RIM_UNLOCK_TRIALS = ("P21a-zext", "P21a-norm")
-FLOOR_GATE_TRIALS = ("P21b-locked", "P21b-zext")
+FLOOR_GATE_TRIALS = ("P21b-locked", "P21b-zext", "P21c-zext")
 TRIALS = ("control", "P14c", "P14d", "P15a", "P15b", "P15c",
           "P16b", "P16b2", "P16b3", "P16b4", "P16b5", "P16b6", "P16b7", "P17a", "P17b", "P17c", "P17d", "P17e", "P17f", "P17g",
           "P17h", "P17i", *SLIDER_TRIALS, SLIDER_PIPELINE, *P19_TRIALS, *RIM_UNLOCK_TRIALS, *FLOOR_GATE_TRIALS)
