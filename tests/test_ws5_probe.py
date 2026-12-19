@@ -187,6 +187,8 @@ class TestProbe(unittest.TestCase):
         with (patch.object(probe.Report, "build_fingerprint", return_value={"engine_hash": "123456"}) as fp,
               patch.object(sys, "stderr", io.StringIO())):
             for bad_args in (
+                ["probe", "--capture-replay-cache"],
+                [*args, "--capture-replay-cache", "--native-pre-stress-reference-batch"],
                 ["probe", "--expect-engine", "abcdef", "--native-correction-trace"],
                 ["probe", "--expect-engine", "abcdef", "--native-correction-trace", "--probe-osp", "Light"],
                 [*args[:-1], "*"],

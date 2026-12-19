@@ -1,6 +1,6 @@
 # Devourment / 3BAv2 BodySlide Outfit Auto-Converter — Technical Reference
 
-**Starting a new AI session?** Read [AGENT_HANDOFF.md](AGENT_HANDOFF.md) first. WS4 is closed with deferred issues; WS5 is experimental on `ws5/solver-v2-prototype`. See the [execution plan](DV%20Outfit%20Converter%20-%20Agent%20Execution%20Plan.md) and [WS5 history](docs/WS5_EXPERIMENT_HISTORY.md).
+**Starting a new AI session?** Read [AGENT_HANDOFF.md](AGENT_HANDOFF.md) first. H9b remains the production baseline. WS4 is closed with deferred issues, and WS5 continues on `ws5/solver-v2-prototype`. Imperial Light Gorget passed 27 native shadow poses. Cross-outfit validation is pending. See the [remaining stages](DV%20Outfit%20Converter%20-%20Agent%20Execution%20Plan.md#remaining-ws5-stages) and [WS5 history](docs/WS5_EXPERIMENT_HISTORY.md).
 
 ## 1. Environment & Commands
 - **Stack:** Windows, MO2, Python 3.10+ (`numpy`, `scipy`), `io_scene_nifly` (+ native DLLs in `io_scene_nifly/pyn`).

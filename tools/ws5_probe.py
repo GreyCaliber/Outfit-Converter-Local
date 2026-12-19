@@ -1393,6 +1393,17 @@ def patch_fingerprint(osp, capture, *, check_mode="P10:native"):
     return fp
 
 
+def peak_working_set_bytes():
+    if sys.platform == "win32":
+        import subprocess
+        try:
+            return int(subprocess.check_output(
+                ["powershell.exe", "-NoProfile", "-Command",
+                 f"(Get-Process -Id {os.getpid()}).PeakWorkingSet64"], text=True, timeout=10))
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return None
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--expect-anchor", choices=["post_stress_h9b"])
@@ -1462,6 +1473,8 @@ def main():
     parser.add_argument("--native-correction-trace",action="store_true",
                         help="P11b: trace untraced/traced OSD byte parity and signed pre-stress+stress stage corrections")
     first_bustier_trial = parser.add_mutually_exclusive_group()
+    first_bustier_trial.add_argument("--capture-replay-cache", action="store_true",
+                                    help="P16a: save and verify a data-only native replay cache")
     first_bustier_trial.add_argument("--native-half-first-bustier", action="store_true",
                                     help="P12a: test half the first BustierXL residual in shadow replay")
     first_bustier_trial.add_argument("--native-fold-guarded-first-bustier", action="store_true",
@@ -1484,6 +1497,8 @@ def main():
                                     help="P15c: check clearance of every reference patch with a clean spike gain")
     parser.add_argument("--verbose",action="store_true",help="Show full conversion output instead of writing it to conversion.log")
     args = parser.parse_args()
+    if args.capture_replay_cache and not args.native_correction_trace:
+        parser.error("--capture-replay-cache requires --native-correction-trace")
     if args.native_half_first_bustier and not args.native_correction_trace:
         parser.error("--native-half-first-bustier requires --native-correction-trace")
     if args.native_fold_guarded_first_bustier and not args.native_correction_trace:
@@ -1693,7 +1708,8 @@ def main():
             patch_experiment = "P10_native_patch_repair"
             patch_task = "WS5:A2-P10-native-patch-repair"
             patch_hypothesis = "Directly target connected buried front cloth area at full Plus on the native body"
-    experiment = ("P15c_pre_stress_reference_batch" if args.native_pre_stress_reference_batch else
+    experiment = ("P16a_native_replay_cache" if args.capture_replay_cache else
+                  "P15c_pre_stress_reference_batch" if args.native_pre_stress_reference_batch else
                   "P15b_pre_stress_reference_search" if args.native_pre_stress_reference_search else
                   "P15a_pre_stress_reference_patch" if args.native_pre_stress_reference_patch else
                   "P14d_pre_stress_projected_repair" if args.native_pre_stress_projected_repair else
@@ -1723,6 +1739,11 @@ def main():
     previous_workers = Converter.PARALLEL_WORKERS
     console = sys.stdout
     try:
+        cache_context = None
+        if args.capture_replay_cache:
+            import ws5_replay_cache
+            cache_context = {}
+            cache_inputs = ws5_replay_cache.dependencies(sys.modules[__name__], summary["probe_target"])
         if args.native_patch_repair:
             import ws5_native_patch
             summary["patch_source"] = Report.hash_file(ws5_native_patch.__file__)
@@ -1979,8 +2000,14 @@ def main():
                             pre_stress_reference_patch=args.native_pre_stress_reference_patch,
                             pre_stress_reference_search=args.native_pre_stress_reference_search,
                             pre_stress_reference_batch=args.native_pre_stress_reference_batch,
+                            cache_context=cache_context,
                         )
                         results[native_audit_capture["key"]] = report
+                        if args.capture_replay_cache:
+                            summary["replay_cache"] = ws5_replay_cache.publish(
+                                sys.modules[__name__], directory, summary, native_audit_capture,
+                                cache_context, report, pack.get("scoring", {}), cache_inputs,
+                            )
                     except Exception as exc:
                         import traceback
                         summary["native_audit_error"] = dict(
@@ -2067,13 +2094,7 @@ def main():
         Converter.WS5_OBSERVER = None
         Converter.PARALLEL_WORKERS = previous_workers
         if sys.platform == 'win32':
-            import subprocess
-            try:
-                summary['peak_working_set_bytes'] = int(subprocess.check_output(
-                    ['powershell.exe', '-NoProfile', '-Command',
-                     f'(Get-Process -Id {os.getpid()}).PeakWorkingSet64'], text=True, timeout=10))
-            except (OSError, ValueError, subprocess.SubprocessError):
-                summary['peak_working_set_bytes'] = None
+            summary['peak_working_set_bytes'] = peak_working_set_bytes()
         summary["seconds"] = round(time.perf_counter()-start, 2)
         report = Path(directory)/"probe.json"
         report.write_text(json.dumps(summary, indent=2), encoding="utf-8")
@@ -2084,6 +2105,8 @@ def main():
         # the ledger to run identity, aggregate results and a report pointer.
         ledger = {k:compact[k] for k in ("run","seconds","experiment","engine","probe_target") if k in compact}
         ledger["detail_file"] = str(report)
+        if "replay_cache" in summary:
+            ledger["replay_cache"] = summary["replay_cache"]
         ledger["shapes"] = {name:dict(reason=data.get("reason"),selected=data.get("selected"),
             h9b_totals=data.get("h9b_totals"),candidate_totals=data.get("candidate_totals"),candidates={key:dict(accepted=v["accepted"],
                 judge_totals=v["judge_totals"]) for key,v in data.get("scales",{}).items()})
@@ -2130,7 +2153,8 @@ def main():
                     ("h9b_totals","candidate_totals","strict_shadow_pass") if k in patch})
         fp_ledger = summary.get("fingerprint", fp) if args.native_correction_trace else fp
         Report.append_experiment(os.path.join(Bench.BENCH_DIR, "experiments.jsonl"), run,
-            ("Test all clean reference patches for clearance before choosing a stress replay candidate" if args.native_pre_stress_reference_batch else
+            ("Verify a data-only replay cache against native H9b bytes and all guard scores" if args.capture_replay_cache else
+             "Test all clean reference patches for clearance before choosing a stress replay candidate" if args.native_pre_stress_reference_batch else
              "Screen all eligible reference patch centers and guard the best clean gain" if args.native_pre_stress_reference_search else
              "Reconstruct one local authored morph patch from bound reference deformation" if args.native_pre_stress_reference_patch else
              "Project each local edit against pose clearance before spike and surface checks" if args.native_pre_stress_projected_repair else
@@ -2185,6 +2209,7 @@ def main():
              "Compare 24 and 192 iterations of the same bounded residual after H9b"
              if args.convergence_check else
              "Test a bounded joint residual after H9b on the unchanged pre-stress grid"),
+            "tools/ws5_replay_cache.py, tools/ws5_native_correction.py, tools/ws5_probe.py" if args.capture_replay_cache else
             "tools/ws5_prestress_clearance.py, tools/ws5_native_correction.py, tools/ws5_probe.py" if (args.native_pre_stress_clearance_repair or args.native_pre_stress_local_repair
                 or args.native_pre_stress_projected_repair or args.native_pre_stress_reference_patch
                 or args.native_pre_stress_reference_search or args.native_pre_stress_reference_batch) else
@@ -2202,7 +2227,8 @@ def main():
             "tools/ws5_probe.py, tools/ws5_stress_trace.py" if args.stress_trace else
             "tools/ws5_probe.py, tools/ws5_regional.py" if args.regional_hard_lp else
             "tools/ws5_probe.py, SolverV2.py, Converter.py", fp_ledger, fp_ledger, ledger,
-            verdict, author="agent", task=("WS5:A2-P15c-pre-stress-reference-batch" if args.native_pre_stress_reference_batch else
+            verdict, author="agent", task=("WS5:A2-P16a-native-replay-cache" if args.capture_replay_cache else
+                "WS5:A2-P15c-pre-stress-reference-batch" if args.native_pre_stress_reference_batch else
                 "WS5:A2-P15b-pre-stress-reference-search" if args.native_pre_stress_reference_search else
                 "WS5:A2-P15a-pre-stress-reference-patch" if args.native_pre_stress_reference_patch else
                 "WS5:A2-P14d-pre-stress-projected-repair" if args.native_pre_stress_projected_repair else

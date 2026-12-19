@@ -1,8 +1,21 @@
 # DV Outfit Converter — agent handoff
 
-**Checkpoint 2026-12-17.** Start here, then read [R1–R7 and geometry invariants](Readme.md#4-hard-ground-rules--agent-discipline-r1r7) and the [execution plan](DV%20Outfit%20Converter%20-%20Agent%20Execution%20Plan.md). Find prior commands, run IDs, and rejected approaches in the [WS5 experiment history](docs/WS5_EXPERIMENT_HISTORY.md).
+**Checkpoint 2026-12-18.** Start here, then read [R1–R7 and geometry invariants](Readme.md#4-hard-ground-rules--agent-discipline-r1r7) and the [execution plan](DV%20Outfit%20Converter%20-%20Agent%20Execution%20Plan.md). Find prior commands, run IDs, and rejected approaches in the [WS5 experiment history](docs/WS5_EXPERIMENT_HISTORY.md).
 
 ## Current checkpoint
+
+**Production remains H9b.** WS5 is active on `ws5/solver-v2-prototype`. The owner runs fresh native asset tests and authorizes any production adoption.
+
+| Shape | Verified status | Next decision or experiment |
+| --- | --- | --- |
+| Imperial Light Gorget | P18j passed all 27 poses in a fresh native shadow. All 44 remapped sliders reproduced cached scores exactly. Zero confirmed penetrations, penetrating triangles, body pokes and spikes across the panel. | Keep as a positive control. Use `ws5_probe_20261218_185955_895_p22280/Gorget_P18j_NATIVE_SHADOW` for isolated inspection. [Native result](docs/WS5_EXPERIMENT_HISTORY.md#p18j-fresh-native-shadow-validation) |
+| Steel Breastplate | P17i cleared spike 536 with five pinned poses preserved within float32 rounding. Its best spike-clearing candidate still missed 260 full-Winter samples by up to 0.001087u. No candidate reached stress replay. | Test a different clearance-preserving target over the affected area before another slider fit. [P17i](docs/WS5_EXPERIMENT_HISTORY.md#p17i-steel-redistribution-over-existing-local-slider-support) |
+| Blades T4 | Cached transfer passed 0/8 anchors. `Breasts` and `BreastsNewSH` ranked first in the pre-stress omission assay. Native tracing also attributed a major share of added folds to the first BustierXL calibration. | Use T4 for the separate P19 stress redistribution test. [Transfer and attribution](docs/WS5_EXPERIMENT_HISTORY.md#p16b6-cross-outfit-transfer) |
+| Imperial Light Cloak-main | Cached transfer passed 0/8 anchors. Full Plus improved from 44 to 4 confirmed vertices and 51 to 1 body pokes. The remaining endpoint penetrations are at extremity-locked vertices, with no movable two-ring support. | Audit an alternative baseline or review an extremity-specific hypothesis separately. [Lock diagnosis](docs/WS5_EXPERIMENT_HISTORY.md#p16b7-cloak-main-locked-contact) |
+
+**Verified replay caches.** Steel `ws5_probe_20261218_044147_721_p38608`, Blades T4 `ws5_probe_20261218_045409_016_p26192`, Cloak-main `ws5_probe_20261218_050603_690_p21948` and Gorget `ws5_probe_20261218_051431_810_p6160` all reproduce H9b bytes and all 27 guard scores. Use `--verify-zaps` for the three captures preceding the Gorget selection change. The Gorget source targets are in `ws5_cached_20261218_163740_635_p22848/assembled_targets.npz`, with the passing codec candidate in `ws5_cached_20261218_183248_375_p26004/smear_0.25.osd`. [Cache procedure](docs/WS5_EXPERIMENT_HISTORY.md#p16a-native-replay-cache)
+
+**Remaining stages.** P17 geometry feasibility, P18 shared-slider reconstruction beyond Gorget, P19 stress redistribution, and P20 cross-outfit and pack validation. P16c panel-wide matched-sample reporting is advisory. The execution plan documents the work and the owner-controlled production decision. [Remaining stages](DV%20Outfit%20Converter%20-%20Agent%20Execution%20Plan.md#remaining-ws5-stages)
 
 P15c finished on Steel Breastplate with byte and H9b replay parity. All 29 preliminary spike-reducing patches were checked. Five fell below the minimum editable patch support after tucked protection. The other 24 still removed spikes but failed sampled clearance at full Winter. No candidate reached stress replay. Keep H9b and close the full-strength two-ring reference transport trial. See the [P15c result](docs/WS5_EXPERIMENT_HISTORY.md#reproducing-the-p15c-reference-patch-batch).
 

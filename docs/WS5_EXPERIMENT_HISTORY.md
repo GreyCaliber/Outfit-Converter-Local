@@ -239,3 +239,450 @@ python -X utf8 tools\ws5_probe.py --expect-engine 5bd0c1 --native-correction-tra
 P15c repeats the P15b preliminary screen. Every patch with a clean spike reduction receives its own tucked protection, repeated full-Winter spike screen and the same clearance and strain checks. Only patches that pass all 27 pre-stress poses are ranked. The winner removes the most full-Winter spikes after protection, with ties resolved by total edit norm and then vertex ID. The probe rechecks that winner and replays stress once. Review the counts and first-failure categories in the compact report, and patch_guard_checks in probe.json for each center and its first failed guard.
 
 **P15c kept H9b.** Native run `ws5_probe_20261218_032432_775_p11808` matched traced/untraced bytes and the unmodified H9b replay (fingerprint `5b3c785bd3f0`). It took 629.86 s with 56.537 s in P15c, peaking at 1,537,138,688 bytes. The screen reproduced 29 clean preliminary gains from 162 centers. Five patches had insufficient unlocked support after tucked protection. The remaining 24 still removed one or two full-Winter spikes without adding any, then all failed sampled clearance in that same pose. Their worst threshold shortfalls ranged from 0.411u to 2.484u. No candidate reached stress replay. Close the tested full-strength two-ring transport taper. The result does not measure other blend strengths or boundary-anchored reconstructions.
+
+## P16a native replay cache
+
+Test whether repeated trials can skip both conversions while preserving H9b replay and the independent judge. Capture once from the project root.
+
+```powershell
+python -X utf8 tools\ws5_probe.py --expect-engine 5bd0c1 --native-correction-trace --capture-replay-cache --probe-osp "Bikini Rep-Steel P Armor" --probe-sliderset "Bikini Replacer - Steel Pauldron Armor (3BA)" --probe-shape "Breastplate (Bouncy)"
+```
+
+The probe compares untraced and traced OSD bytes, verifies reconstruction and saves the selected shape under the run's `replay_cache` directory. The JSON manifest and NPZ preserve reference bindings, topology, native cloth and body parts, block mappings, zap masks, fixed and retained fields, pre-stress trace, stress snapshots and signed schedules. Only publish after reloading, matching H9b fields byte for byte and reproducing pre-stress and disk judge measures exactly for all 27 guards.
+
+Use the native run folder name for local screening.
+
+```powershell
+python -X utf8 tools\ws5_cached.py ws5_probe_20261218_044147_721_p38608 --trials control P15b
+```
+
+Each batch verifies checksums, runtime versions, schema, source and reference assets, preset XMLs, configuration and code. Changes confined to the three isolated stress function bodies require the same full parity check. A mismatch stops the run. The runner loads shared numerical code with NIF access disabled and writes timings and results to a separate `.dv_bench/runs/ws5_cached_*/screening.json`. It can also screen P14c, P14d, P15a and P15c. Check for 162 centers, 29 preliminary gains, finalist 517 and the same full-Winter clearance rejection as P15b. Record time and memory before scaling up. Cached results never promote candidates or replace fresh native confirmation.
+
+**Steel P16a passed.** Native capture `ws5_probe_20261218_044147_721_p38608` (fingerprint `5b3c785bd3f0`) took 504.29 s and peaked at 1,544,179,712 bytes. The 168,737,496-byte cache passed byte replay and exact pre-stress and disk scores on all 27 guards. Cached run `ws5_cached_20261218_045128_583_p31976` matched the prior native P15b scores and every shared trial field except time. The current code additionally reports patch edit norm. Center 517 again removed spikes 528 and 536 but failed 6,222 clearance samples. Total 32.952 s including 31.092 s loading and verifying, peak 461,213,696 bytes, 14.4× faster than native P15b excluding one-time capture.
+
+Cached P15c `ws5_cached_20261218_045219_623_p20008` matched every native trial field except elapsed time. Five patches lacked support and 24 failed clearance. Total 72.077 s, peak 461,619,200 bytes, 8.7× faster than native P15c. Keep H9b.
+
+Expand coverage to Blades T4, Imperial Light Cloak-main and Gorget, a clean Queen Marika control and a WS3 fixable case. P16b tests posed XYZ feasibility with fit and clearance constraints. P16c adds advisory matched-sample diagnostics. P17 examines authored residuals and deformation transfer, P18 reconstructs joint slider corrections, P19 addresses stress folds and P20 validates across outfits. Keep all guards and Judge 1.4 unchanged.
+
+```powershell
+python -X utf8 tools\ws5_probe.py --expect-engine 5bd0c1 --native-correction-trace --capture-replay-cache --probe-osp "Bikini Rep-Blades" --probe-shape "T4"
+```
+
+**Blades T4 P16a passed.** Native capture `ws5_probe_20261218_045409_016_p26192` (fingerprint `17884cfffaa5`) took 520.47 s and peaked at 1,538,703,360 bytes. It passed parity on 83 editable blocks and 22 stress stages. Cached control `ws5_cached_20261218_050425_843_p2868` took 50.848 s and peaked at 527,273,984 bytes. H9b replay was byte-identical. All 27 pre-stress and disk score pairs matched the capture and native P11c and P12b controls. At full Winter, confirmed penetration fell 554 → 37 and body poke 88 → 6 while spikes rose 214 → 243 and folds 270 → 443. No candidate was tested. Keep both clearance and distortion in P16b.
+
+```powershell
+python -X utf8 tools\ws5_cached.py ws5_probe_20261218_045409_016_p26192 --trials control
+python -X utf8 tools\ws5_probe.py --expect-engine 5bd0c1 --native-correction-trace --capture-replay-cache --probe-osp "Bikini Rep-Imp Light" --probe-shape "Cloak-main"
+```
+
+**Imperial Light Cloak-main P16a passed.** Native capture `ws5_probe_20261218_050603_690_p21948` (fingerprint `5024d6f48d36`, 62 editable blocks, 22 stress stages) took 111.14 s and peaked at 1,206,845,440 bytes. Cached control `ws5_cached_20261218_050905_530_p14792` took 23.663 s and peaked at 405,377,024 bytes. Replay matched H9b bytes and all 27 pre-stress and disk score pairs.
+
+Stress introduced 33 of 35 final spike occurrences and 436 of 563 final fold occurrences across poses. Serialization introduced neither. At full Winter, confirmed penetration fell 90 → 5 while folds rose 9 → 40. At full Plus (`PlusOnBaphomet@1`), 44 confirmed penetrations and 51 body pokes remained with zero spikes. Configured Plus (`PlusOnBaphometExact@1`) had 44 and 31 respectively. Track clearance separately from spike reduction. No repair was tested.
+
+```powershell
+python -X utf8 tools\ws5_cached.py ws5_probe_20261218_050603_690_p21948 --trials control
+python -X utf8 tools\ws5_probe.py --expect-engine 5bd0c1 --native-correction-trace --capture-replay-cache --probe-osp "Bikini Rep-Imp Light" --probe-shape "Gorget"
+```
+
+**Imperial Light Gorget P16a passed.** Native capture `ws5_probe_20261218_051431_810_p6160` (fingerprint `6dae111cb42a`, 60 editable blocks, 22 stress stages) took 108.13 s and peaked at 1,212,608,512 bytes. Cached control `ws5_cached_20261218_051719_672_p37560` took 21.369 s and peaked at 407,588,864 bytes. H9b replay matched byte for byte and all 27 pre-stress and disk score pairs matched.
+
+Stress introduced 36 of 37 final spike occurrences and 188 of 308 final fold occurrences across poses. Serialization introduced neither. At full Winter, confirmed penetration fell 110 → 1 and body poke fell 43 → 0 while spikes rose 1 → 9. Full Plus retained 83 confirmed penetrations, 35 body pokes and one spike. Configured Plus retained 64, 19 and one respectively. Use both Imperial Light shapes to test clearance independently of spike counts in P16b. No repair was tested.
+
+```powershell
+python -X utf8 tools\ws5_cached.py ws5_probe_20261218_051431_810_p6160 --trials control
+```
+
+## P16b independent posed geometry
+
+Can bounded XYZ edits resolve visible contact and spikes while retaining fit and distortion scores? This is an optimistic per-pose screen. It does not require a shared linear slider solution. It edits no OSD fields. Use the four P16a run names from the handoff, one at a time.
+
+```powershell
+python -X utf8 tools\ws5_cached.py ws5_probe_20261218_051431_810_p6160 --trials P16b
+```
+
+The default cache policy still rejects a changed BuildSelection.xml. For the three earlier captures use `--verify-zaps` to compare effective project choices against captured active zaps with unchanged OSP and assets. Reject changed zaps affecting the cloth or any body part. Record the new hash and unrelated changes. Only Zap Gorget differed for Cloak-main. It targets Gorget alone. Steel and Blades had unchanged selections.
+
+Start independently from H9b disk, pre-stress, stacked reference transport and a ten-step integration of transported edge differences anchored at protected H9b rows. Relax displacement differences with a tether to H9b and one-sided outward projections at vertices, edge midpoints and face centers. Refresh contact planes twice. Keep locked, tucked, seam, tube and inactive rows fixed and freeze front-chest X. These conservative locks can rule out feasible coupled edits.
+
+Experimental criteria set before screening: cap displacement at 3u and RMS over all vertices at 0.75u. Require zero confirmed vertices, penetrating triangles, body pokes and spikes. Other Judge 1.4 measures including folds must be no worse than disk within 1e-6. Test both full and half sweeps, configured Winter and Plus, standalone PlusXL and BustierXL@0. Only if all eight pass, continue through the remaining 19 guards. Rank passing attempts first, then confirmed vertices plus body pokes, penetrating triangles, spikes, folds and RMS. The best failed attempt is diagnostic only. Each screening.json records all four attempts per pose and posed_targets.npz stores the selected coordinates. Failure cannot establish a topology limit.
+
+**P16b retained H9b.** Only Gorget at BustierXL@0 passed among 32 shape-pose pairs (128 attempts). No shape advanced to 27 poses. These are independent posed targets, with no native candidate or visual confirmation.
+
+| Cached run | Shape | Seconds | Peak bytes | Selected attempt versus disk |
+| --- | --- | ---: | ---: | --- |
+| ws5_cached_20261218_052053_335_p8252 | Gorget | 50.949 | 419282944 | Full Plus confirmed 83 → 26, poke 35 → 9, spikes 1 → 4, folds 19 → 23 |
+| ws5_cached_20261218_052242_963_p23780 | Cloak-main | 51.368 | 411484160 | Full Plus confirmed 44 → 4, poke 51 → 1, spikes 0 → 0, folds 24 → 15, float count regressed |
+| ws5_cached_20261218_052344_040_p18916 | Steel | 52.267 | 465661952 | Full Winter spikes 188 → 147, folds 144 → 97, RMS 1.507u. Full Plus poke 154 → 226 |
+| ws5_cached_20261218_052500_246_p24644 | T4 | 110.890 | 527974400 | Full Winter spikes 243 → 242, folds 443 → 476, poke 6 → 40 |
+
+Post-check of saved XYZ targets using the judge vertex eligibility, signed distance and overhang filters reproduced confirmed counts. Locked vertices accounted for 26/26 Gorget full Plus hits (12 seam, 14 tube), 4/4 Cloak-main full Plus hits (cannot push), 25/28 Steel full Winter hits and 29/31 T4 full Winter hits. T4 froze 2,518/3,100 vertices. Test coordinated translation of coupled groups first on Gorget, preserving relative offsets and excluding any group with other protected members. Do not infer that denser topology is required from a solve that freezes these groups.
+
+## P16b2 coupled seam and tube translations
+
+```powershell
+python -X utf8 tools/ws5_cached.py ws5_probe_20261218_051431_810_p6160 --trials P16b2
+```
+
+Test Gorget at `PlusOnBaphomet@1` with the four P16b starts and the same solver, fit bounds and judge. Compare frozen groups and coupled translations within the same run. Seam groups and tube pairs form connected components. Any other lock holds the entire component fixed, and a front-chest X restriction applies to the whole group. Each eligible component receives the mean of its proposed displacements, with the original 3u cap. This preserves the H9b relative offsets within the group. The report includes all attempts, and `coupled_targets.npz` contains the best frozen and coupled targets.
+
+Run `ws5_cached_20261218_055425_720_p32596` passed the cache checks across 27 guards. The pose experiment took 8.673 s, with 30.048 s total and peak working set 416,272,384 bytes. There were 62 eligible groups covering 180 vertices and 37 held groups covering 74 vertices. The H9b disk start ranked first in both modes, and the frozen control reproduced P16b.
+
+| Measure | H9b disk | Frozen P16b | Coupled P16b2 |
+| --- | ---: | ---: | ---: |
+| Confirmed vertices | 83 | 26 | 1 |
+| Penetrating triangles | 181 | 63 | 7 |
+| Body poke | 35 | 9 | 0 |
+| Spikes | 1 | 4 | 0 |
+| Folds | 19 | 23 | 2 |
+| Smear | 92 | 116 | 123 |
+| Fit RMS | 0 | 0.354u | 0.392u |
+
+The remaining confirmed vertex was 532, in eligible component [532, 719, 1315]. The best candidate kept exact group offsets at the recorded precision. Keep H9b because penetration and smear failed the unchanged P16b criteria. This was a one-pose cached geometry experiment.
+
+## P16b3 contact and strain refinement
+
+```powershell
+python -X utf8 tools/ws5_cached.py ws5_probe_20261218_051431_810_p6160 --trials P16b3
+```
+
+Reproduce the disk-start P16b2 target on Gorget at full Plus and continue for 16 passes with the same contact projections and group locks. Compare contact alone against two strengths of local strain correction. For each face above the judge's smear threshold, fit a rotated and uniformly scaled copy of its rest triangle to the posed triangle. Average the corrections at shared vertices before projecting onto the existing locks and group translations. Score 25%, 50% and 75% blends from the contact-only result toward the moderate strain result. Keep the P16b pose criteria and fit limits. The saved targets include all attempts.
+
+**P16b3 passed Gorget at full Plus.** Verified native cache run `ws5_cached_20261218_055703_413_p28268` took 28.468 s and peaked at 415,379,456 bytes. The four primary outcomes and three blends were:
+
+| Attempt | Confirmed vertices | Penetrating triangles | Body poke | Folds | Smear |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| H9b disk | 83 | 181 | 35 | 19 | 92 |
+| P16b2 | 1 | 7 | 0 | 2 | 123 |
+| Contact only | 0 | 0 | 0 | 2 | 124 |
+| Strain 0.25 | 1 | 8 | 0 | 22 | 19 |
+| Strain 0.60 | 1 | 6 | 0 | 32 | 7 |
+| Blend 25% | 0 | 0 | 0 | 14 | 106 |
+| Blend 50% | 0 | 0 | 0 | 17 | 78 |
+| Blend 75% | 1 | 6 | 0 | 21 | 49 |
+
+The 50% blend also had zero spikes and 0.407u RMS movement. It passed every full-Plus criterion and was the only tested blend that passed. The pose was evaluated in cached XYZ coordinates. Keep H9b as the selected output pending coverage on the other anchors, a shared slider solution and fresh native confirmation.
+
+## P16b4 Gorget anchor transfer
+
+```powershell
+python -X utf8 tools/ws5_cached.py ws5_probe_20261218_051431_810_p6160 --trials P16b4
+```
+
+Freeze the blend at 50% and use the H9b disk start in every pose. Independently reproduce the P16b3 contact and moderate strain continuations at each pose. Score both controls and their blend, and save one blend target per pose. Check the eight P16b anchor poses first. Only advance to the remaining guards if every fixed blend passes. This checks transfer of the procedure before fitting shared slider deltas.
+
+**P16b4 passed four of eight anchors.** Run `ws5_cached_20261218_055836_117_p8468` took 50.652 s, including 28.674 s in the experiment, and peaked at 421,400,576 bytes. It verified cached H9b across 27 guards. The full-Plus target matched P16b3 byte for byte. At all eight anchors, the blend had zero confirmed penetrations, penetrating triangles and body pokes. The greatest RMS movement was 0.409u.
+
+| Pose | Result for the fixed blend |
+| --- | --- |
+| Full Plus | Pass |
+| Configured Plus | Pass |
+| Half Plus | Pass |
+| Half Winter | Pass |
+| Full Winter | One spike remained, down from nine |
+| Configured Winter | Folds rose from 22 to 23 |
+| Standalone PlusXL | Crush rose from zero to one |
+| BustierXL@0 | Float count rose from zero to one |
+
+The contact-only control passed configured Winter. The moderate strain control passed standalone PlusXL. No tested correction passed full Winter or BustierXL@0. H9b itself already passes at BustierXL@0, so it provides a control target for any later shared fit. The fixed blend missed four anchors, so it did not advance to the remaining 19 poses.
+
+## P16b5 Gorget full-Winter spike repair
+
+```powershell
+python -X utf8 tools/ws5_cached.py ws5_probe_20261218_051431_810_p6160 --trials P16b5
+```
+
+Assemble an independent target per pose from the P16b4 attempts. Preserve the clean H9b target at zero Winter. At full Winter, derive the spike mask from the 50% blend and try two local edits. Either bring the immediate neighbors toward the spike displacement while holding its group in place, or relax displacement across a one- to three-ring neighborhood. Apply the same coupled translations, X restrictions and displacement cap. Only spike-free local proposals get scored against every existing pose criterion. If all eight anchors pass, score the remaining 19 guards with the same P16b4 attempts. Save selected targets and all scored attempts for review.
+
+**P16b5 passed all eight anchors and 25 of 27 poses.** Run `ws5_cached_20261218_163027_902_p31484` took 124.141 s, with 100.461 s in the experiment, and peaked at 422,031,360 bytes. It verified H9b across all 27 cached guards before testing. At full Winter, move the immediate neighbors of spike vertex 1930 by 35% of the displacement difference, with the existing locks and coupling applied. The candidate cleared all three clipping measures and reduced H9b spikes from nine to zero, folds from 33 to 21 and smear from 148 to 103. RMS movement was 0.401u and the largest within-group translation difference was 0.00000763u after rounding to the stored coordinate precision.
+
+Only two other poses failed. Winter 0.1 introduced one floating vertex, and the H9b pose already satisfies the gate. Winter 0.9 retained one spike, down from six, with zero clipping and no other regression. The local search ran at full Winter only. Extend it to Winter 0.9 and include the clean H9b target at Winter 0.1 before fitting any shared slider corrections. Keep H9b selected.
+
+## P16b6 Gorget Winter sweep completion
+
+```powershell
+python -X utf8 tools/ws5_cached.py ws5_probe_20261218_051431_810_p6160 --trials P16b6
+```
+
+Repeat P16b5 with two targeted additions. Include the verified H9b disk target at Winter 0.1. At Winter 0.9, use the same constrained neighbor and ring search as full Winter, starting from the contact-only target and the 50% blend. All proposals face the original pose gates. Keep the original candidate set at the other 25 poses.
+
+**P16b6 passed all 27 Gorget poses.** Run `ws5_cached_20261218_163740_635_p22848` verified H9b byte replay and guard scores, ran for 125.408 s, and peaked at 422,772,736 bytes. The selected Winter 0.1 target was H9b with zero floating vertices. At Winter 0.9, moving the contact-only target's immediate neighbors halfway toward the spike displacement yielded zero spikes, confirmed penetration, penetrating triangles, body poke and folds. RMS displacement was 0.356u in that pose and at most 0.407u across the panel. The other 25 saved target arrays matched P16b5 exactly. All 27 saved arrays were finite and corresponded to passing reports.
+
+Use `assembled_targets.npz` in that run to evaluate whether the independent posed corrections can be expressed as shared, eligible slider deltas under the same protections. The result is cached geometry feasibility. Shared-field fitting and fresh native verification are pending.
+
+## P18a shared Gorget slider fit
+
+```powershell
+python -X utf8 tools/ws5_cached.py ws5_probe_20261218_051431_810_p6160 --trials P18a --target-report .dv_bench/runs/ws5_cached_20261218_163740_635_p22848/screening.json
+```
+
+Fit the XYZ corrections to the 27 passing P16b6 posed targets with equal pose and vertex weights. The 44 eligible existing fields exclude Tier 3, retained authored writes, zaps and shared block mappings within the capture. Solve in the null space of the pinned Winter rows, preserve the P16b group translations and masks, and round-trip the result through a separate sparse OSD file before scoring. Verify each independent target against its stored judge record. Score the resulting shared fit on all 27 poses against the same geometry gates and fit bounds. The OSD artifact is a codec test using slider names as keys.
+
+Compare two pin choices with the same fit and judge. The default pins Winter 0 and 0.1 to H9b. Add `--fit-pin-zero-only` to pin only Winter 0 and judge Winter 0.1 normally. Each Winter sweep weight row is affine in the sweep coordinate. Pinning two distinct rows makes the correction zero along the entire sweep, up to numerical roundoff.
+
+| Pins | Cached run | Rank | Target RMS error | Passing poses | Total time | Peak bytes |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Winter 0 and 0.1 | ws5_cached_20261218_164654_745_p21760 | 4 | 0.189u | 13/27 | 42.179 s | 420970496 |
+| Winter 0 | ws5_cached_20261218_164802_428_p32676 | 5 | 0.053u | 15/27 | 42.058 s | 421101568 |
+
+**P18a kept H9b.** Both OSD round trips had zero locked-row error and at most 0.00000024u group error. Pinning only zero removed all Winter spikes, including 9 → 0 at full Winter, but full Winter introduced two body pokes and exceeded the peak movement cap. Winter 0.1 through 0.3 each increased crush from one to two. Full Plus had 83 → 62 confirmed penetrations and 35 → 21 body pokes in both fits. Standalone PlusXL passed in both. Shape proximity alone is a weak objective for clearance near a threshold, as Plus 0.7 regained two penetration vertices despite 0.009u target RMS error. Try enforcing clearance and displacement bounds directly in the shared pose-weight subspace before fitting output fields.
+
+## P18b clearance-aware shared fit
+
+```powershell
+python -X utf8 tools/ws5_cached.py ws5_probe_20261218_051431_810_p6160 --trials P18b --target-report .dv_bench/runs/ws5_cached_20261218_163740_635_p22848/screening.json
+```
+
+Use the P18a field set, the same 27 targets and the single Winter-zero pin. Solve in the orthonormal basis of the reachable pose corrections. Add a one-sided clearance penalty with signed-distance planes refreshed four times at oracle-eligible vertices, edge midpoints and face centers. Use passing target signed distances capped at 0.06u as the clearance reference, with a 0.015u margin before the cap. Apply locks, coupling and a 3u peak displacement limit in the shared representation after each step. The solver uses sample clearance as a penalty. It does not enforce the judge's adaptive face samples, body poke or strain within the iterations. Score every pose after the sparse OSD round trip.
+
+**P18b kept H9b.** Run `ws5_cached_20261218_170702_385_p31176` passed 16/27 poses versus 15/27 for the P18a single-pin control. It took 94.911 s and peaked at 564,879,360 bytes. The sampled clearance deficit fell from 167.97u to 71.48u across plane refreshes. Target RMS error increased from 0.053u to 0.059u. Peak movement was 2.999903u, with no locked-row error and group error below 0.00000048u.
+
+Plus 0.7 cleared and passed, and Plus 0.8 dropped from 28 to four confirmed penetrations versus P18a. Full Plus still had 58 confirmed penetrations, 140 penetrating triangles, 14 body pokes and one spike. Full Winter still had two body pokes and regained one spike. Winter 0.1 to 0.3 still added one crushed triangle each, and standalone PlusXL added two folds. All 27 scores used decoded OSD fields. The remaining failures motivate a solver that targets failing witness samples and incorporates strain while protecting guards that already pass.
+
+## P18c Full Plus witness refinement
+
+```powershell
+python -X utf8 tools/ws5_cached.py ws5_probe_20261218_051431_810_p6160 --trials P18c --target-report .dv_bench/runs/ws5_cached_20261218_163740_635_p22848/screening.json
+```
+
+Reproduce the P18b fit and derive outward shifts from confirmed vertex, edge midpoint and triangle centroid witnesses at full Plus. Keep the fitted Winter sweep fixed for this increment by finding a slider direction orthogonal to two distinct Winter weight rows. Keep the other locks, coupled translations and the 3u peak movement cap. Refresh witnesses after each step. Independently score decoded OSD candidates after steps one, two and four. A candidate must preserve every P18b passing guard and may only replace the cached control if it improves full-Plus clearance without worsening any of its distortion counts, worst-edge stretch or float count. Body poke and adaptive triangle samples remain judge checks. Low-Winter strain is outside this trial.
+
+**P18c rejected the witness candidates.** Run `ws5_cached_20261218_171106_055_p33444` reproduced all P18b control rows, took 133.414 s and peaked at 566,681,600 bytes. The local solver reduced active sample witnesses from 308 before step one to five before step four.
+
+| Attempt | Full Plus confirmed | Penetrating triangles | Body poke | Smear | Crush | Passing poses |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| P18b control | 58 | 140 | 14 | 97 | 0 | 16/27 |
+| Step 1 | 25 | 89 | 9 | 100 | 0 | 18/27 |
+| Step 2 | 7 | 38 | 7 | 100 | 0 | 18/27 |
+| Step 4 | 2 | 15 | 3 | 100 | 1 | 18/27 |
+
+Every attempt preserved all 16 P18b passing guards and added passes at Plus 0.8 and configured Plus. Full Plus kept one spike and ten folds. Its worst-edge stretch rose from 4.8273u to 4.8353u at step four. No candidate met the full-Plus distortion guard, so the P18b cached control retained selection and H9b stayed the production fallback. The Winter sweep retained all its counts, with less than 0.000009u variation in continuous metrics after sparse OSD decoding. All protected-row and peak-movement checks passed. Use the step-four geometry to investigate local strain with contact protection. Native validation is pending.
+
+## P18d Local strain after witness refinement
+
+```powershell
+python -X utf8 tools/ws5_cached.py ws5_probe_20261218_051431_810_p6160 --trials P18d --target-report .dv_bench/runs/ws5_cached_20261218_163740_635_p22848/screening.json --witness-report .dv_bench/runs/ws5_cached_20261218_171106_055_p33444/screening.json
+```
+
+Decode and rescore the P18c control and step-four OSD artifacts before refinement. At full Plus, restore edge vectors toward the control on faces that newly cross the smear or crush threshold. Shorten any bad edge exceeding the control's worst stretch. Remove inward components near the body and add a small outward correction at confirmed samples. Distribute corrections through the existing Winter-preserving slider direction with group locks and peak caps. Score three strengths after three iterations each. Require no loss of the 18 step-four passing guards, no clearance-count regression from step four and no full-Plus distortion regression from P18b. Low-Winter strain stays outside this trial.
+
+**P18d rejected all three corrections.** Run `ws5_cached_20261218_172615_599_p25888` took 101.520 s, including 71.113 s for the experiment, and peaked at 564,350,976 bytes. The decoded P18c artifacts matched every stored pose result. Each strength preserved the 18 passing step-four guards and added passes at Plus 0.9 and standalone PlusXL.
+
+| Attempt | Full Plus confirmed | Penetrating triangles | Body poke | Smear | Crush | Stretch edges | Worst stretch |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| P18b control | 58 | 140 | 14 | 97 | 0 | 52 | 4.82728u |
+| P18c step four | 2 | 15 | 3 | 100 | 1 | 52 | 4.83533u |
+| Strain 0.25 | 1 | 8 | 3 | 98 | 0 | 53 | 4.83196u |
+| Strain 0.50 | 1 | 8 | 3 | 98 | 0 | 53 | 4.82938u |
+| Strain 1.00 | 2 | 14 | 3 | 99 | 0 | 53 | 4.82835u |
+
+The 0.50 artifact removes the new crushed triangle and preserves the contact gains, but smear, bad-edge count and worst-edge stretch still exceed P18b. Its full-Plus spike and fold counts remain one and ten. Keep H9b. Use `strain_0.50.osd` only as a cached starting point for diagnosing the remaining clearance and strain witnesses.
+
+## P18e Expanded contact witnesses
+
+```powershell
+python -X utf8 tools/ws5_cached.py ws5_probe_20261218_051431_810_p6160 --trials P18e --target-report .dv_bench/runs/ws5_cached_20261218_163740_635_p22848/screening.json --witness-report .dv_bench/runs/ws5_cached_20261218_171106_055_p33444/screening.json --strain-report .dv_bench/runs/ws5_cached_20261218_172615_599_p25888/screening.json
+```
+
+Decode and rescore the P18b control and P18d 0.50 starting artifact before making edits. Add a fixed 1u barycentric grid on judge-eligible faces and reverse body-poke witnesses to the P18d local strain correction. The same Winter-preserving direction, grouped translations, locks and movement cap apply. This grid is an experimental contact approximation. The unchanged judge runs after decoding each candidate.
+
+The starting artifact had confirmed Gorget vertex 532, reverse body witnesses 3534, 3560 and 3562, and new smeared faces 722, 1441, 2575 and 3123. Three formerly smeared faces cleared, for a net increase of one. Worst edge 478–1249 and vertex 532 were eligible to move.
+
+**P18e retained the cached control.** Run `ws5_cached_20261218_174203_591_p24300` took 97.119 s, with 69.850 s in the trial, and peaked at 565,059,584 bytes. All three strengths preserved the same 20 passes, cleared three full-Plus body pokes, kept one confirmed vertex and reduced penetrating triangles from eight to six. At strength 0.25, full-Plus smear fell 98 → 96 and crush stayed zero. One newly bad edge, 491–1258, raised the stretch count 52 → 53 versus P18b. Edge 478–1249 remained the worst at 4.82895u, just above P18b's 4.82728u. Both edge gates therefore failed. Use `strain_0.25.osd` from this run for an edge-specific test. Keep H9b for production.
+
+## P18f Local stretch-edge repair
+
+```powershell
+python -X utf8 tools/ws5_cached.py ws5_probe_20261218_051431_810_p6160 --trials P18f --target-report .dv_bench/runs/ws5_cached_20261218_163740_635_p22848/screening.json --witness-report .dv_bench/runs/ws5_cached_20261218_171106_055_p33444/screening.json --strain-report .dv_bench/runs/ws5_cached_20261218_174203_591_p24300/screening.json
+```
+
+Decode and rescore P18e's 0.25 artifact and the P18b control. Shorten any newly bad edge below the judge's bad-edge threshold and any already bad edge above the control's worst-stretch limit. Split each requested shortening evenly between its endpoints before enforcing the group and vertex locks. Use the same Winter-preserving slider direction and all-pose displacement cap. Test margins of 0.0002u, 0.002u and 0.01u. Require all 20 existing passing guards, no full-Plus clearance loss relative to P18e and no full-Plus distortion regression relative to P18b.
+
+**P18f passed the local edge screen and 20 of 27 pose gates.** Run `ws5_cached_20261218_174833_096_p33920` took 83.770 s, with 58.158 s in the experiment, and peaked at 565,260,288 bytes. Every margin repaired the same two edges and preserved all 20 P18e passing poses. The smallest margin was selected after the three attempts tied on clearance counts. It lowered full-Plus bad edges from 53 to 52 and worst stretch from 4.82895u to 4.82708u, below P18b's 4.82728u. Locked-row error was zero and group error was below 0.000001u after decoding.
+
+Full Plus still has one confirmed penetration, six penetrating triangles, one spike and 96 smear faces against the H9b smear limit of 92. It retains zero body pokes and zero crush. The six other failing guards are low-Winter crush at 0.1–0.3, the Winter 0.9 spike, full-Winter contact and spike, and Plus 0.4 crush. This is a cached candidate with H9b still selected for production.
+
+## P18g Shared spike repair
+
+```powershell
+python -X utf8 tools/ws5_cached.py ws5_probe_20261218_051431_810_p6160 --trials P18g --target-report .dv_bench/runs/ws5_cached_20261218_163740_635_p22848/screening.json --edge-report .dv_bench/runs/ws5_cached_20261218_174833_096_p33920/screening.json
+```
+
+Decode the selected P18f artifact and reproduce its stored 27 pose results. Identify the remaining spikes from the decoded geometry. Fit a single set of slider corrections to local displacement changes in the affected poses, including neighbor-only proposals and proposals that allocate 20% or 40% of the change to the spike group. Give other poses one-quarter weight in the fit, pin Winter zero, preserve locked rows and group offsets, and cap peak displacement at 3u. Screen for new spikes across all poses. Round-trip up to five proposals ranked by spike count and motion, then require no loss of passing guards, no new failed checks and no increase in any clipping count.
+
+**P18g cleared all three spikes and reached 21/27 passes.** Run `ws5_cached_20261218_181131_744_p25472` took 84.178 s and peaked at 573,247,488 bytes. The verified starting spikes all involved vertex 1930 at Winter 0.9, full Winter and full Plus. Five decoded candidates cleared all three and retained all 20 prior passes. Four added a full-Winter smear failure. Candidate one used a 0.30 step with 40% of the proposed correction assigned to the spike group and qualified under the trial gates. Winter 0.9 passed. Full-Winter worst stretch rose from 6.1083u to 6.2296u and stayed below H9b. Full Plus smear rose from 96 to 97, where it already failed the H9b limit of 92. Clipping counts held across all 27 poses. Maximum displacement was 2.999902u, locked-row error was zero and group error was below 0.000001u after decoding.
+
+Use `spike_1.osd` as the next cached starting point. Six guards still fail. Low Winter 0.1–0.3 and Plus 0.4 fail crush. Full Winter fails on two penetrating triangles and two body pokes. Full Plus fails on one confirmed penetration, six penetrating triangles and smear. H9b remains the production fallback.
+
+## P18h Shared crush repair
+
+```powershell
+python -X utf8 tools/ws5_cached.py ws5_probe_20261218_051431_810_p6160 --trials P18h --target-report .dv_bench/runs/ws5_cached_20261218_163740_635_p22848/screening.json --spike-report .dv_bench/runs/ws5_cached_20261218_181131_744_p25472/screening.json
+```
+
+Verify the selected P18g OSD against all 27 stored pose scores. Identify faces newly below the judge's minimum principal stretch threshold in the four failing poses. Solve for minimum-motion slider corrections at their vertices and coupled members. Pin Winter zero, omit locked coordinates and constrain the 3u pose displacement cap. Preserve the crush threshold for all initially safe incident faces across the sweep. Test target margins of 0.001 and 0.005 above the crush threshold. Score decoded candidates across all 27 guards and require no new failed checks or increased clipping counts.
+
+**P18h cleared all four crush failures and passed 25 of 27 guards.** Run `ws5_cached_20261218_181742_164_p28524` took 55.976 s, including 34.298 s for the trial, and peaked at 556,924,928 bytes. The two margins both converged in six iterations and preserved all 21 previous passes without increasing clipping counts. The smaller margin was selected. It corrected face 1257 at Winter 0.1 through 0.3 and face 765 at Plus 0.4. Locked-row error was zero, coupled translation error was below 0.000001u and peak displacement was 2.999902u. All spikes stayed cleared.
+
+Only full Winter and full Plus still fail. Full Winter has two penetrating triangles and body vertices 3689 and 3692 poking through. The forward and reverse probes identified six movable cloth vertices (257, 488, 989, 1253, 1642 and 1774). Full Plus has one confirmed penetration at vertex 532, six penetrating triangles and 96 smear faces versus H9b's 92. The full-Plus sampled contact support, including vertex 532's coupled partners, is disjoint from the 31 newly smeared faces. Twenty-seven other smeared faces cleared. Use `crush_0.001.osd` for the next cached contact experiment. H9b remains the production fallback.
+
+## P18i Shared endpoint contact repair
+
+```powershell
+python -X utf8 tools/ws5_cached.py ws5_probe_20261218_051431_810_p6160 --trials P18i --target-report .dv_bench/runs/ws5_cached_20261218_163740_635_p22848/screening.json --crush-report .dv_bench/runs/ws5_cached_20261218_181742_164_p28524/screening.json
+```
+
+Verify the selected P18h OSD against its stored pose scores. Build one slider direction for each failing endpoint, with zero response at the other endpoint and at both zero-sweep poses. Apply forward and reverse contact corrections through those directions, keeping grouped translations, the existing locks and the 3u cap. Run six contact updates at each of three strengths. Decode every candidate and score all 27 poses. Require fewer endpoint contact counts, no increased clipping in any pose and no new failed check. The full-Plus smear count is scored independently.
+
+**P18i cleared all clipping and passed 26 of 27 guards.** Run `ws5_cached_20261218_183005_017_p35432` selected strength 0.70 after the 0.70 and 1.00 candidates tied on contact. All 25 previous passes held, full Winter passed and full Plus had zero confirmed vertices, penetrating triangles and body pokes. Full Plus alone failed with 96 smeared faces versus the H9b limit of 92. The run took 97.050 s and peaked at 565,317,632 bytes. Locked-row error was zero.
+
+## P18j Local full-Plus smear repair
+
+```powershell
+python -X utf8 tools/ws5_cached.py ws5_probe_20261218_051431_810_p6160 --trials P18j --target-report .dv_bench/runs/ws5_cached_20261218_163740_635_p22848/screening.json --contact-report .dv_bench/runs/ws5_cached_20261218_183005_017_p35432/screening.json
+```
+
+Start with the verified P18i contact candidate. Give an incremental slider direction zero response at Winter zero, full Winter and Plus zero. For newly smeared full-Plus faces, fit a rotated, uniformly scaled rest triangle to reduce anisotropy. Keep nearby contact samples protected by locking their supporting vertices and coupled partners. Test four iterations at each of three strengths. Require fewer full-Plus smeared faces, no increased clipping and no new failed check in any guard. Use the independent judge on decoded OSD fields.
+
+**P18j passed all 27 cached guards.** Run `ws5_cached_20261218_183248_375_p26004` took 67.442 s, with 43.804 s in the trial, and peaked at 564,748,288 bytes. Strengths 0.10 and 0.25 passed at all poses with full-Plus smear counts of 82 and 75. Strength 0.50 reduced smear further to 71 but regressed crush and folds on standalone PlusXL. Select 0.25. It preserved all 26 previous passes and cleared the H9b smear limit of 92 at full Plus. Across all 27 decoded poses there were zero confirmed penetrations, penetrating triangles, body pokes and spikes. Peak movement was 2.999902u, lock error was zero and group error was below 0.000001u.
+
+The candidate file `smear_0.25.osd` uses slider names as codec keys. Fresh native confirmation requires a shadow materialization step that verifies the actual OSP mappings and updates only eligible existing blocks before native scoring. H9b remains the fallback pending that check.
+
+## P18j fresh native shadow validation
+
+The owner runs this from the Outfit Converter root.
+
+```powershell
+python -X utf8 tools/ws5_native_slider_shadow.py .dv_bench/runs/ws5_cached_20261218_183248_375_p26004/screening.json
+```
+
+The runner uses the original native correction trace for the fresh H9b conversions and replay. It checks the P16a cache inputs, fresh cloth and body fields, zap choices and all 27 H9b judge scores. It verifies the converted OSP mapping and unique block ownership across all SliderSets before writing an isolated BodySlide copy. After writing, it reloads the OSP/NIF/OSD, checks the protected rows and preserved fields, and requires every score to match the passing cache result exactly. Inspect `native_slider_shadow.json` in the new run. A pass publishes the separate `Gorget_P18j_NATIVE_SHADOW` folder in that run for inspection. H9b remains the production fallback.
+
+Preflight passed for 44 eligible sliders. The synthetic remapping test confirmed the existing block name, version, unrelated data and duplicate-owner rejection. Both Python environments passed 189 tests. Fresh native execution is pending.
+
+**P18j passed fresh native shadow validation.** Run `ws5_probe_20261218_185955_895_p22280` matched H9b byte and replay parity, remapped 44 sliders into their verified native BodySlide blocks and reproduced all 27 cached candidate scores exactly on reload. Confirmed penetrations, penetrating triangles, body pokes and spikes were all zero across the panel. Full-Plus smear was 75 versus the H9b limit of 92. Peak movement was 2.999902u. Runtime was 99.72 s and peak working set was 1,299,595,264 bytes. The run published `Gorget_P18j_NATIVE_SHADOW` and `native_slider_shadow.json`. This certifies the isolated Gorget shadow. Retain H9b for production and keep cross-outfit validation separate.
+
+## P16b6 cross-outfit transfer
+
+Run the Gorget target-generation procedure on the three verified P16a caches. It uses each shape's own cloth, body, slider poses and protection masks. Leave the existing settings and pose gates in place. Use `--verify-zaps` to account for the already documented BuildSelection change. All three caches passed byte replay and native metric parity. Earlier cached passes allow the independent pose stage to run without another MO2 conversion.
+
+| Shape | Cached run | Anchor passes | Full Winter | Full Plus |
+| --- | --- | ---: | --- | --- |
+| Cloak-main | ws5_cached_20261218_192324_976_p20136 | 0/8 | Spikes 7 → 0, folds 40 → 9, confirmed 5 → 5 | Confirmed 44 → 4, penetrating triangles 141 → 13, body poke 51 → 1, folds 24 → 7 |
+| Steel Breastplate | ws5_cached_20261218_192347_019_p7912 | 0/8 | Spikes 188 → 153, confirmed 29 → 19, RMS 1.760u | Confirmed 32 → 20, body poke 154 → 218, RMS 1.697u |
+| Blades T4 | ws5_cached_20261218_192407_628_p24008 | 0/8 | Spikes 243 → 219, body poke 6 → 15, folds 443 → 445 | Confirmed 49 → 45, body poke 4 → 19, folds 398 → 433 |
+
+No shape qualified for the remaining pose screen or a shared slider fit. The Steel selections exceeded the 0.75u RMS fit limit on all eight anchors. At full Plus, 41 of 45 remaining Blades penetrations were at locked vertices. On Cloak-main, the four full-Plus confirmed vertices (165, 833, 1060 and 1518) all carried the cannot-push lock and one also met the tucked rule. All five full-Winter confirmed vertices (162, 164, 165, 1060 and 1518) carried the cannot-push lock and three were tucked. The next Cloak-main investigation should trace the origin of those locks and evaluate neighboring support while preserving the existing protections. These are independent posed geometry results. The verified native Gorget result remains specific to Gorget.
+
+## P16b7 Cloak-main locked contact
+
+```powershell
+python -X utf8 tools/ws5_cached.py ws5_probe_20261218_050603_690_p21948 --verify-zaps --trials P16b7 --target-report .dv_bench/runs/ws5_cached_20261218_192324_976_p20136/screening.json
+```
+
+Verify the selected P16b6 geometries and replay cache for Cloak-main. At full Winter and full Plus, separate the confirmed vertices held by the engine from their movable neighbors. Trace each lock through the existing binding predicate. Apply forward and body-poke witness corrections to movable two-ring support at three strengths with eight iterations each. Keep locked coordinates, coupled groups and the displacement limit. Check both endpoint meshes with the unchanged judge. With the cloth vertices fixed and body unchanged, confirmed vertex penetration at those exact coordinates has a fixed lower bound.
+
+**P16b7 localized the clipping floor.** Run `ws5_cached_20261218_193420_497_p20152` took 70.817 s and peaked at 413,827,072 bytes. Every remaining confirmed vertex at both endpoints failed the engine's Z extremity check, which protects vertices within 5u of the reference body's vertical limits. None failed the other clauses of the binding predicate. The measured penetration depths were 0.018–0.081u at full Winter and 0.009–0.066u at full Plus. There were no movable vertices within two rings after the pose locks and coupling were applied. Each strength reproduced the input endpoint scores. Full Winter retained five confirmed vertices, 17 penetrating triangles and three body pokes. Full Plus retained four confirmed vertices, 13 penetrating triangles and one body poke.
+
+Moving distant neighbors could change triangle contact. It cannot change the confirmed vertex counts while these vertices and the body remain fixed. Keep the locks and H9b fallback. Treat an extremity-policy change or a distinct garment baseline as a separate hypothesis. Both Python suites passed 189 tests.
+
+## P17a authored slider interaction
+
+```powershell
+python -X utf8 tools/ws5_cached.py ws5_probe_20261218_044147_721_p38608 --verify-zaps --trials P17a
+python -X utf8 tools/ws5_cached.py ws5_probe_20261218_045409_016_p26192 --verify-zaps --trials P17a
+```
+
+Verify the original 27 guard scores, then reproduce the pre-stress spike count at the full Winter and Plus sweep poses and the two configured poses. Omit each active, editable, authored-derived field and each pair only in the posed cloth evaluation. Use the signed pose weights, retain the fixed fields and leave the posed body intact. Count spikes cleared by joint omission that survive both single omissions. This is threshold attribution and includes the effects of conform and stretch already embedded in the pre-stress fields.
+
+| Shape | Cached run | Full Winter | Configured Winter | Full Plus | Configured Plus |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Steel | ws5_cached_20261218_193650_707_p23800 | 188 → 68 (49 joint-only) | 158 → 37 (49) | 155 → 67 (38) | 123 → 23 (51) |
+| Blades T4 | ws5_cached_20261218_193710_327_p38164 | 214 → 3 (24 joint-only) | 114 → 0 (9) | 163 → 10 (49) | 66 → 6 (9) |
+
+Breasts and BreastsNewSH ranked first at all eight anchors without introducing any spike in the omission assay. Full Winter had 7 cannot-push spikes on Steel and 38 on Blades T4 before omission. The selected-pair clearance post-check reproduced the spike counts under Judge 1.4. Whole-field omission increased confirmed vertices at all eight anchors, including Steel full Winter 37 → 129 and Blades T4 full Plus 299 → 1938. Full-Winter 99th-percentile penetration depth rose 3.76u → 12.67u on Steel and 0.85u → 11.79u on Blades. Body poke counts fell, so the measures disagree when cloth is moved into the body. Do not use the omitted fields as an output. Test a bounded joint correction that preserves the fit and clearance provided by both fields. No new native conversion or output morph edit. The full test suite passed 189 tests.
+
+## P17b joint pre-stress single-vertex screen
+
+```powershell
+python -X utf8 tools/ws5_cached.py ws5_probe_20261218_044147_721_p38608 --verify-zaps --trials P17b
+```
+
+From the verified Steel cache, find full-Winter spikes that disappear only when both P17a fields are omitted. Select unlocked vertices and freeze X where required. Fit both slider corrections to displacement relaxation targets at four anchors, project the six coordinates against fixed material clearance samples at all 27 guards, and limit the largest posed movement to 0.6u. Try three strengths per vertex. Only a full-Winter spike gain without new spikes proceeds to sampled clearance and independent scoring. Replay and materialize only a candidate that passes those checks. The projection uses local distance planes, so it is a proposal step.
+
+Run `ws5_cached_20261218_194405_172_p38592` took 75.142 s and peaked at 696,872,960 bytes. Of 49 joint-only full-Winter spikes, 38 were unlocked. None of the 114 proposals removed or introduced a full-Winter spike. Seventy-nine reached the 0.6u movement cap. Starting displacement deviations at those vertices ranged from 3.11u to 17.08u, with a median of 6.38u. No candidate reached the exact clearance checks or stress replay. This closes the tested single-vertex edit at this cap. It does not rule out moving several vertices on a stretched edge together. Both Python suites passed 190 tests. Keep H9b.
+
+## P17c Joint pre-stress edge patches
+
+```powershell
+python -X utf8 tools/ws5_cached.py ws5_probe_20261218_044147_721_p38608 --verify-zaps --trials P17c
+```
+
+Use the same joint-only full-Winter centers and eligible slider pair as P17b. Split the displacement gap between each center and its immediate movable neighbors. Fit four anchor poses, project all patch vertex edits jointly against material clearance planes from all 27 guards, and keep the 0.6u maximum posed movement per vertex. The existing masks keep seam, tube, tucked and other locked rows fixed. For the patch variant, sample the baseline using the same coordinate precision as the candidate. Require clean spike reduction, fixed-sample clearance and the independent pre-stress judge before replay.
+
+**P17c removed a spike in the initial screen, but every edit failed clearance.** Run `ws5_cached_20261218_195326_652_p21816` took 113.879 s and peaked at 916,025,344 bytes. It tested three strengths at 38 unlocked centers. All 114 proposals reached the 0.6u peak movement cap. Three proposals, all on the eight-vertex patch centered at 273, removed spike 536 without adding a spike. The other 111 did not pass the spike screen. The three clean proposals failed the fixed full-Winter material samples, with 243, 243 and 4 failing rows and maximum signed clearance shortfalls of 4.514u, 4.514u and 4.553u. The signed shortfall is a change in the clearance query. It is not vertex travel or proof of physical penetration at that depth. Trace how the nearest body witnesses and signs change at those samples. No candidate reached independent pose scoring or stress replay. Both Python suites passed 191 tests.
+
+## P17d Steel clearance witness audit
+
+```powershell
+python -X utf8 tools/ws5_cached.py ws5_probe_20261218_044147_721_p38608 --verify-zaps --trials P17d --witness-report .dv_bench/runs/ws5_cached_20261218_195326_652_p21816/screening.json
+```
+
+Reproduce exactly the three P17c clearance failures and independently score their full-Winter pre-stress meshes. Record material coordinates, body triangle IDs, signed and unsigned distance, confirmed status, the sign on each original triangle at the opposite sample and an expanded nearest-triangle search. The diagnostic does not change scoring or allow a failed edit to replay.
+
+Run `ws5_cached_20261218_195707_529_p23608` took 41.492 s and peaked at 724,754,432 bytes. It reproduced all sample counts and shortfalls. The largest jump switched from triangle 14475 on 3BBB to triangle 18095 on 3BBB-NoBoobPhysics and remained suspect. In the strongest edit, unsigned distance changed 4.624u → 4.560u on 0.149u of sample travel while the signed result went +4.612u → −4.552u. The original triangle still gave +4.651u at the moved point. The newly selected triangle already gave −4.650u at the original point. Expanding the search to 64 triangle centers and 12 mesh vertices reproduced every failing row.
+
+The 0.25 and 0.50 attempts switched 34 of 243 failing witnesses and each produced two newly confirmed fixed samples. The 1.00 attempt switched all four failing witnesses, with zero newly confirmed fixed samples. Its unchanged Judge 1.4 counts improved from 188 → 187 spikes, 284 → 282 penetrating triangles and 796 → 794 body pokes. Confirmed vertices remained at 37. Penetration p99 increased 3.76342u → 3.76879u and independently failed the existing gate. Keep H9b. All 192 tests passed on both Python versions.
+
+## P17e Steel edge-patch step sweep
+
+```powershell
+python -X utf8 tools/ws5_cached.py ws5_probe_20261218_044147_721_p38608 --verify-zaps --trials P17e --witness-report .dv_bench/runs/ws5_cached_20261218_195326_652_p21816/screening.json
+```
+
+Use the prior joint patch direction with the fewest failing full-Winter samples. Reproduce P17c at the full step and test 40 fractions from 0.025 to 1.000. Record spike and full-Winter sample outcomes even when a fraction fails the spike screen. Any clean removal must pass the original exact sample and independent pose gates before stress replay.
+
+**P17e found no passing step along the chosen direction.** Run `ws5_cached_20261218_200244_002_p26952` took 49.402 s, with 17.832 s in the trial, and peaked at 718,794,752 bytes. The full step reproduced spike 536 removal and four sample failures. Fractions through 0.125 preserved all full-Winter material samples. The first tested sample failure appeared at 0.150, corresponding to 0.090u peak posed movement. The first clean spike removal appeared at 0.600, corresponding to 0.360u peak movement. All 17 spike-clearing steps failed the same count of four full-Winter samples, and none advanced to the independent judge or stress replay. Close the tested scalar backtracking direction. Any next correction should change the direction or support, with clearance from competing body witnesses considered during proposal construction. Both Python suites passed 192 tests. Keep H9b.
+
+## P17f Competing body witness constraints
+
+```powershell
+python -X utf8 tools/ws5_cached.py ws5_probe_20261218_044147_721_p38608 --verify-zaps --trials P17f --witness-report .dv_bench/runs/ws5_cached_20261218_195707_529_p23608/screening.json
+```
+
+Reuse the eight-vertex Steel patch and the four P17d witness pairs from the strongest edit. Add linearized constraints on the unsigned distance gap from each previously selected triangle to its competing triangle, so the latter stays farther away. Combine those constraints with the existing signed plane projections, locks and 0.6u cap. Test 40%, 60%, 80% and 100% of the revised direction with the original fixed-sample gate.
+
+Run `ws5_cached_20261218_200734_241_p21512` took 39.330 s and peaked at 722,382,848 bytes. The 80% and full steps both cleared spike 536 without introducing another spike. The linearized gaps stayed positive at all four tracked witnesses. At 80%, the exact full-Winter maximum shortfall fell to 0.001086u versus 4.553u for the original direction, but 261 sample rows still failed. The full step failed 260 rows and had a maximum shortfall of 0.001358u. Both weaker steps failed to remove a spike. No candidate reached independent pose scoring or stress replay. The next experiment should refine against actual small distance residuals while retaining the competing witness constraints. Both Python suites passed 193 tests. Keep H9b.
+
+## P17g Refreshed Steel clearance residuals
+
+```powershell
+python -X utf8 tools/ws5_cached.py ws5_probe_20261218_044147_721_p38608 --verify-zaps --trials P17g --witness-report .dv_bench/runs/ws5_cached_20261218_195707_529_p23608/screening.json
+```
+
+Start with the 80% and full P17f joint edits. At each refresh, evaluate the actual float32 posed coordinates and recompute signed distances to the body in all 27 poses. Rebuild projection rows at current witnesses, including samples near the clearance limit, and constrain the four competing witness pairs. Project the incremental correction and enforce the 0.6u total posed movement cap. Allow five refreshes. Score any retained full-Winter spike gain against the existing fixed-sample and independent judge gates before stress replay.
+
+**P17g rejected both refinements.** Run `ws5_cached_20261218_201130_270_p21776` verified all 27 H9b guards and took 89.842 s, with 58.324 s in the trial and 729,534,464 bytes peak working set. It reproduced the original refinement run with per-pose sample counts added. The P17f 80% start had 3,308 failing material samples across 26 poses. Full Winter had 261 failures with at most 0.001086u shortfall. Tier 3 DevourmentBelly reached 3.775u and full Plus reached 3.708u. By the fifth measured state, failing samples rose to 6,199 for the 80% start and 6,243 for the full start. Both final corrections lost the spike removal and crossed three of the four tracked linearized witness gaps. No independent judge or stress replay ran. Close this simultaneous projection method. Before proposing a different direction, diagnose the cross-pose witness switches and whether a correction can be isolated from Tier 3 under the two eligible slider directions. All 193 tests passed on both Python versions. Keep H9b.
+
+## P17h Steel Tier 3 pose isolation
+
+```powershell
+python -X utf8 tools/ws5_cached.py ws5_probe_20261218_044147_721_p38608 --verify-zaps --trials P17h
+```
+
+Audit the exact signed guard weights after verifying native cache parity. Demand a unit response at full Winter and zero response at both Tier 3 guards. Compare the original two fields, a three-field extension, a five-field breast set and all eligible fields. Also test isolation from both Plus sweep endpoints and from Winter zero. At those strict pins, search explicitly listed authored breast-field subsets that retain the original pair, up to four added fields. All results describe the shared linear field space before serialization or stress calibration. The assay does not change any morph.
+
+**P17h closed the two-field Tier 3 strategy.** Run `ws5_cached_20261218_203616_655_p9580` verified byte and score parity on all 27 guards. It took 31.390 s, with 0.026 s in the audit, and peaked at 463,466,496 bytes. The two Tier 3 weight rows have rank two on Breasts and BreastsNewSH. Their null space is empty, so no nonzero correction on that pair can keep both Tier 3 poses fixed. The five-field extension can hold Tier 3 and both Plus endpoints, but its Winter-zero response is −2.333 for unit full Winter.
+
+None of 385 breast-field subsets met the five strict pins. Even the full 12-field breast set cannot meet them, because configured Winter equals Tier 3 DevourmentBelly in that span. Both sit at Winter sweep 0.7 in that span, so also fixing Winter zero leaves no Winter slope. The full 67 eligible fields do admit unit full-Winter movement with all five pins. Its minimum-norm power is concentrated in FatBelly, BellyFrontUpFat_v2 and PregnancyBelly. The configured Winter response is 0.7 and standalone PlusXL is effectively zero. This is a numerical direction before stress and OSD, with no clearance or strain claim. It does not by itself justify patching breast geometry through unrelated fields. No geometry edited. Keep H9b.
+
+## P17i Steel redistribution over existing local slider support
+
+```powershell
+python -X utf8 tools/ws5_cached.py ws5_probe_20261218_044147_721_p38608 --verify-zaps --trials P17i --witness-report .dv_bench/runs/ws5_cached_20261218_195707_529_p23608/screening.json
+```
+
+Reconstruct the two strongest P17f patch goals and treat their full-Winter XYZ shifts as targets. At each patch vertex, consider only eligible authored-derived fields with at least 0.05u of existing motion in both pre-stress and disk fields. Weight the minimum-norm fit by that local motion, preserve both Tier 3 poses, both Plus endpoints and Winter zero, and scale each vertex to meet the per-field edit cap and the 0.6u posed cap. Test edit caps at 25%, 50% and 100% of each field's existing local motion. Check float32 pin parity before screening spikes and requiring the original exact sample and judge gates.
+
+**P17i separated cross-pose isolation from the unresolved full-Winter contact.** Run `ws5_cached_20261218_204335_722_p37436` took 40.362 s, including 8.502 s for the experiment, and peaked at 724,164,608 bytes. The eight vertices had 19–21 eligible local fields each. The strongest per-vertex coefficients were on PregnancyBelly, 7B Upper and BreastsTogether, which already had local support. The five pinned poses moved by at most 0.00001145u after float32 accumulation.
+
+Both 25% per-field candidates peaked at 0.1822u and left the spike set unchanged. Both 50% and both 100% candidates cleared spike 536 and introduced no spikes, but failed full-Winter sampled clearance. The two 80% direction candidates each failed 260 rows with 0.001087u maximum shortfall. The two full direction candidates each failed 261 rows with 0.001358u maximum shortfall. These residuals match the scale of P17f. Improved isolation did not resolve the local contact direction. No candidate reached the independent judge or stress replay. All 194 tests passed in both Python environments. Keep H9b.

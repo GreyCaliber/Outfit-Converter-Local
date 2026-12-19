@@ -275,7 +275,7 @@ def compact_report(summary):
             "P11b_native_correction_trace", "P12a_half_first_bustier", "P12b_fold_guarded_first_bustier",
             "P13a_authored_spike_relaxation", "P14a_pre_stress_authored_repair", "P14b_pre_stress_clearance_repair",
             "P14c_pre_stress_local_repair", "P14d_pre_stress_projected_repair", "P15a_pre_stress_reference_patch",
-            "P15b_pre_stress_reference_search", "P15c_pre_stress_reference_batch",
+            "P15b_pre_stress_reference_search", "P15c_pre_stress_reference_batch", "P16a_native_replay_cache",
         ):
             result["shapes"][name] = compact_correction_trace(data)
             continue

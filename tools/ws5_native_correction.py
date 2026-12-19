@@ -510,6 +510,7 @@ def run(
     pre_stress_reference_patch=False,
     pre_stress_reference_search=False,
     pre_stress_reference_batch=False,
+    cache_context=None,
 ):
     """Run P11b verification and signed XYZ stage correction trace on native assets."""
     byte_parity = verify_generated_osd_byte_parity(untraced_dir, traced_dir, capture, morph=morph)
@@ -765,6 +766,18 @@ def run(
             replay_parity=True, stage_count=len(stages),
             first_appearance=first, first_bustier=bustier,
             seconds=round(time.perf_counter() - start, 3),
+        )
+
+    if cache_context is not None:
+        if stress_calls is None:
+            raise ValueError("Replay cache requires a verified native stress trace")
+        _, _, mapping = _find_target_sliderset(traced_dir, capture["target"], capture["shape"])
+        cache_context.update(
+            cloth=cloth, parts=parts, info=info, completed_pre=completed_pre,
+            reconciled_h9b=reconciled_h9b, attribution=attribution,
+            retained_authored=retained_authored, fixed_context=fixed_context, stress_stages=stages,
+            block_map={name: {k: v for k, v in item.items() if k != "osd_path"}
+                       for name, item in mapping.items()},
         )
 
     candidate_report = None
