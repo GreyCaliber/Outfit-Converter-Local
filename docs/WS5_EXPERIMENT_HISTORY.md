@@ -686,3 +686,25 @@ Reconstruct the two strongest P17f patch goals and treat their full-Winter XYZ s
 **P17i separated cross-pose isolation from the unresolved full-Winter contact.** Run `ws5_cached_20261218_204335_722_p37436` took 40.362 s, including 8.502 s for the experiment, and peaked at 724,164,608 bytes. The eight vertices had 19–21 eligible local fields each. The strongest per-vertex coefficients were on PregnancyBelly, 7B Upper and BreastsTogether, which already had local support. The five pinned poses moved by at most 0.00001145u after float32 accumulation.
 
 Both 25% per-field candidates peaked at 0.1822u and left the spike set unchanged. Both 50% and both 100% candidates cleared spike 536 and introduced no spikes, but failed full-Winter sampled clearance. The two 80% direction candidates each failed 260 rows with 0.001087u maximum shortfall. The two full direction candidates each failed 261 rows with 0.001358u maximum shortfall. These residuals match the scale of P17f. Improved isolation did not resolve the local contact direction. No candidate reached the independent judge or stress replay. All 194 tests passed in both Python environments. Keep H9b.
+
+## 2026-12-18 visual review and Blades T4 cache re-check
+
+- **Gorget P18j owner visual verdict (`ws5_probe_20261218_185955_895_p22280/Gorget_P18j_NATIVE_SHADOW`).** In Outfit Studio, **PlusOn clipping was visually fixed**, matching the zero-penetration native shadow score. **Winter remained heavily stretched vertically** (smeared center panel, elongated vertical lower rivets, asymmetric left/right bottom points)—tolerable, not great. Cause: P18j only gated distortion as `<= H9b`, inheriting H9b’s stress-stage elongation (P7a showed 76% of Gorget’s Winter@1 `4.68u → 9.68u` worst-edge growth came from the first Winter and Plus calls). Visual review screenshot: `BodySlide_9aGi5R2ezo_b6a29104.png`. Keep H9b in production; prioritize upstream **P19** stress redistribution over downstream relative-to-H9b patches.
+- **Blades T4 cache re-verified (`ws5_cached_20261218_211735_410_p19692`, source `ws5_probe_20261218_045409_016_p26192`).** `replay_bytes`, `native_metrics`, and all 27 guards passed with zero unrelated zap changes (`54.573s`, `527,585,280` bytes peak RSS). Control totals across 27 poses (`pre_stress → h9b_disk`):
+
+| Measure | Pre-stress | H9b disk | Delta |
+| --- | ---: | ---: | ---: |
+| `pen_confirmed` | 5,525 | 1,249 | -4,276 |
+| `pen_tris` | 14,320 | 4,064 | -10,256 |
+| `body_poke` | 1,297 | 283 | -1,014 |
+| `spike_verts` | 1,600 | 1,849 | +249 |
+| `fold_tris` | 5,827 | 8,678 | +2,851 |
+| `crush` | 508 | 411 | -97 |
+| `smear` | 8,549 | 8,591 | +42 |
+| `stretch_edges` | 16,600 | 17,525 | +925 |
+| `mid_cross` | 640 | 2,092 | +1,452 |
+| `float_n` | 2,017 | 2,278 | +261 |
+
+  Worst `pen_max` regressions during stress included `Tier3:DevourmentBelly` (`0.458 → 1.838u`), `BustierXL@0.5` (`0.316 → 1.420u`), `BustierXL@0.4` (`0.253 → 1.055u`), `BustierXL@0.6` (`0.405 → 1.106u`), `BustierXL@0.9` (`0.730 → 1.364u`), and `BustierXL@1` (`0.891 → 1.483u`).
+- **Ledger & workflow notes.** Branch confirmed as `solver`. `.dv_bench/experiments.jsonl` holds 27 native `ws5_probe_*` entries (entry 27, `ws5_probe_20261218_185955_895_p22280`, is the P18j native shadow pass logged under `WS5:A2-P11b-native-correction-trace` because the shadow script wraps `ws5_probe`; `ws5_cached_*` screens remain documented here). Owner requested **logs/JSON on disk and compact tables/summaries on console** for all future tests.
+

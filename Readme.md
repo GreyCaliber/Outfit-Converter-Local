@@ -1,6 +1,6 @@
 # Devourment / 3BAv2 BodySlide Outfit Auto-Converter — Technical Reference
 
-**Starting a new AI session?** Read [AGENT_HANDOFF.md](AGENT_HANDOFF.md) first. H9b remains the production baseline. WS4 is closed with deferred issues, and WS5 continues on `ws5/solver-v2-prototype`. Imperial Light Gorget passed 27 native shadow poses. Cross-outfit validation is pending. See the [remaining stages](DV%20Outfit%20Converter%20-%20Agent%20Execution%20Plan.md#remaining-ws5-stages) and [WS5 history](docs/WS5_EXPERIMENT_HISTORY.md).
+**Starting a new AI session?** Read [AGENT_HANDOFF.md](AGENT_HANDOFF.md) first. H9b remains in production (`main`). WS4 is closed with deferred issues, and WS5 continues on `solver` *(prior notes also cite `ws5/solver-v2-prototype`)*. **Imperial Light Gorget (P18j)** passed 27/27 native shadow poses and visually fixed PlusOn clipping, though Winter still inherits H9b’s vertical stretch. Next up is **P19** (stress redistribution) on the fast Blades T4 and Gorget caches. See [remaining stages](DV%20Outfit%20Converter%20-%20Agent%20Execution%20Plan.md#remaining-ws5-stages) and [WS5 history](docs/WS5_EXPERIMENT_HISTORY.md).
 
 ## 1. Environment & Commands
 - **Stack:** Windows, MO2, Python 3.10+ (`numpy`, `scipy`), `io_scene_nifly` (+ native DLLs in `io_scene_nifly/pyn`).
@@ -15,6 +15,8 @@
 - **Bench read-only scan:** `py -3 bench\Bench.py scan --target "D:\Modlists\JOJ\mods\[NoDelete] DV Bench Preview"`
 - **Canary convert:** `py -3 Converter.py <mod_or_osp> --only-sliderset <name> --no-mo2 --no-last-run --out <dir>`
 - **Distortion probe:** `py -3 tools\Debug.py shapes <mod_dir> --pose BustierXL --top 10`
+- **WS5 cached check (fast, ~30–55s):** `py -3 tools\ws5_cached.py <probe_run_id> --verify-zaps --trials control`
+- **Console output norm:** Write verbose diagnostics to files (`probe.json`, `screening.json`, `conversion.log`); keep console output to a compact table or short summary block.
 
 ---
 
@@ -89,4 +91,4 @@ Use a script's `--help` for its flags. Current config values, judge thresholds, 
 
 ## 6. Solver status
 
-H9b remains in production. The P10 repair series ended at P10d after it failed the native geometry gates. WS5 completed P11a (`tools/ws5_pre_stress_trace.py`) and wired P11b (`tools/ws5_native_correction.py` and `--native-correction-trace` in `tools/ws5_probe.py`) to verify traced/untraced native parity and decompose pre-stress and stress stage corrections. Native canary verification will determine P11c attribution and any rewrite scope. See the [current checkpoint](AGENT_HANDOFF.md), [Gemini implementation brief](docs/GEMINI_WS5.md), [execution plan](DV%20Outfit%20Converter%20-%20Agent%20Execution%20Plan.md), and [experiment history](docs/WS5_EXPERIMENT_HISTORY.md).
+**H9b remains in production.** WS5 runs in shadow mode on branch `solver` with verified replay caches (`tools/ws5_replay_cache.py`, `tools/ws5_cached.py`) for Gorget, Blades T4, Steel Breastplate, and Cloak-main. **P18j** proved a shared linear slider solution exists on Gorget (27/27 fresh native shadow pass, PlusOn clipping visually fixed), while owner inspection confirmed Winter still shows inherited stress-stage vertical stretch. Next priority is **P19** (paired stress-redistribution test on Blades T4 and Gorget caches) followed by Steel/Cloak checks, pipeline consolidation, and cross-outfit validation. See [AGENT_HANDOFF.md](AGENT_HANDOFF.md), the [execution plan](DV%20Outfit%20Converter%20-%20Agent%20Execution%20Plan.md), and [WS5 experiment history](docs/WS5_EXPERIMENT_HISTORY.md).

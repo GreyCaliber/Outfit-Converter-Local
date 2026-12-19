@@ -1,11 +1,8 @@
 # Agent instructions
 
-Start with [AGENT_HANDOFF.md](AGENT_HANDOFF.md) for the current checkpoint, then
-[Readme.md](Readme.md) (R1–R7) and the
-[execution plan](DV%20Outfit%20Converter%20-%20Agent%20Execution%20Plan.md).
-The technical reference's invariants are mandatory.
+Read in order: [AGENT_HANDOFF.md](AGENT_HANDOFF.md) (current checkpoint) → [Readme.md](Readme.md) (`R1`–`R7` & mandatory invariants) → [execution plan](DV%20Outfit%20Converter%20-%20Agent%20Execution%20Plan.md). Prior runs live in [docs/WS5_EXPERIMENT_HISTORY.md](docs/WS5_EXPERIMENT_HISTORY.md).
 
-- Work on `ws5/solver-v2-prototype` for WS5; retain H9b on main. No merge, production adoption or golden re-record without owner approval.
-- The owner runs native Windows/MO2 asset tests; prefer direct GitHub commits and concise commands/results. Do not claim native or golden validation from synthetic tests.
-- Preserve experiment history, existing morph definitions and fixed fields; run one hypothesis at a time and respect per-shape fallback.
-- Check the current result in [AGENT_HANDOFF.md](AGENT_HANDOFF.md) before resuming. Prior results are in [docs/WS5_EXPERIMENT_HISTORY.md](docs/WS5_EXPERIMENT_HISTORY.md).
+- **Branch & safety:** Active WS5 branch is `solver` (historical docs/links also cite `ws5/solver-v2-prototype`). Retain H9b on `main`. No merge, production adoption, or golden re-record without owner approval.
+- **Native tests & output style:** The owner runs native Windows/MO2 asset tests. Write verbose diagnostics to log/JSON files (`probe.json`, `screening.json`, `conversion.log`); keep console output to a **compact table or small summary block**. Never claim native or visual validation from synthetic/cached tests.
+- **Experiment discipline:** One hypothesis per run. Preserve experiment history, existing morph definitions, fixed fields, and per-shape fallback. Keep changes small and reviewable with exact copy-paste PowerShell commands.
+
