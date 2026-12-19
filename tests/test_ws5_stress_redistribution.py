@@ -288,6 +288,47 @@ class TestP19StressRedistribution(unittest.TestCase):
         expected = np.tile(np.array([[0.0, 0.5, 0.0]], dtype=np.float32), (len(verts), 1))
         np.testing.assert_allclose(stacked, expected, rtol=1e-5, atol=1e-5)
 
+    def test_region_w_routes_by_anatomical_group_and_preserves_push(self):
+        verts, normals, tris, topo, _, _ = _make_synthetic_case()
+        eligible = ["Breasts", "BigBelly", "BigTorso"]
+        w_arr = np.array([1.2, 0.8, 0.5], dtype=np.float32)
+        a_mat = np.zeros((len(verts), 3), dtype=np.float32)
+        push = np.tile(np.array([[0.0, 0.5, 0.0]], dtype=np.float32), (len(verts), 1))
+        on_chest = np.array([True, True, False, False, False])
+        on_belly = np.array([False, False, True, True, False])
+        on_back = np.array([False, False, False, False, True])
+        # Disconnected graph: pure unblended per-region ownership check.
+        scales_disc = p19.redistribution_scales(
+            a_mat, w_arr, push, eligible, None, "region_w",
+            ["Breasts"], ["BigBelly"], ["BigTorso"],
+            float(w_arr[0] ** 2), float(w_arr[1] ** 2), float(w_arr[2] ** 2),
+            on_chest, on_belly, on_back,
+        )
+        np.testing.assert_allclose(scales_disc @ w_arr, np.ones(len(verts)), rtol=1e-6, atol=1e-6)
+        self.assertGreater(scales_disc[0, 0], 0.0)
+        self.assertEqual(scales_disc[0, 1], 0.0)
+        self.assertGreater(scales_disc[2, 1], 0.0)
+        self.assertEqual(scales_disc[2, 0], 0.0)
+        self.assertGreater(scales_disc[4, 2], 0.0)
+        self.assertEqual(scales_disc[4, 0], 0.0)
+        # Connected graph: exact push reconstruction preserved after 8-pass region smoothing.
+        scales_smooth = p19.redistribution_scales(
+            a_mat, w_arr, push, eligible, topo, "region_w",
+            ["Breasts"], ["BigBelly"], ["BigTorso"],
+            float(w_arr[0] ** 2), float(w_arr[1] ** 2), float(w_arr[2] ** 2),
+            on_chest, on_belly, on_back,
+        )
+        np.testing.assert_allclose(scales_smooth @ w_arr, np.ones(len(verts)), rtol=1e-6, atol=1e-6)
+        # Empty group falls back to uniform_w across all eligible sliders.
+        scales_fb = p19.redistribution_scales(
+            a_mat, w_arr, push, eligible, None, "region_w",
+            [], ["BigBelly"], ["BigTorso"],
+            0.0, float(w_arr[1] ** 2), float(w_arr[2] ** 2),
+            on_chest, on_belly, on_back,
+        )
+        expected_u = w_arr / float(np.sum(w_arr ** 2))
+        np.testing.assert_allclose(scales_fb[0], expected_u, rtol=1e-6, atol=1e-6)
+
 
 if __name__ == "__main__":
     unittest.main()
