@@ -204,7 +204,7 @@ class TestP19StressRedistribution(unittest.TestCase):
         sg = SimpleNamespace(verts=verts, normals=normals, tris=tris, topo=topo, binding=binding)
         eng = _FakeEngine(ref)
 
-        def fake_shadow_factory(morph, mode):
+        def fake_shadow_factory(morph, mode, blocked=None):
             def inner(self, *args, **kwargs):
                 calls.append(("shadow", args[6]))
                 return 0, 0
@@ -267,6 +267,26 @@ class TestP19StressRedistribution(unittest.TestCase):
             np.testing.assert_allclose(scales @ w_arr, np.ones(len(verts)), rtol=1e-6, atol=1e-6)
         # global_a_w favors higher-mean-alignment S1 more strongly than binary uniform_w_global_pos.
         self.assertGreater(s_g[0, 0] / s_g[0, 1], s_pos[0, 0] / s_pos[0, 1])
+
+    def test_exclude_tier3_omits_blocked_sliders_from_calibration(self):
+        verts, normals, tris, topo, binding, ref = _make_synthetic_case()
+        binding["_svec_cache"]["BVoreL"] = np.zeros_like(verts)
+        ref.slider_deltas["BVoreL"] = np.zeros_like(verts)
+        deltas = {
+            "S1": np.zeros_like(verts),
+            "S2": np.zeros_like(verts),
+            "BVoreL": np.zeros_like(verts),
+        }
+        weights = {"S1": 1.2, "S2": 0.4, "BVoreL": 1.0}
+        eng = _FakeEngine(ref)
+        shadow = p19.make_shadow_calibrate(MorphEngine, "uniform_w", blocked={"BVoreL"})
+        shadow(eng, verts, normals, tris, topo, binding, deltas, "BustierXL", weights, ["S1", "S2", "BVoreL"])
+        self.assertEqual(float(np.abs(deltas["BVoreL"]).max()), 0.0)
+        self.assertNotIn("BVoreL", eng.last_modified_sliders)
+        # Remaining editable sliders reconstruct the exact synthetic [0, 0.5, 0] push.
+        stacked = weights["S1"] * deltas["S1"] + weights["S2"] * deltas["S2"]
+        expected = np.tile(np.array([[0.0, 0.5, 0.0]], dtype=np.float32), (len(verts), 1))
+        np.testing.assert_allclose(stacked, expected, rtol=1e-5, atol=1e-5)
 
 
 if __name__ == "__main__":

@@ -6,8 +6,9 @@ Read next: [R1–R7 & invariants](Readme.md#4-hard-ground-rules--agent-disciplin
 ## 1. TL;DR
 
 - **P18j proved clearance works:** Fresh native shadow validation on **Imperial Light Gorget** passed 27/27 poses with zero clipping/spikes, and the owner confirmed **PlusOn clipping is visually fixed**.
-- **Core open problem is stress-stage elongation & folding:** Gorget’s Winter pose is still heavily stretched vertically in Outfit Studio (smeared center panel, elongated rivets, asymmetric lower tips) because P18j gated distortion only as `<= H9b`, inheriting H9b’s stress-stage stretch. The same stress stage drives edge stretch on Cloak-main and folds/`mid_cross`/`pen_max` regressions on Blades T4.
-- **Top priority:** **P19** — paired stress-stage redistribution test on the fast, verified **Blades T4** and **Gorget** replay caches (no 530s native re-conversion needed per iteration).
+- **P19 confirmed `a_mat` routing drives stress distortion (4/4 shapes):** Replacing H9b’s per-vertex `a_mat` routing with `uniform_w` (`P19a`) cut `fold_tris` `-844`, `pen_tris` `-637`, and `stretch_edges` `-215` across all 4 shapes; `smooth_a8` (`P19b`) barely moved anything. `global_a_w` (`P19d`) improved peak `worst_edge_stretch` on Gorget (`-0.100`), Steel (`-1.338`), and Cloak (`-0.328`), and `uniform_w_global_pos` (`P19e`) cleared Cloak-main with zero clearance/spike regressions (`worst_edge -0.593`).
+- **Key blocker found by `ws5_p19_inspect.py`:** Every `P19` run hit `tier3_suppressed` (`2–5` sliders: `BVoreL`/`BVoreR`, plus 3 belly sliders on Steel), matching Steel’s `Tier3:BVore` `pen_max` spike (`6.605 → 8.457u` under `P19a`).
+- **Top priority:** Run **`P19f`** (`uniform_w`, Tier 3 excluded) and **`P19g`** (`global_a_w`, Tier 3 excluded) on all 4 verified caches.
 
 ## 2. Shape Status
 
@@ -60,7 +61,7 @@ Copy-Item "D:\Modlists\Tools\Outfit Converter\.dv_bench\runs\ws5_probe_20261218_
 
 ## 7. Next Queue
 
-1. **P19 (stress redistribution):** Build a cached shadow trial on `ws5_cached.py` for **Blades T4** and **Gorget**—keep clearance while reducing folds, `mid_cross`, `pen_max`, and vertical edge stretch. Log details to JSON, print a compact pose delta table.
+1. **P19f/P19g (Tier-3-excluded stress redistribution):** Run `--trials P19f P19g --verify-zaps` across all 4 verified caches (`uniform_w` and `global_a_w` with `BVoreL/R`/Tier-3 excluded from `eligible`), then compare against `P19a`/`P19d` and preview the best candidate in Outfit Studio on Gorget/Blades.
 2. **Steel quick check:** Inspect `3BBB` vs `3BBB-NoBoobPhysics` overlap and whether P17i’s 260 `0.001u` shortfall rows affect any Judge 1.4 score.
 3. **Cloak-main spot check:** Visual check on the `0.009–0.081u` Z-extremity hits.
 4. **Consolidation before P20:** Collapse the 10-stage Gorget script chain (`ws5_slider_fit.py` / 7 `--*-report` flags) and Gorget-only hardcoding in `ws5_native_slider_shadow.py` into one shape-agnostic shadow pipeline, then add clean control (`Queen Marika`) + WS3 `fixable` test before pack validation.

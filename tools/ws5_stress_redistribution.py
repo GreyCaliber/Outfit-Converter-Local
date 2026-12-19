@@ -27,6 +27,10 @@ TRIAL_MODES = {
                  hypothesis="Use one pose-global mean alignment share per slider (zero per-vertex switching, alignment-aware)."),
     "P19e": dict(mode="uniform_w_global_pos", first_only=False,
                  hypothesis="Use uniform_w restricted to sliders with positive pose-global mean alignment to residual_push."),
+    "P19f": dict(mode="uniform_w", first_only=False, exclude_tier3=True,
+                 hypothesis="Same as P19a (uniform_w) but exclude Tier 3 sliders from calibration so push is not allocated and later discarded by materialize."),
+    "P19g": dict(mode="global_a_w", first_only=False, exclude_tier3=True,
+                 hypothesis="Same as P19d (global_a_w) but exclude Tier 3 sliders from calibration so push is not allocated and later discarded by materialize."),
 }
 
 MEASURES = (
@@ -110,10 +114,11 @@ def redistribution_scales(a_mat, w_arr, residual_push, eligible, topo, mode,
     return scales
 
 
-def make_shadow_calibrate(morph, mode):
+def make_shadow_calibrate(morph, mode, blocked=None):
     """Build a calibrate_stacked_stress_pose replacement matching MorphEngine H9b.
 
-    Only the redistribution scale computation differs when mode != 'h9b'.
+    Only the redistribution scale computation differs when mode != 'h9b',
+    and Tier 3 sliders are excluded from eligible when blocked is supplied.
     """
     def shadow_calibrate(
         self, armor_verts, armor_normals, armor_tris, topo, binding,
@@ -126,6 +131,7 @@ def make_shadow_calibrate(morph, mode):
             s for s in target_slider_names
             if s in shape_deltas_dict and s in pose_weights
             and float(pose_weights[s]) >= min_weight and s in self.ref.slider_deltas
+            and (not blocked or s not in blocked)
         ]
         if not eligible:
             return 0, 0
@@ -271,10 +277,10 @@ def make_shadow_calibrate(morph, mode):
     return shadow_calibrate
 
 
-def replay_with_mode(converter, morph, engine, sg, fields, editable, stress, *, mode, first_only=False):
+def replay_with_mode(converter, morph, engine, sg, fields, editable, stress, *, mode, first_only=False, blocked=None):
     """Run Converter stress replay with the requested redistribution mode."""
     original_rounds = converter.run_stress_rounds
-    shadow_fn = make_shadow_calibrate(morph, mode)
+    shadow_fn = make_shadow_calibrate(morph, mode, blocked=blocked)
     calls = 0
 
     def wrapped_rounds(local, *round_args):
@@ -309,8 +315,9 @@ def format_compact_table(trial_name, result):
     """Format a small, non-scrolling console summary block (<= 14 lines)."""
     h9b = result["h9b_summary"]
     cand = result["candidate_summary"]
+    no_t3 = " no_t3=True" if result.get("exclude_tier3") else ""
     lines = [
-        f"  [{trial_name}] mode={result['mode']} first_only={result['first_only']} "
+        f"  [{trial_name}] mode={result['mode']} first_only={result['first_only']}{no_t3} "
         f"calls={result['calibration_calls']} changed={len(result['changed_sliders'])} "
         f"verdict={result['outcome_tag']}",
         f"  {'Metric':<18} {'H9b':>10} {'Trial':>10} {'Delta':>10}  {'RegPoses':>8}",
@@ -380,9 +387,11 @@ def run(state, probe, trial_name):
     ws5_upstream.require_parity(control_check, capture["legacy"])
 
     # Run the isolated single-factor redistribution trial.
+    exclude_tier3 = bool(cfg.get("exclude_tier3", False))
     replayed, calls = replay_with_mode(
         converter, morph, capture["engine"], pre_sg, pre_fields, editable, capture["stress"],
         mode=cfg["mode"], first_only=cfg["first_only"],
+        blocked=blocked if exclude_tier3 else None,
     )
     final, changes = context.materialize(
         replayed, capture["fields"], capture["legacy"], cloth["fields"], editable, blocked,
@@ -414,6 +423,7 @@ def run(state, probe, trial_name):
         hypothesis=cfg["hypothesis"],
         mode=cfg["mode"],
         first_only=cfg["first_only"],
+        exclude_tier3=exclude_tier3,
         calibration_calls=calls,
         wrapper_parity=True,
         outcome_tag=tag,

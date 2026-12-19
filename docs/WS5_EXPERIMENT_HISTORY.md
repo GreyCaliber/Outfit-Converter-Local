@@ -725,4 +725,28 @@ Both 25% per-field candidates peaked at 0.1822u and left the spike set unchanged
 
 **Takeaway:** `P19a` improved `fold_tris` (**−844 total**), `pen_tris` (**−637**), and `stretch_edges` (**−215**) on **4/4 shapes**, while `P19b` barely moved either Blades (`folds -21`, `calls=20`) or Gorget (`folds -3`, `calls=20`). `P19c` on Blades got `-308` folds and `-119` `mid_cross` (`0` reg) but regressed `worst_edge_stretch` on all 27 poses (`+0.139`), confirming mixed `uniform_w`/`a_mat` across calls fights itself. Next: test `P19d` (`global_a_w`) and `P19e` (`uniform_w_global_pos`) to keep zero per-vertex switching while filtering out globally unaligned sliders that may cause Gorget’s `+0.465` stretch and Steel’s `+1.852` `pen_max`.
 
+## P19a inspection and P19d–P19e stress redistribution (4 shapes, cached)
+
+`tools/ws5_p19_inspect.py` localized the top `P19a` regressions:
+
+- **Gorget (`worst_edge_stretch`):** `PlusOnBaphomet@0.1` crossed the `count_bad_edges` reporting floor (`0.000 → 3.403u`, `conf=0→0`, `spk=0→0`, `fold=0→0`); `PlusOnBaphomet@1` grew `7.253 → 8.224u`. `tier3_suppressed`: `['BVoreL', 'BVoreR']`. `slider_geom_reg`: `Breasts` (`smear`), `SSBBW UltKir body` (`smear`).
+- **Steel (`pen_max`):** `Tier3:BVore` jumped **`6.605 → 8.457u`** (`conf 99 → 119`). `tier3_suppressed`: `['BVoreL', 'BVoreR', 'Giant belly (coldsteelj)', 'SSBBW WGBelly', 'Vore prey belly']`.
+- **Cloak-main (`fold_tris`):** worst pose delta was only `+4` (`PlusOnBaphomet@0.3` `4→8`, `@0.5` `13→17`); `tier3_suppressed`: `['BVoreL', 'BVoreR']`.
+
+Paired zero-switching runs (`P19d`: `global_a_w`; `P19e`: `uniform_w_global_pos`):
+
+| Shape | Trial / run | `pen_conf` | `pen_tris` | `body_poke` | `pen_max` | `spikes` | `folds` | `mid_cross` | `stretch_e` | `worst_edge` | `new_raw` / `tuck_w` / `s_reg` / `t3_sup` |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Blades T4 | `P19d` (`ws5_cached_20261219_011458_960_p38352`) | `-21` | `-11` | `-17` | `-0.004` | `-5` | `-476` | `-7` | `+46` | `+0.305` | `69 / 1324 / 2 / 4` |
+| Blades T4 | `P19e` (`ws5_cached_20261219_011458_960_p38352`) | `-126` | `-281` | `+7` | `+0.024` | `-17` | `-105` | `-107` (`0` reg) | `-9` | `+0.015` | `21 / 1294 / 3 / 4` |
+| Gorget | `P19d` (`ws5_cached_20261219_011737_283_p35416`) | `-11` | `-22` | `-6` | `+0.003` | `-2` | `-6` | `0` | `-7` | `-0.100` | `5 / 0 / 1 / 2` |
+| Gorget | `P19e` (`ws5_cached_20261219_011737_283_p35416`) | `-93` | `-192` | `-36` | `+0.005` | `+22` | `+6` | `0` | `-8` | `+0.959` | `5 / 0 / 2 / 2` |
+| Steel | `P19d` (`ws5_cached_20261219_011903_241_p29168`) | `+43` | `-12` | `-17` | `+0.044` | `-1` | `-58` | `0` | `+70` | `-1.338` | `214 / 555 / 9 / 5` |
+| Steel | `P19e` (`ws5_cached_20261219_011903_241_p29168`) | `-11` | `-69` | `-136` | `+1.732` | `-261` | `-405` | `-19` | `-308` | `+0.551` | `154 / 703 / 8 / 5` |
+| Cloak-main | `P19d` (`ws5_cached_20261219_012043_497_p31560`) | `-9` | `-36` | `-27` | `+0.009` | `-12` | `-52` | `0` | `0` | `-0.328` | `3 / 909 / 3 / 2` |
+| Cloak-main | `P19e` (`ws5_cached_20261219_012043_497_p31560`) | `-33` (`0` reg) | `-108` (`0` reg) | `-61` (`0` reg) | `-0.005` (`0` reg) | `-19` (`0` reg) | `-30` | `0` | `-4` | `-0.593` | `0 / 851 / 2 / 2` |
+
+**Takeaway:** `P19d` (`global_a_w`) kept peak stretch down on Gorget (`-0.100`), Steel (`-1.338`, `pen_max +0.044`), and Cloak (`-0.328`), with fewer spikes on all 4 shapes. `P19e` (`uniform_w_global_pos`) gave zero clearance/spike regressions on Cloak-main (`worst_edge -0.593`), massive distortion drops on Steel (`folds -405`, `spikes -261`, `stretch_e -308`), and `-107` `mid_cross` (`0` reg) on Blades, but still leaked `pen_max +1.732` on Steel and `+0.959` `worst_edge` on Gorget. Every trial still hit `tier3_suppressed` (`2–5` sliders) because `calibrate_stacked_stress_pose` allocates `residual_push` to `BVoreL`/`BVoreR`/belly Tier-3 sliders that `materialize()` discards. Next: `P19f` (`uniform_w`, `exclude_tier3=True`) and `P19g` (`global_a_w`, `exclude_tier3=True`).
+
+
 
