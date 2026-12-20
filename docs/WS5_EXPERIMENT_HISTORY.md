@@ -945,7 +945,11 @@ Fit `44` eligible authored sliders (`rank=5`, `pin=("BustierXL@0",)`) to all 27 
 - **`PlusOnBaphomet@1`**: `conf 44→35`, `poke 51→26`, `spk 0→0`, `fold 24→7`, `ws=5.92u`.
 - Stretch remains inherited (`stretch_over_4.0=19`). Next: **`P21f-zext`** (`P18c`-style witness push on `PlusOnBaphomet@1`).
 
+### `P21f-zext` witness push on `PlusOnBaphomet@1` (`Cloak-main`, `106.601s`)
 
-
-
-
+Applied `P18c`-style `witness_direction`/`witness_shift` on `PlusOnBaphomet@1` (`steps 1, 2, 4, 8`) on top of `P21e-zext` (`p21f_witness_4.osd`, `sha=ffa0cc907071`, `selected=step_4`, `fields=44`, `rank=5`, `bleed_lock=25`). `tests/test_solver_v2.py` also confirmed passing on Windows (`test fine`).
+- **`passed=16/27`** (up from `13/27`). Step plateau: `s1:p=15,pl=14/11,nf=15,spk=0 | s2:p=16,pl=3/7,nf=4,spk=0 | s4:p=16,pl=1/4,nf=2,spk=0 | s8:p=16,pl=1/4,nf=2,spk=0`.
+- **`PlusOnBaphomet@1`** (`BodySlide_kQTrtbVHKH_b7107bdc.png` giant chest-arch pose): **`conf 44→1`**, **`poke 51→4`**, `spk 0→0`, `fold 24→7`, `ws=5.89u`.
+- **`WinterOnBustierExact@1`**: **`conf 4→2`** (floor only), **`poke 2→0`**, **`spk 4→0`**, `fold 37→11`, `ws=6.35u`.
+- Across **all 27 poses**: `pen_confirmed 365→40` (`-325`; `rest_tri_bleed=38`, **`non_floor_v=2`**), `pen_tris 1163→156` (`-1007`, **`non_floor_tri=0`**), **`body_poke 244→4` (`-240`)**, **`spike_verts 35→0`**, **`fold_tris 563→144` (`-419`, `-74.4%`)**, `stretch_over_4.0=19`.
+- Remaining 11 failing poses start with `BustierXL@0, BustierXL@0.2, BustierXL@0.3, BustierXL@0.4 (+7 more)`. Visual clearance proof candidate (NOT production due to inherited stretch `> 4.0u`).

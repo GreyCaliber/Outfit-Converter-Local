@@ -17,7 +17,7 @@ def main():
     path = ROOT / ".dv_bench" / "runs" / args.cached_run / "screening.json"
     report = json.loads(path.read_text(encoding="utf-8"))
     trial_name = args.trial or next(
-        (k for k in report["trials"] if k.startswith(("P21b-", "P21a-"))),
+        (k for k in report["trials"] if k.startswith(("P21f-", "P21e-", "P21d-", "P21c-", "P21b-", "P21a-"))),
         next(iter(report["trials"])),
     )
     trial = report["trials"][trial_name]
@@ -27,18 +27,21 @@ def main():
     for key in trial.get("failing_poses", []):
         row = poses[key]
         base = row["baseline"]
-        mode = row["modes"]["coupled"]
-        best = mode["best"]
-        att = mode["attempts"][best]
-        score = att["score"]
-        issues = att["failures"]
+        if "modes" in row:
+            mode = row["modes"]["coupled"]
+            best = mode["best"]
+            att = mode["attempts"][best]
+            score, issues, rms = att["score"], att["failures"], att["rms"]
+        else:
+            best = trial.get("selected_step", "fit")
+            score, issues, rms = row["score"], row["failures"], row["rms"]
         deltas = []
         for iss in issues:
             if iss in base and iss in score:
                 deltas.append(f"{iss}({base[iss]:.4g}->{score[iss]:.4g})")
             else:
                 deltas.append(iss)
-        lines.append(f"  {key:<26} {best:<14} {att['rms']:>6.3f}  {', '.join(deltas)}")
+        lines.append(f"  {key:<26} {best:<14} {rms:>6.3f}  {', '.join(deltas)}")
     print("\n".join(lines), flush=True)
 
 
