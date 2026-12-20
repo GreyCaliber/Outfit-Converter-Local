@@ -5,6 +5,12 @@ Read next: [R1–R7 & invariants](Readme.md#4-hard-ground-rules--agent-disciplin
 
 ## 1. TL;DR
 
+**Retargeting Step 4 passed its energy checks.** Synthetic shape and bending terms responded to shear and a hinge bend, with negligible cost under rigid motion. Gorget's decoded stretch witness had 618 active contact samples at BustierXL 1.0. All 617 predicted-outward samples with stable nearest triangles improved in a small diagnostic step. Step 5 can reuse these energy terms with refreshed witnesses in shared slider coordinates. See [results and command](docs/WS5_RETARGETING_PLAN.md#4-check-the-deformation-energy-on-a-single-pose).
+
+**Retargeting Step 3 rejected the tested transport and authored treatments.** All six cached pre-stress controls reproduced. RBF removed eight net spike occurrences and created 48 at new pose-vertex pairs. Authored reconstruction removed 1,002 net but added 17,096 body-poke occurrences. All treatments regressed five shapes. Keep H9b. See [Step 3 results and commands](docs/WS5_RETARGETING_PLAN.md#3-test-smooth-transport-and-authored-reconstruction-separately).
+
+**Retargeting Steps 1 and 2.** Both Gorget disk-anchored arms are blocked at 4u. The earlier shared-slider arm passed stretch after OSD decoding across 27 guards, 20 midpoints and 40 quarter-points, with individual-slider smear regressions. The armor trace joined all 305 target edges. Captured authored inputs alone recreate 875 Blades and 861 Steel over-limit edge occurrences. See [the feasibility and source results](docs/WS5_RETARGETING_PLAN.md) before choosing the smooth-transport and authored-reconstruction controls.
+
 **Rewrite planning.** The [retargeting plan](docs/WS5_RETARGETING_PLAN.md) proposes testing shared-slider stretch feasibility on Gorget first. The archived geometry audit found fixed over-limit edges in 22/27 Blades guards and 27/27 Steel guards. Trace these back to the pristine source before investing in another armor correction. See [movement limits](docs/WS5_EXPERIMENT_HISTORY.md#retargeting-movement-limits).
 
 **Local stress redistribution rejected.** Six verified captures reduced retained stress additions from 1,004 to 886 spikes and 6,424 to 6,122 folds. Only Steel improved these counts, with 114 lost spike repairs and body poke regressions in 12 poses. Keep H9b. The read-only Outfit Studio triage JSON is under `.dv_bench/runs/ws5_fallback_triage_f77997/`. See [results and commands](docs/WS5_EXPERIMENT_HISTORY.md#six-shape-local-stress-redistribution-screen).

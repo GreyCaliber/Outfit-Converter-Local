@@ -27,22 +27,42 @@ python -X utf8 .dv_bench/runs/ws5_retarget_plan_fc83f87/inspect_limits.py
 
 ## Make the next decision before building a new solver
 
-### 1. Test whether the output format can represent a compliant Gorget
+Run the Gorget feasibility audit and the armor source audit in parallel. Each can resolve a separate design decision using existing captures. Keep one hypothesis per run and report missing source observations explicitly.
+
+The armor audit tracked 220 Blades edges and 85 Steel edges that are protected and over-limit on disk. Across all guards, authored input alone crossed the limit in 875 of 2,067 Blades edge occurrences and 861 of 1,358 Steel occurrences. The authored-plus-fixed snapshot crossed first in 903 and 867 occurrences respectively. `BreastsNewSH` was the largest absolute projected source contribution in 834 and 713 of those occurrences. These results motivate the authored-field arm of Step 3. The generated-entry snapshot uses the conform output as a proxy for the unobserved entry of `BreastsNewSHSymmetry` on both shapes and `Giant belly up` on Steel. Use those rows to guide a follow-up capture. Outfit Studio exposure still needs visual review.
+
+### 1. Separate movement limits from shared-slider feasibility on Gorget
 
 Gorget has 44 eligible slider fields, yet the matrix of signed weights across the 27 guards has rank six. All six shapes have this rank in the captured panel. Per-row eligibility and pose pins can reduce it further. A different vertex fit at each pose can easily demand motions outside the shared slider space. P16b6 and P18a demonstrated the loss when independently passing Gorget poses were fitted back to sliders. See the [shared fit results](WS5_EXPERIMENT_HISTORY.md#p18a-shared-gorget-slider-fit).
 
-**One paired diagnostic.** Use the same protected Gorget geometry and 27 guards in both arms. First allow independent per-pose motion. Then require every displacement to come from one set of eligible, existing slider rows at the true signed weights. Keep the 3u peak, 0.75u shape RMS, per-slider bounds where applicable, X protections, seam and tube equality, fixed fields and Tier 3 isolation. Use the current H9b disk output as the movement reference in both arms.
+**Two paired diagnostics.** Use the same 27 signed guards, topology, locked coordinates, X protections, seam and tube equalities, fixed fields and Tier 3 isolation. Compare an independent XYZ relaxation against one set of eligible shared deltas within each row. Record absolute protected values and any baseline conflicts before solving.
+
+| Movement reference for editable rows | Independent XYZ per guard | Shared slider fields |
+|---|---|---|
+| A. Decoded H9b disk | Can geometry reach 4u under the existing repair budget? | Can the current repair path express that geometry? |
+| B. Completed pre-stress fields | Does the earlier reference admit an edge-feasible shape? | Can the earlier reference support an edge-feasible shared fit? |
+
+Use the same 3u peak and 0.75u shape RMS on editable motion relative to each row's own reference. In B, measure distance to H9b separately and retain the existing production gates for any adoption decision. Use the completed pre-stress fields with the correct fixed context. A bare rest mesh omits the signed garment motion and would give a misleadingly easy stretch test. The pre-stress snapshot already includes conform and limiting, so success or failure there describes that snapshot. Compare the actual source branch separately once its fields are available.
+
+If only the shared arm fails, rerun its relaxation with slider coefficient bounds removed, then with an unrestricted eligible support pattern, changing one restriction at a time. Keep protected coordinates, the same pose-space movement limits and the true signed weights. Report the effective rank for each support pattern, including any pins. If needed, remove the reference-relative travel limits in **both** corresponding diagnostic arms to isolate the effect of that budget. An unrestricted travel result is evidence about representability only. Verify any apparently trivial solution still meets the prescribed fixed motion and boundary conditions.
 
 Minimize the maximum nonnegative excess over the allowed edge lengths. The edge, peak and RMS limits are convex norm constraints. This is a small, falsifiable question before adding nonconvex contact or rotation terms. Use sparse supporting-plane cuts with the existing HiGHS path or a second-order cone solver. Begin with violated edges, include their full connected support, then check every active edge and add omitted violations. For sparse rows, build the signed basis per support pattern. Keep original coefficient bounds in the model. A limited patch can yield a candidate but cannot certify whole-shape impossibility.
 
-Report the best feasible upper bound, a validated lower bound, limiting edge IDs, movement and residuals. A failed optimizer, timeout or unverified certificate is inconclusive. A positive lower bound beyond numerical tolerance on a valid relaxation rules out the formulation. A candidate with zero excess must reproduce on decoded OSD before advancing. Check intermediate poses for overshoot and individual sliders for distortion. Use Blades, Steel and Cloak-main as known failure controls and the two zero-stretch shapes as identity controls.
+Report the best feasible upper bound, a validated lower bound, limiting edge IDs, movement and residuals. A failed optimizer, timeout or unverified certificate is inconclusive. A positive lower bound beyond numerical tolerance on a valid relaxation rules out that specific formulation. Verify a passing shared fit on decoded OSD before advancing. Record floating-point feasibility and codec losses separately. Check intermediate poses for overshoot and individual sliders for distortion. Use Blades, Steel and Cloak-main as known failure controls for A and the two zero-stretch shapes as identity controls.
 
 | Result | Decision |
 |---|---|
 | Independent poses fail with a certificate | Investigate protected source geometry and movement budget first. |
-| Independent passes, shared fit fails with a certificate | Locate the conflicting pose weights and eligible rows. Treat changing the runtime representation as a separate owner decision. |
-| Both pass | Use the shared solution as a starting point for the contact-aware fit below. |
+| A fails, B passes under the same parameterization | The movement reference affects feasibility. Follow the earlier source path and report distance from H9b. |
+| Independent passes, shared fit fails with a certificate | Isolate coefficient limits, sparse support and the shared column space with the relaxations above. The rank count alone cannot identify the cause. |
+| Both pass in one row | Use that shared solution to initialize a contact-aware trial. Stretch feasibility alone establishes no clearance or design-quality result. |
 | Numerical uncertainty | Report the gap and identify the unresolved constraint. Avoid claiming infeasibility. |
+
+### Gorget feasibility result
+
+Both disk-anchored arms have a lower bound of 0.64551u excess over the 4u edge gate, after subtracting the 0.0001u encoding margin. Both earlier-anchor arms reach the stretch gate. The earlier reference uses completed pre-stress values on editable, supported coordinates and H9b values otherwise. Retain the H9b `BreastCenterBig` block when the earlier payload is empty. Exclude `7B Lower` and `SternumHeight` because their captured disk blocks have no encodable rows.
+
+The earlier shared arm used 1.056u peak and 0.083u shape RMS from that reference, with a maximum per-slider row norm of 0.302u. After OSD decoding, peak stretch was 3.999905u over 27 guards, 3.878323u over 20 midpoints and 3.939105u over 40 quarter-points. It added two individual-slider smear triangles for `BreastsSmall` and five for `SSBBW UltKir body`. Locked field rows were exact and frozen X drift was below 0.00000005u. This is a stretch feasibility witness and a starting point for a future shape fit. Adoption requires clearance, individual-slider geometry and visual validation.
 
 ### 2. Trace the armor failures to their earliest source
 
@@ -52,14 +72,71 @@ For every invariant over-limit edge, join original vertex IDs to the pristine au
 * If the pristine authored stack already exceeds the gate on immutable vertices, preserve the source and flag those edges for an authoring pass on a working copy. Include the shape, vertex pair, slider and weights. Recheck the edited source through the full stack. A source correction or an explicitly approved change in representation is required where the geometry is fixed.
 * If an apparent failure is hidden lining or an intentional overlap, keep the Judge result and attach the visual evidence for owner review. Visibility exceptions belong to the existing human gate.
 
-### 3. Replace sequential corrections with garment retargeting
+### 3. Test smooth transport and authored reconstruction separately
+
+Use the armor attribution to select eligible authored fields in advance. Compare local radial basis function (RBF) transport with current reference transport on the six captures wherever the input data permit matched comparisons. Use rest normals and surface connectivity to avoid blending opposing surfaces across a crease. Use side restrictions where anatomy supports them, with continuity checks at the midline, existing bridge exemptions and a deterministic fallback for poorly supported neighborhoods. Preserve all R7 protections.
+
+| Transport | Current authored handling | Reconstruct eligible authored fields using original deltas as a soft prior |
+|---|---|---|
+| Current | Replay control | Isolate authored reconstruction |
+| Local RBF | Isolate generated transport | Test the combined treatment |
+
+Run paired comparisons along one axis at a time. Preserve the same posed body, eligibility, collision handling and limiter settings. Verify the current control before interpreting effects. Missing original blocks or pre-push transport must be captured where needed. Compare pre-stress spikes, folds and stretch at the same stage and guard. Include body coverage, contact, reverse poke, and displacement from intended anchors so a garment that barely follows the body cannot win. Advance a treatment only when target gains survive these checks and controls stay clean.
+
+The first cached screen uses a 3u compact Wendland kernel for generated reference transport, rest-normal alignment, side weighting and fallback to the original binding where local support is sparse. It retains the original rotation-offset term. The authored arm regularizes the pristine eligible `Breasts` and `BreastsNewSH` deltas on connected same-side garment edges with a fidelity term. Both arms rerun the captured conform and stretch limiter and apply the existing protected and sparse support masks. Each of the six shapes uses the same 27 signed guards across four variants. The combined arm uses both independent field changes in the same pose. Judge 1.4 floating-vertex counts serve as a coverage proxy. Silhouette remains a visual check.
+
+| Variant | Pre-stress spikes | New spike occurrences | Folds | Body-poke occurrences |
+|---|---:|---:|---:|---:|
+| Current | 4,360 | 0 | 8,822 | 27,035 |
+| Generated RBF | 4,352 | 48 | 8,835 | 26,188 |
+| Authored reconstruction | 3,358 | 246 | 8,299 | 44,131 |
+| Combined | 3,360 | 245 | 8,426 | 44,978 |
+
+All archived current scores reproduced, all compared field controls matched exactly, and locked vertices had zero movement. Every treatment triggered per-guard regressions on five shapes, including smear on S2. The authored arm lowered peak stretch on Gorget and Cloak-main, and cut Steel spikes from 2,757 to 1,893. On Steel it also increased body-poke occurrences from 23,931 to 35,797. Combining the treatments moved Steel poke further to 36,332. These are measured tradeoffs at the pre-stress stage. Reject all three treatments and retain H9b. None qualified for stress replay or visual validation. A later fit would need to include contact and shape together to preserve the geometry gains.
+
+```powershell
+$cases = [ordered]@{
+    blades = '051916_767_p34260'
+    steel = '052814_726_p29940'
+    gorget = '004511_939_p34188'
+    cloak_main = '004318_654_p10968'
+    cloak_upper = '053753_634_p36420'
+    s2 = '004701_929_p13688'
+}
+New-Item -ItemType Directory -Force .dv_bench/runs/ws5_retarget_step_3 | Out-Null
+foreach ($shape in $cases.Keys) {
+    python -X utf8 tools/ws5_transport_screen.py ".dv_bench/runs/ws5_probe_20261220_$($cases[$shape])" --output ".dv_bench/runs/ws5_retarget_step_3/$shape.json"
+}
+```
+
+### 4. Check the deformation energy on a single pose
+
+Use a small synthetic panel and one Gorget pose to verify that rigid motion has negligible shape cost, shear and bending have the intended penalties, and contact gradients point outward. Reuse the same energy and derivative routines in the shared solve. End this check once the terms behave correctly. A per-pose optimizer is unnecessary here.
+
+The synthetic panel passed. Rigid movement was below `2e-31` in both energies. Planar shear had a shape cost of 0.05125 with zero bending cost. A hinge bend had a bending cost of 0.17466 with negligible shape cost. The largest directional derivative error, scaled by the larger of one and the derivative magnitudes, was `1.21e-6` across the synthetic and cached checks.
+
+At Gorget `BustierXL@1`, the decoded stretch witness lowered ARAP energy from 795.27 to 397.02 and reached the 4u edge limit. On 5,746 eligible vertex, edge and face samples, its one-sided contact energy was 347.35280 against H9b's 0.00168. A small outward diagnostic step with the hard and X locks applied lowered it to 346.97932. All 617 predicted-outward active samples with stable nearest triangles improved. One changed its nearest triangle. The contact derivative is for a fixed witness model. Refresh the body queries after each trial direction and recheck both contact directions and all protection constraints in the shared solve. The measured contact cost is a diagnostic on one pose. It is separate from Judge 1.4 body poke and a full acceptance check.
+
+```powershell
+New-Item -ItemType Directory -Force .dv_bench/runs/ws5_retarget_step_4 | Out-Null
+python -X utf8 tools/ws5_retarget_energy_check.py .dv_bench/runs/ws5_probe_20261220_004511_939_p34188 .dv_bench/runs/ws5_retarget_steps_1_2/pre_stress_shared.osd --output .dv_bench/runs/ws5_retarget_step_4/energy.json
+```
+
+### 5. Optimize directly in shared slider coordinates
 
 **Architecture.** Branch after pristine block decoding and reference binding, before the authored upgrade at [Converter.py](../Converter.py#L976). Keep the original conversion as a complete per-shape fallback and comparison. The candidate produces one final set of editable deltas through the current sparse OSD path. Running the old stress redistribution again on a successful candidate would invalidate the fitted geometry.
 
-* **Garment shape.** Use the source mesh and reliable low-load fits to define local frames and detail. Let a connected panel translate, rotate and expand smoothly around the body. Penalize local shear, bending and abrupt scale changes. Give trim and rivets higher shape-preservation weight from mesh evidence. Preserve rigid charms, knots, seams, tubes, rims and tucked regions under R7. Test one common material model first.
+* **Garment shape.** Use the source mesh and reliable low-load fits to define local frames and detail. Let a connected panel translate, rotate and expand smoothly around the body. Penalize local shear, bending and abrupt scale changes. Expose per-component stiffness from the start, with a single default for the first Gorget trial. Test variation by component separately using mesh evidence, including plates, trim and fabric. Preserve rigid charms, knots, seams, tubes, rims and tucked regions under R7.
 * **Shared output.** For each pose evaluate `rest + fixed contribution + Σ signed_weight × editable_delta`. Use low-rank pose coordinates for speed while enforcing constraints in the original slider fields. Fit the two stacked sweeps simultaneously, with the exact endpoints, standalone Plus and independent Tier 3 checks. Preserve the authored fields as design references. Editing is limited to eligible rows.
 * **Contact.** Start at low load and gradually introduce the full signed stack. Existing penetrations require a recovery step with explicit slack. Constrain both garment-to-body contacts and body-to-garment poke witnesses, including triangle interiors and near-switching body faces. Refresh witnesses after every trial. A rejected direction adds its new contact, spike or strain constraints to the next solve. Recompute the direction inside a smaller trust region. Scalar backtracking alone failed in the [joint armor test](WS5_EXPERIMENT_HISTORY.md#joint-armor-spike-screen).
-* **Acceptance.** Check actual signed distances, reverse poke, new spike and fold IDs, corner spikes, smear, compression and silhouette on each iteration. Check the decoded candidate on 27 guards, 20 midpoints, 40 quarter-points and individual changed sliders. Test determinism twice, protected fields, peak and RMS travel, 4u stretch and the full existing relative gates. Reject failed shapes independently. Runtime target is at most 2× H9b, with a 1.5 GB soft target per worker.
+* **Early checks.** Include the midpoint and quarter-point schedules from the first shared iteration. Seed BustierXL 0.925 as a regression case. Check actual signed distances, reverse poke, new spike and fold IDs, corner spikes, smear, compression and silhouette. Feed failing pose and triangle IDs back into the next constrained direction.
+* **Locked contact floor.** Keep raw Judge 1.4 counts. Recompute the [P21 floor mask](../tools/ws5_floor_gate.py#L57) for the exact geometry and reference. Extend its guard lookup to each interpolated schedule with its own H9b baseline before using it there. Report floor and non-floor hits separately. Require exact locked coordinates, zero new or worsened contact, no new implicated triangle IDs, and the existing body-poke and geometry checks. The historical 54 witnesses describe those tested endpoints only. Any change to production acceptance still requires owner approval.
+
+### 6. Verify the exported result
+
+Check decoded OSD on 27 guards, 20 midpoints, 40 quarter-points and individual changed sliders. Test determinism twice, protected fields, peak and RMS travel, 4u stretch and the full existing relative gates. Reject failed shapes independently. Runtime target is at most 2× H9b, with a 1.5 GB soft target per worker.
+
+### 7. Validate native output and visual quality
 
 **First visual milestone.** On Gorget, preserve P18j's owner-confirmed Plus clearance and demonstrate materially improved Winter center-panel proportions, rivets and lower tips at the same camera and load. Record H9b, P18j and candidate measurements. If the shared formulation cannot achieve that with the current protections, stop expanding the rewrite. On success continue to Cloak-main and the two armor canaries through the source decisions above. Use the P20 controls, Compare v2, pack sweep and owner visual approval before adoption.
 
