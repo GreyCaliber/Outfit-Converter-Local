@@ -14,7 +14,64 @@ from ws5_retarget_shared import geometry
 from ws5_spike_relax import midpoints
 
 
-def audit(probe, state, sg, panel, names, seed, decoded):
+def supported_pre_stress(state, morph, context, names):
+    """Reconstruct the Step 1 reference and identify encodable disk fields."""
+    locked, freeze = context[8:10]
+    cloth = state["cloth"]
+    disk, pre = cloth["fields"], state["completed_pre"]
+    supported = dict(disk)
+
+    def has_payload(field):
+        local = morph.apply_xf_deltas(field, cloth["xf"], invert=True)
+        return bool(len(morph.sparse_osd_from_dense(local)[0]))
+
+    encodable = []
+    for name in names:
+        if not has_payload(disk[name]):
+            continue
+        encodable.append(name)
+        field = pre[name].copy()
+        field[locked] = disk[name][locked]
+        field[freeze, 0] = disk[name][freeze, 0]
+        field[~np.any(disk[name] != 0, axis=1)] = 0.
+        if has_payload(field):
+            supported[name] = field
+
+    return supported, encodable
+
+
+def pre_stress_travel(state, probe, context, panel, names, solutions):
+    """Compare the complete capture and the Step 1 supported reference without changing gates."""
+    sg, morph = context[0], probe.MorphEngine
+    supported, _ = supported_pre_stress(state, morph, context, names)
+    pre = state["completed_pre"]
+
+    def posed(fields):
+        return np.array([sg.verts + morph.stack_weighted_deltas(fields, g["weights"], sg.verts)
+                         for g in panel], dtype=float)
+
+    report = {}
+    for label, reference in (("completed_pre", pre), ("step_1_supported", supported)):
+        origin = posed(reference)
+        results = {}
+        for name, fields in solutions.items():
+            distances = np.linalg.norm(posed(fields) - origin, axis=2)
+            peaks = distances.max(axis=1)
+            rms = np.sqrt(np.mean(distances**2, axis=1))
+            worst = peaks.argmax()
+            failed = (peaks > feasibility.MAX_MOVE) | (rms > feasibility.MAX_RMS)
+            results[name] = dict(
+                peak=float(peaks[worst]), rms=float(rms.max()), peak_pose=panel[worst]["pose_key"],
+                peak_vertex=int(distances[worst].argmax()), over_peak=int((peaks > feasibility.MAX_MOVE).sum()),
+                over_rms=int((rms > feasibility.MAX_RMS).sum()), failed=int(failed.sum()),
+                poses={g["pose_key"]: dict(peak=float(peaks[i]), rms=float(rms[i]),
+                                           vertex=int(distances[i].argmax()))
+                       for i, g in enumerate(panel)})
+        report[label] = results
+    return report
+
+
+def audit(probe, state, sg, panel, names, seed, decoded, *, seed_label="p18j"):
     disk = state["cloth"]["fields"]
     if not set(names) <= set(fit.eligible_fields(state, state["capture"]["guards"])):
         raise ValueError("Ineligible editable fields")
@@ -26,7 +83,7 @@ def audit(probe, state, sg, panel, names, seed, decoded):
     u, v = m.unique_edges(tris)
     valid = m.tri_areas(rest, tris) > m.TRI_MIN_AREA
     report = dict(fixed_fields_exact=fixed)
-    for label, reference in (("h9b", disk), ("p18j", seed)):
+    for label, reference in (("h9b", disk), (seed_label, seed)):
         poses, sliders = {}, {}
         totals = dict(spike=0, fold=0, smear=0, crush=0)
         for p in panel:
@@ -58,7 +115,7 @@ def audit(probe, state, sg, panel, names, seed, decoded):
     report["reference_checks_pass"] = bool(fixed and all(
         not report[label + "_travel"]["failed_poses"]
         and not any(report[label + "_geometry"]["new_occurrences"].values())
-        and not report[label + "_geometry"]["slider_regressions"] for label in ("h9b", "p18j")))
+        and not report[label + "_geometry"]["slider_regressions"] for label in ("h9b", seed_label)))
     return report
 
 
@@ -73,7 +130,8 @@ if __name__ == "__main__":
     probe = ws5_cached.load_probe()
     identity, raw = cache.read_bundle(args.capture / "replay_cache")
     state = cache.restore(raw, probe)
-    sg = feasibility.pose_context(state, probe)[0]
+    context = feasibility.pose_context(state, probe)
+    sg = context[0]
     guards = state["capture"]["guards"]
     panel = [*guards, *midpoints(guards), *midpoints(guards, (.25, .75))]
     names = list(probe.MorphEngine.read_osd(str(args.seed))[1])
@@ -82,13 +140,16 @@ if __name__ == "__main__":
                                  state["cloth"]["xf"], probe.MorphEngine, path)
     seed = decode(args.seed)
     reports = {}
+    solutions = {"h9b": state["cloth"]["fields"], "p18j": seed}
     args.output.parent.mkdir(parents=True, exist_ok=True)
     for artifact in args.artifacts:
-        result = audit(probe, state, sg, panel, names, seed, decode(artifact))
+        solutions[str(artifact)] = decode(artifact)
+        result = audit(probe, state, sg, panel, names, seed, solutions[str(artifact)])
         reports[str(artifact)] = result
         travel = result["h9b_travel"]
         print(f"{artifact.name}  H9b peak {travel['peak']:.5f}u  RMS {travel['rms']:.5f}u  "
               f"over budget {len(travel['failed_poses'])}", flush=True)
-    args.output.write_text(json.dumps(dict(capture=identity["run"], artifacts=reports,
+    travel = pre_stress_travel(state, probe, context, panel, names, solutions)
+    args.output.write_text(json.dumps(dict(capture=identity["run"], artifacts=reports, pre_stress_travel=travel,
                                            seconds=perf_counter()-started), indent=2, allow_nan=False),
                            encoding="utf-8")

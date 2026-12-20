@@ -5,6 +5,14 @@ Read next: [R1–R7 & invariants](Readme.md#4-hard-ground-rules--agent-disciplin
 
 ## 1. TL;DR
 
+**Local recovery steps improved both cached fits.** Gorget decoded at 4.341u and 267 body pokes. Cloak-main decoded at 4.110u and 1,017 body pokes. Both still fail clearance, stretch and H9b travel. See [results and commands](docs/WS5_RETARGETING_PLAN.md#local-step-sizes-under-the-stretch-limits).
+
+**Stretch-constrained clearance recovery tested.** The decoded Gorget fit reduced peak stretch from 5.463u to 4.603u and body pokes from 1,819 to 620. Cloak-main finished at 5.378u and 2,829 body pokes after a tangency retry and shape step. Both still failed clearance, stretch and H9b travel. Keep H9b. See [the follow-up results](docs/WS5_RETARGETING_PLAN.md#preserve-stretch-limits-during-automatic-recovery).
+
+**Automated clearance recovery tested without P18j.** Recovery reduced body pokes from 1,819 to 303 on Gorget and 3,188 to 576 on Cloak-main, but increased peak stretch to 7.557u and 9.244u. Both shape proposals traded clearance for stretch. Keep H9b. See [commands and cached results](docs/WS5_RETARGETING_PLAN.md#automated-clearance-first-cache-trial).
+
+**Buffered Gorget preview reviewed.** The owner supplied Plus, Winter and Smaller 1 views of the same preview. Plus covers the H9b skin wedge and Winter shows a shorter panel. Switching to completed pre-stress still fails the 3u/0.75u budget in 66/87 poses. The peak at vertex 1803 is inherited from P18j. See [measurements and command](docs/WS5_RETARGETING_PLAN.md#buffered-gorget-preview-and-movement-references).
+
 **The H9b travel audit rejects the buffered Gorget repair.** Its 4.730509u peak at `BustierXL@1` vertex 1249 exceeds the 3u limit. Travel failed on 22 poses. The original clearance and stretch result remains valid for those two metrics. Slider geometry regressed on six sliders versus P18j and nine versus H9b. Keep H9b. See [audit and reproduction](docs/WS5_RETARGETING_PLAN.md#h9b-and-p18j-reference-audit).
 
 **The local Gorget shape repair preserved clearance and stretch.** The buffered decoded result had zero contact and spikes, 3.998820u peak stretch, and 446 new pose-level geometry occurrences versus 724 in the joint control, measured against P18j. Individual-slider defect occurrences grew from six to ten, so the geometry gate still failed. Keep H9b. See [results and command](docs/WS5_RETARGETING_PLAN.md#local-shape-repair-with-clearance-and-stretch-held).

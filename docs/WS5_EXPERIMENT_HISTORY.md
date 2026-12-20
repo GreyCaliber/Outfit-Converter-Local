@@ -1592,3 +1592,19 @@ A local repair of the decoded joint fit used shared slider rows with clearance a
 ### Gorget H9b travel and geometry audit
 
 The archived buffered fit passed contact and stretch but failed H9b travel at 22 poses and introduced geometry defects against both H9b and P18j. The stricter repair rerun also failed. See [the reference audit](WS5_RETARGETING_PLAN.md#h9b-and-p18j-reference-audit) and `.dv_bench/runs/ws5_retarget_audit/`. The archived Step 5 trace accepted all five steps and never exercised its rejected-gradient heuristic. The historical gradient driver now halves the trial radius on rejection, rejects collapsed trial geometry and conservatively fails unresolved adaptive triangle hits.
+
+### Buffered Gorget preview and movement references
+
+The owner preview matches the buffered OSD digest. The three supplied views support continued investigation. A cached audit (~6 seconds) compared completed pre-stress and Step 1 supported motion across 87 poses. Both references reject the preview in 66 poses under existing thresholds. See [measurements and command](WS5_RETARGETING_PLAN.md#buffered-gorget-preview-and-movement-references).
+
+### Automated clearance recovery from supported pre-stress
+
+The seedless path used the archived Gorget and Cloak-main caches and no P18j fields. Per-vertex capped recovery lowered body-poke counts by roughly 83% and 82% across 87 poses, with higher stretch and new spikes. A separate LP reduced stretch at the cost of new contact witnesses. See [results and commands](WS5_RETARGETING_PLAN.md#automated-clearance-first-cache-trial).
+
+### Stretch-constrained automatic clearance recovery
+
+Holding an exact length envelope during four recovery updates reversed Gorget's prior stretch increase and lowered its body-poke count. Cloak-main accepted small updates after tightening the blocking tangent planes. Its later shape step reduced stretch and contact further. Both decoded outputs failed production gates. See [measurements and commands](WS5_RETARGETING_PLAN.md#preserve-stretch-limits-during-automatic-recovery).
+
+### Local steps for stretch-constrained clearance recovery
+
+Independent vertices and coupled groups extended their feasible directions within exact incident edge bounds. This improved both decoded candidates relative to the common step but neither passed production checks. See [cached results and commands](WS5_RETARGETING_PLAN.md#local-step-sizes-under-the-stretch-limits).

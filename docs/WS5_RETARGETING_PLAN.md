@@ -206,6 +206,67 @@ $root = '.dv_bench/runs'
 python -X utf8 tools/ws5_retarget_audit.py "$root/ws5_probe_20261220_004511_939_p34188" "$root/ws5_cached_20261218_183248_375_p26004/smear_0.25.osd" "$root/ws5_retarget_clearance_start/refined/p18j_diagnostic.osd" "$root/ws5_retarget_geometry_repair/buffered/diagnostic_2.osd" "$root/ws5_retarget_geometry_repair/buffered/diagnostic_1.osd" --output "$root/ws5_retarget_audit/references.json"
 ```
 
+#### Buffered Gorget preview and movement references
+
+The owner's preview run `ws5_probe_20261220_173507_694_p20008` recorded the SHA-256 of the archived buffered `diagnostic_2.osd` and reported zero confirmed contact, spikes and over-limit guards across 27 poses. The three owner screenshots show the same preview. In Plus (`IEZGRoLZza`), the central triangular opening visible in H9b is covered. In Winter (`cQHaCbFndN`), the lower center panel looks shorter relative to the collar and the left tip still hangs lower. Framing differs from archived shots. Smaller 1 at 100% (`Bo5lEOCWVC`) looks clean at full-body scale. This scale leaves localized triangle defects unresolved. The WinterOnBustier guard measured 3.798912u, and the maximum 3.998820u occurred at BustierXL@1.
+
+Across 87 cached poses the preview reached 6.665934u peak and 0.944783u maximum shape RMS from completed pre-stress. The Step 1 supported reference gave 6.658997u and 0.942145u. Both exceeded the current budget in 66 poses. At BustierXL@1 the pre-stress peak is vertex 1803, identical in P18j and the preview. The H9b-relative peak is at vertex 1249. H9b itself reaches 9.058310u from completed pre-stress. Keep the existing production gate.
+
+```powershell
+$root = '.dv_bench/runs'
+python -X utf8 tools/ws5_retarget_audit.py "$root/ws5_probe_20261220_004511_939_p34188" "$root/ws5_cached_20261218_183248_375_p26004/smear_0.25.osd" "$root/ws5_retarget_geometry_repair/buffered/diagnostic_2.osd" --output "$root/ws5_retarget_audit/preview_travel.json"
+```
+
+#### Automated clearance-first cache trial
+
+Omit the seed OSD to reconstruct the supported pre-stress fields directly from the replay cache. The trial retains disk support, fixed fields, locks and coupling of edited vertices. It refreshes signed-distance and reverse poke witnesses across 87 poses and runs up to eight shared least-squares recovery updates. Each update is capped at 0.6u per vertex and coupled group. A separate local LP tries to reduce stretch from the recovered geometry while preserving contact. Both decoded artifacts are diagnostic.
+
+```powershell
+$env:OPENBLAS_NUM_THREADS = '1'
+$root = '.dv_bench/runs'
+python -X utf8 tools/ws5_retarget_clearance_start.py "$root/ws5_probe_20261220_004511_939_p34188" --output "$root/ws5_retarget_auto/local/gorget.json"
+python -X utf8 tools/ws5_retarget_clearance_start.py "$root/ws5_probe_20261220_004318_654_p10968" --output "$root/ws5_retarget_auto/local/cloak_main.json"
+```
+
+The revised recovery took 318 seconds for Gorget and 358 seconds for Cloak-main. The final contact-first selection in both cases was update eight. The shape proposal reduced pre-codec peak stretch from 7.557u to 6.152u on Gorget and from 9.244u to 7.863u on Cloak-main. Both proposals increased contact witnesses and were rejected before export.
+
+| Shape | Body poke | Confirmed penetration | Peak stretch | Recovery peak / RMS from supported pre-stress | Peak travel from H9b |
+|---|---:|---:|---:|---:|---:|
+| Gorget | 1,819 to 303 | 5,705 to 2,058 | 5.463u to 7.557u | 4.795u / 0.619u | 12.723u |
+| Cloak-main | 3,188 to 576 | 3,667 to 465 | 6.922u to 9.244u | 4.796u / 0.542u | 11.297u |
+
+Both decoded recoveries preserved fixed fields and added zero support rows. Both increased spike counts and failed clearance, stretch and H9b travel. The initial whole-garment step cap reduced body pokes less, to 1,490 and 2,642. Its shape LP used the original coordinate box and returned infeasible. The revised shape step is centered on the recovered fit and both LPs solved with slack.
+
+#### Preserve stretch limits during automatic recovery
+
+The follow-up uses the same seedless pre-stress reference. Four constrained recovery updates use material and reverse-poke witnesses to choose a shared slider direction. The objective also penalizes existing stretch excess. Each edge may reach the larger of its current length and its Judge ceiling. This keeps compliant edges within the gate and prevents growth on already over-limit edges, within a 0.000002u numerical allowance per update. Exact posed lengths are checked after each trial. If a tangent prediction misses the limit, add supporting planes from the trial and solve again before reducing the step. The separate shape attempt and decoded Judge checks then run as before.
+
+```powershell
+$env:OPENBLAS_NUM_THREADS = '1'
+$root = '.dv_bench/runs'
+python -X utf8 tools/ws5_retarget_clearance_start.py "$root/ws5_probe_20261220_004511_939_p34188" --limit-recovery-stretch --output "$root/ws5_retarget_auto/stretch_limited/gorget.json"
+python -X utf8 tools/ws5_retarget_clearance_start.py "$root/ws5_probe_20261220_004318_654_p10968" --limit-recovery-stretch --output "$root/ws5_retarget_auto/stretch_limited/cloak_retry/cloak_main.json"
+```
+
+Gorget accepted all four exact-checked recovery updates. The decoded recovery reduced body poke from 1,819 to 620 and confirmed penetration from 5,705 to 2,184. Peak stretch fell from 5.463u to 4.603u with 1.572u peak movement from the supported starting reference. The shape proposal dropped the in-memory peak to 4.129u but increased contact witnesses from 10,878 to 11,467, so the recovery was selected for decoding. H9b-relative peak travel was 8.422u. The production gates failed.
+
+Cloak-main's first direction failed the exact envelope. A further solve with a 0.00015u inward margin on the blocking tangent planes allowed all four updates. Their step scale was about 0.0096. Recovery reached 6.694u and 3,029 body pokes, from 6.922u and 3,188. The local shape step then lowered decoded stretch to 5.378u and body pokes to 2,829, with 9.377u peak travel from H9b. The production gates failed. Runtime was 224 seconds for Gorget and 273 seconds for the Cloak-main retry. Both decoded outputs retained exact fixed fields and added zero slider rows.
+
+#### Local step sizes under the stretch limits
+
+The follow-up starts from the same globally feasible recovery direction. It visits independent vertices and coupled groups in order of their predicted contribution to the recovery objective. Each group may extend its own step within the 0.6u limit. The permissible extension is computed from the exact incident edge lengths over all 87 poses. One scale applies to every edited slider row in the group. The reconstructed shared-slider trial receives the same full edge check as the original recovery. The independent Judge still scores contact, geometry and stretch after decoding.
+
+```powershell
+$env:OPENBLAS_NUM_THREADS = '1'
+$root = '.dv_bench/runs'
+python -X utf8 tools/ws5_retarget_clearance_start.py "$root/ws5_probe_20261220_004318_654_p10968" --limit-recovery-stretch --local-recovery-step --output "$root/ws5_retarget_auto/local_envelope/cloak_main.json"
+python -X utf8 tools/ws5_retarget_clearance_start.py "$root/ws5_probe_20261220_004511_939_p34188" --limit-recovery-stretch --local-recovery-step --output "$root/ws5_retarget_auto/local_envelope/gorget.json"
+```
+
+The exact-checked group steps improved both cached results over the common-step comparator. The decoded Gorget recovery had 267 body pokes and 4.341u peak stretch, versus 620 and 4.603u in the previous screen. Its shape proposal increased contact witnesses from 5,388 to 5,430 and was rejected. Cloak-main's decoded shape proposal had 1,017 body pokes and 4.110u peak stretch, versus 2,829 and 5.378u in the previous screen. It removed fewer contacts than its in-memory witness count suggests. The Cloak-main shape step added nine body-poke occurrences while reducing confirmed garment penetration from 1,355 to 1,342 relative to its recovery fit.
+
+Both decoded outputs kept fixed fields exact, added zero support rows, and had zero locked or frozen-X drift. Both failed clearance, stretch and H9b travel. There were six over-limit poses on Gorget and three on Cloak-main. Peak H9b travel was 8.163u and 9.059u respectively. Cached runtimes were 220 and 265 seconds.
+
 ### 6. Verify the exported result
 
 Check decoded OSD on 27 guards, 20 midpoints, 40 quarter-points and individual changed sliders. Test determinism twice, protected fields, peak and RMS travel, 4u stretch and the full existing relative gates. Reject failed shapes independently. Runtime target is at most 2× H9b, with a 1.5 GB soft target per worker.

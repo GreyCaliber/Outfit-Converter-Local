@@ -5,10 +5,12 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import numpy as np
+from scipy.sparse import csr_matrix, eye
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import ws5_cached
 from ws5_retarget_audit import audit
+from ws5_retarget_clearance_start import expand_local_step, stretch_limited_step
 from ws5_retarget_geometry_repair import geometry_rows, normals
 
 
@@ -35,6 +37,28 @@ class RetargetAuditTests(unittest.TestCase):
         self.assertAlmostEqual(result["p18j_travel"]["peak"], .3, places=5)
         self.assertEqual(result["h9b_travel"]["failed_poses"], ["guard"])
         self.assertTrue(result["h9b_geometry"]["slider_regressions"]["test"]["stretch_regression"])
+
+    def test_contact_step_respects_existing_and_new_stretch_limits(self):
+        contact = csr_matrix([[0., 0., 0., -1., 0., 0.]])
+        for length in (3.98, 4.2):
+            with self.subTest(length=length):
+                pose = np.array([[[0., 0., 0.], [length, 0., 0.]]])
+                step, info = stretch_limited_step(
+                    eye(6, format="csr"), pose, np.array([0]), np.array([1]),
+                    np.array([4.]), contact, np.array([1.]), .6)
+                self.assertIsNotNone(step, info)
+                trial = pose + step.reshape(pose.shape)
+                self.assertLessEqual(np.linalg.norm(trial[:, 1] - trial[:, 0]), max(4., length) + 2e-6)
+
+    def test_local_step_extends_free_coupled_group_past_blocked_edge(self):
+        pose = np.array([[[0., 0., 0.], [4., 0., 0.], [0., 2., 0.], [1., 2., 0.]]])
+        displacement = np.array([[[0., 0., 0.], [1., 0., 0.], [0., 0., 1.], [0., 0., 1.]]])
+        roots = np.array([0, 1, 2, 2])
+        scale = expand_local_step(
+            pose, displacement, np.array([0, 2]), np.array([1, 3]), np.array([[4., 4.]]),
+            roots, np.array([1, 2]), np.ones(2), -np.ones(2), 0., .6)
+        self.assertLessEqual(scale[0], 2e-6)
+        self.assertAlmostEqual(scale[1], .6)
 
     def test_fold_next_to_posed_sliver_has_no_dihedral_row(self):
         m = self.probe.Metrics
