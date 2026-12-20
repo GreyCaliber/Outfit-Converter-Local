@@ -13,6 +13,7 @@ import ws5_feasibility as feasibility
 import ws5_replay_cache as cache
 import ws5_slider_fit as fit
 from ws5_native_endpoint import dense_grid
+from ws5_retarget_audit import audit
 from ws5_retarget_clearance_start import peak_and_rms
 from ws5_retarget_contact_feasibility import PoseWitnesses, projected_rows
 from ws5_retarget_feasibility import movement_map
@@ -66,6 +67,10 @@ def geometry_rows(m, rest, posed, seed, tris, ids, new, pair_a, pair_b, rest_nor
     fold_ids = np.flatnonzero(new["fold"])
     if len(fold_ids):
         seed_normals, pose_normals = normals(seed[tris]), normals(posed[tris])
+        valid = ((m.tri_areas(rest, tris) > m.TRI_MIN_AREA)
+                 & (m.tri_areas(posed, tris) > 1e-4))
+        valid_pairs = valid[pair_a] & valid[pair_b]
+        pair_a, pair_b = pair_a[valid_pairs], pair_b[valid_pairs]
         before = np.sum(seed_normals[pair_a] * seed_normals[pair_b], axis=1)
         after = np.sum(pose_normals[pair_a] * pose_normals[pair_b], axis=1)
         affected = new["fold"][pair_a] | new["fold"][pair_b]
@@ -130,7 +135,7 @@ def run(probe, folder, p18j, control, control_report, output, *, edge_margin):
     identity, raw = cache.read_bundle(folder / "replay_cache")
     state = cache.restore(raw, probe)
     report_control = json.loads(control_report.read_text(encoding="utf-8"))
-    if not report_control["joint_pass"] or identity["run"] != report_control["capture"]:
+    if not report_control.get("clearance_stretch_pass", report_control["joint_pass"]) or identity["run"] != report_control["capture"]:
         raise ValueError("Expected the passing decoded control report for this capture")
     cloth, body, scoring = state["cloth"], state["body"], state["scoring"]
     m, morph, stack = probe.Metrics, probe.MorphEngine, probe.MorphEngine.stack_weighted_deltas
@@ -139,6 +144,8 @@ def run(probe, folder, p18j, control, control_report, output, *, edge_margin):
     rest, tris, disk = sg.verts.astype(float), sg.tris, cloth["fields"]
     valid = m.tri_areas(rest, tris) > m.TRI_MIN_AREA
     names = list(morph.read_osd(str(control))[1])
+    if not set(names) <= set(fit.eligible_fields(state, state["capture"]["guards"])):
+        raise ValueError("Ineligible repair slider")
     reference = fit.decode_fields(disk, names, state["block_map"], cloth["xf"], morph, p18j)
     fields = fit.decode_fields(disk, names, state["block_map"], cloth["xf"], morph, control)
     guards = state["capture"]["guards"]
@@ -203,7 +210,7 @@ def run(probe, folder, p18j, control, control_report, output, *, edge_margin):
             if i < len(panel):
                 rows, residuals, _, measure = contexts[i].build(pose, pose_ids, pose)
                 hard.append(vstack(rows, format="csr"))
-                hard_gaps.extend([residuals[0] - 1e-5, residuals[1] - 1e-5, residuals[2] + edge_margin])
+                hard_gaps.extend([residuals[0], residuals[1], residuals[2] + edge_margin])
                 info.update(measure)
             else:
                 hard.append(csr_matrix((0, pose.size)))
@@ -263,15 +270,20 @@ def run(probe, folder, p18j, control, control_report, output, *, edge_margin):
                                   for e in errors for group in groups), default=0.)
         out["new_support"] = sum(int((np.any(decoded[n] != 0, axis=1)
                                        & ~np.any(fields[n] != 0, axis=1)).sum()) for n in names)
-        out["joint_pass"] = (out["peak_stretch"] <= 4. and out["contacts"] == 0
+        out.update(audit(probe, state, sg, panel, names, reference, decoded))
+        out["clearance_stretch_pass"] = out["peak_stretch"] <= 4. and out["contacts"] == 0
+        out["joint_pass"] = (out["clearance_stretch_pass"] and out["fixed_fields_exact"]
+                             and out["h9b_travel_pass"]
                              and out["locked_drift"] == 0. and out["frozen_x_drift"] <= 2e-5
                              and out["group_drift"] <= 2e-5 and not out["new_support"]
                              and out["seed_travel"][0] <= feasibility.MAX_MOVE
                              and out["seed_travel"][1] <= feasibility.MAX_RMS)
-        out["geometry_pass"] = not any([*out["pose_geometry"].values(), *out["slider_geometry"].values()])
+        out["geometry_pass"] = all(
+            not any(out[k]["new_occurrences"].values()) and not out[k]["slider_regressions"]
+            for k in ("p18j_geometry", "h9b_geometry"))
         report["candidates"].append(out)
         print(f"Decoded {iteration}  stretch {out['peak_stretch']:.5f}u  contacts {out['contacts']}  "
-              f"new geometry {sum(out['pose_geometry'].values())}+{sum(out['slider_geometry'].values())}",
+              f"H9b travel {out['h9b_travel']['peak']:.4f}u  joint gate {out['joint_pass']}",
               flush=True)
     report["seconds"] = perf_counter() - begun
     output.write_text(json.dumps(report, indent=2, allow_nan=False), encoding="utf-8")

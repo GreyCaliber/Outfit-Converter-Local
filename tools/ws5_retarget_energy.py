@@ -9,10 +9,14 @@ def edge_frames(verts, tris):
     return a, b
 
 
+class DegenerateGeometry(ValueError):
+    """An energy term has an undefined direction at this trial position."""
+
+
 def unit(vectors):
     length = np.linalg.norm(vectors, axis=1, keepdims=True)
     if np.any(length <= 1e-12):
-        raise ValueError("Degenerate edge or triangle in energy evaluation")
+        raise DegenerateGeometry("Degenerate edge or triangle in energy evaluation")
     return vectors / length, length
 
 

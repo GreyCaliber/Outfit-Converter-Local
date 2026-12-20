@@ -13,6 +13,7 @@ import ws5_feasibility as feasibility
 import ws5_replay_cache as cache
 import ws5_slider_fit as fit
 from ws5_native_endpoint import dense_grid
+from ws5_retarget_audit import audit
 from ws5_retarget_contact_feasibility import PoseWitnesses, projected_rows
 from ws5_retarget_feasibility import movement_map
 from ws5_retarget_shared import geometry
@@ -23,7 +24,6 @@ STEPS = 5
 BOX = 1.6
 STEP_BOX = .6
 EDGE_MARGIN = .0001
-CONTACT_TOL = 1e-5
 
 
 def patch_mask(u, v, failed_edges, locked, groups):
@@ -59,7 +59,7 @@ def direction(basis, contact, contact_gap, edges, edge_gap, x, strict_contacts, 
                         shape=(rows.shape[0], 1))
     upper = np.minimum(BOX, current + step_box)
     lower = np.maximum(-BOX, current - step_box)
-    rhs = np.r_[c @ x - contact_gap + CONTACT_TOL, e @ x - edge_gap, upper, -lower]
+    rhs = np.r_[c @ x - contact_gap, e @ x - edge_gap, upper, -lower]
     # The secondary coefficient penalty keeps nonessential slider changes at zero.
     variables = basis.shape[1]
     result = linprog(
@@ -176,7 +176,7 @@ def run(probe, folder, seed, output, refine_from=None):
             length = np.linalg.norm(vec, axis=1)
             use = (length > cap[touched_edges] - 2. * np.sqrt(3.) * step_box)
             e = touched_edges[use]
-            normals = vec[use] / np.maximum(length[use, None], CONTACT_TOL)
+            normals = vec[use] / np.maximum(length[use, None], 1e-12)
             edge_blocks.append(projected_rows(np.c_[pose_ids[u[e]], pose_ids[v[e]]],
                                               np.c_[normals, -normals], posed.size))
             edge_gaps.extend(length[use] - cap[e] + edge_margin)
@@ -259,8 +259,11 @@ def run(probe, folder, seed, output, refine_from=None):
             masks = [geometry(m, rest, sg.verts + f[name], tris, u, v, valid) for f in (fields, decoded)]
             report["individual_sliders"][name] = {
                 k: np.flatnonzero(mask & ~masks[0][k]).tolist() for k, mask in masks[1].items()}
-    report["joint_pass"] = (bool(report["panels"])
-                            and all(not (p["over_4"] or p["contact_poses"]) for p in report["panels"].values())
+        report.update(audit(probe, state, sg, schedule, names, fields, decoded))
+    report["clearance_stretch_pass"] = bool(report["panels"]) and all(
+        not (p["over_4"] or p["contact_poses"]) for p in report["panels"].values())
+    report["joint_pass"] = (report["clearance_stretch_pass"] and report["fixed_fields_exact"]
+                            and report["h9b_travel_pass"]
                             and report["locked_drift"] == 0.
                             and report["frozen_x_drift"] <= 2e-5 and report["new_support_rows"] == 0
                             and report["travel"]["peak"] <= feasibility.MAX_MOVE
@@ -268,11 +271,15 @@ def run(probe, folder, seed, output, refine_from=None):
     report["geometry_pass"] = (bool(report["poses"])
                                and not any(record["geometry_regressions"] or any(record["new_geometry"].values())
                                            for record in report["poses"].values())
-                               and not any(any(ids.values()) for ids in report["individual_sliders"].values()))
+                               and not report["p18j_geometry"]["slider_regressions"]
+                               and not report["h9b_geometry"]["slider_regressions"]
+                               and not any(report["h9b_geometry"]["new_occurrences"].values()))
     report["seconds"] = perf_counter() - started
     output.write_text(json.dumps(report, indent=2, allow_nan=False), encoding="utf-8")
     for name, row in report["panels"].items():
         print(f"{name:14} peak {row['peak']:.4f}u  over 4u {row['over_4']:2}  contact poses {row['contact_poses']:2}")
+    if selected:
+        print(f"H9b travel {report['h9b_travel']['peak']:.4f}u  RMS {report['h9b_travel']['rms']:.4f}u")
     print(f"Joint gate {'PASS' if report['joint_pass'] else 'NO-GO'}", flush=True)
 
 

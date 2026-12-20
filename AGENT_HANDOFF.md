@@ -5,6 +5,8 @@ Read next: [R1–R7 & invariants](Readme.md#4-hard-ground-rules--agent-disciplin
 
 ## 1. TL;DR
 
+**The H9b travel audit rejects the buffered Gorget repair.** Its 4.730509u peak at `BustierXL@1` vertex 1249 exceeds the 3u limit. Travel failed on 22 poses. The original clearance and stretch result remains valid for those two metrics. Slider geometry regressed on six sliders versus P18j and nine versus H9b. Keep H9b. See [audit and reproduction](docs/WS5_RETARGETING_PLAN.md#h9b-and-p18j-reference-audit).
+
 **The local Gorget shape repair preserved clearance and stretch.** The buffered decoded result had zero contact and spikes, 3.998820u peak stretch, and 446 new pose-level geometry occurrences versus 724 in the joint control, measured against P18j. Individual-slider defect occurrences grew from six to ten, so the geometry gate still failed. Keep H9b. See [results and command](docs/WS5_RETARGETING_PLAN.md#local-shape-repair-with-clearance-and-stretch-held).
 
 **P18j-based Gorget passed the cached joint clearance and stretch check.** The decoded refinement had zero confirmed penetration, penetrating triangles and body poke across all 87 poses. Peak stretch was 3.999909u. The geometry gate failed on new fold, spike and individual-slider defects. Keep H9b. See [results and reproduction](docs/WS5_RETARGETING_PLAN.md#clearance-first-gorget-fit-from-p18j).
@@ -143,7 +145,7 @@ Zero passing-control or Tier 1 regressions · equal or later first failure on `>
 | Production solver & judge | `Converter.py`, `MorphEngine.py`, `Config.py`, `bench/Metrics.py`, `bench/Bench.py` |
 | Replay cache & fast screening | `tools/ws5_replay_cache.py`, `tools/ws5_cached.py`, `tools/ws5_slider_pipeline.py`, `tools/ws5_show_failures.py` |
 | Binding, spike attribution and movement bounds | `tools/ws5_binding_audit.py`, `tools/ws5_native_distortion.py`, `tools/ws5_spike_bounds.py` |
-| Retargeting feasibility, transport and shared solve | `tools/ws5_retarget_feasibility.py`, `tools/ws5_armor_edge_origins.py`, `tools/ws5_transport_screen.py`, `tools/ws5_retarget_energy.py`, `tools/ws5_retarget_shared.py`, `tools/ws5_retarget_contact_feasibility.py`, `tools/ws5_retarget_clearance_start.py`, `tools/ws5_retarget_geometry_repair.py` |
+| Retargeting feasibility, transport and shared solve | `tools/ws5_retarget_feasibility.py`, `tools/ws5_armor_edge_origins.py`, `tools/ws5_transport_screen.py`, `tools/ws5_retarget_energy.py`, `tools/ws5_retarget_shared.py`, `tools/ws5_retarget_contact_feasibility.py`, `tools/ws5_retarget_clearance_start.py`, `tools/ws5_retarget_geometry_repair.py`, `tools/ws5_retarget_audit.py` |
 | H9b Outfit Studio triage | `tools/ws5_fallback_triage.py` |
 | Connected armor screens | `tools/ws5_bustier_edge_screen.py`, `tools/ws5_joint_prestress.py`, `tools/ws5_joint_spike.py` |
 | Spike and stretch experiments | `tools/ws5_spike_relax.py`, `tools/ws5_edge_relief.py`, `tools/ws5_edge_replay.py`, `tools/ws5_smear_refit.py`, `tools/ws5_stress_trace.py` |

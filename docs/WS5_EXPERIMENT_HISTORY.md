@@ -1588,3 +1588,7 @@ A shared slider fit seeded from P18j, followed by one dense-contact refinement, 
 ### Local Gorget geometry recovery
 
 A local repair of the decoded joint fit used shared slider rows with clearance and stretch tangent constraints. Reserving 0.0025u below the edge ceiling yielded 3.998820u peak decoded stretch and zero contact or spikes. New pose-level geometry fell from 724 to 446 occurrences relative to P18j, and individual-slider defects rose from six to ten. The strict geometry gate rejected both tested finalists. See [results and command](WS5_RETARGETING_PLAN.md#local-shape-repair-with-clearance-and-stretch-held).
+
+### Gorget H9b travel and geometry audit
+
+The archived buffered fit passed contact and stretch but failed H9b travel at 22 poses and introduced geometry defects against both H9b and P18j. The stricter repair rerun also failed. See [the reference audit](WS5_RETARGETING_PLAN.md#h9b-and-p18j-reference-audit) and `.dv_bench/runs/ws5_retarget_audit/`. The archived Step 5 trace accepted all five steps and never exercised its rejected-gradient heuristic. The historical gradient driver now halves the trial radius on rejection, rejects collapsed trial geometry and conservatively fails unresolved adaptive triangle hits.

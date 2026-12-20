@@ -191,6 +191,21 @@ $refined = '.dv_bench/runs/ws5_retarget_clearance_start/refined'
 python -X utf8 tools/ws5_retarget_geometry_repair.py .dv_bench/runs/ws5_probe_20261220_004511_939_p34188 .dv_bench/runs/ws5_cached_20261218_183248_375_p26004/smear_0.25.osd "$refined/p18j_diagnostic.osd" "$refined/p18j.json" --output .dv_bench/runs/ws5_retarget_geometry_repair/buffered/geometry.json
 ```
 
+#### H9b and P18j reference audit
+
+The archived buffered repair met the physical contact and edge thresholds but exceeded the H9b movement limit. At `BustierXL@1`, vertex 1249 reached 4.730509u from H9b. Peak shape RMS was 0.518588u. Peak travel exceeded 3u in 22 of 87 poses. The preceding clearance fit already reached 4.68691u. Earlier movement figures used P18j as their reference.
+
+On the archived buffered result, P18j-relative new pose occurrences were 78 folds and 368 smears. H9b-relative new occurrences were 94 folds, 1,264 smears and 25 crushes. The six sliders with new defects against P18j were `BreastCenterBig`, `BreastHeight`, `Breasts`, `BreastsFantasy`, `BreastsNewSH` and `BreastsSmall`. The last contributed four smears and one crush, including both at triangle 721. Against H9b the list drops `BreastsNewSH` and adds `ChestDepth`, `DoubleMelon`, `PregnancyBelly` and `SSBBW2 body`. No individual worst-edge regression occurred against either reference.
+
+Both screens now report `clearance_stretch_pass` separately from `joint_pass`, which requires H9b travel and fixed-field parity. Geometry also checks both references. The rerun with area-filtered neighbors and stricter contact rows took 99 seconds and rejected both candidates. Its second update had zero contact and 3.998813u stretch but 23 travel failures and three spike occurrences against P18j. Retain H9b. The earlier 0.64551u lower bound applies to the audited disk-relative formulation. Avoid further local tuning without addressing that movement constraint.
+
+Recheck existing artifacts with the following command (about 10 seconds). Historical solver commands above describe the original runs. Use fresh output directories for new solver runs to preserve those artifacts.
+
+```powershell
+$root = '.dv_bench/runs'
+python -X utf8 tools/ws5_retarget_audit.py "$root/ws5_probe_20261220_004511_939_p34188" "$root/ws5_cached_20261218_183248_375_p26004/smear_0.25.osd" "$root/ws5_retarget_clearance_start/refined/p18j_diagnostic.osd" "$root/ws5_retarget_geometry_repair/buffered/diagnostic_2.osd" "$root/ws5_retarget_geometry_repair/buffered/diagnostic_1.osd" --output "$root/ws5_retarget_audit/references.json"
+```
+
 ### 6. Verify the exported result
 
 Check decoded OSD on 27 guards, 20 midpoints, 40 quarter-points and individual changed sliders. Test determinism twice, protected fields, peak and RMS travel, 4u stretch and the full existing relative gates. Reject failed shapes independently. Runtime target is at most 2× H9b, with a 1.5 GB soft target per worker.

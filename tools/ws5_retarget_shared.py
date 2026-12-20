@@ -12,7 +12,7 @@ import ws5_floor_gate as floor
 import ws5_replay_cache as cache
 import ws5_slider_fit as fit
 import ws5_tucked_audit as tucked
-from ws5_retarget_energy import GarmentEnergy, contact, unit
+from ws5_retarget_energy import DegenerateGeometry, GarmentEnergy, contact, unit
 from ws5_retarget_feasibility import movement_map
 from ws5_spike_relax import midpoints
 
@@ -226,9 +226,8 @@ def run(probe, folder, witness, output, steps, *, score_only=False):
             if iteration == 0:
                 report["initial"] = dict(loss=loss, poses=records)
             accepted = False
-            rejected_gradient = np.zeros_like(gradient)
+            direction = -(matrix.T @ gradient.ravel()) / diagonal
             for _ in range(3):
-                direction = -(matrix.T @ (gradient + rejected_gradient).ravel()) / diagonal
                 step = (matrix @ direction).reshape(anchor.shape)
                 alpha = radius / max(np.linalg.norm(step, axis=-1).max(), 1e-12)
                 trial_x = x + alpha * direction
@@ -238,7 +237,12 @@ def run(probe, folder, witness, output, steps, *, score_only=False):
                     report["trials"].append(dict(radius=radius, accepted=False, budget=move))
                     radius *= .5
                     continue
-                trial_loss, trial_gradient, trial_rows = measure(trial, True)
+                try:
+                    trial_loss, _, trial_rows = measure(trial, False)
+                except DegenerateGeometry:
+                    report["trials"].append(dict(radius=radius, accepted=False, degenerate=True))
+                    radius *= .5
+                    continue
                 predicted = -float(np.sum(gradient * (trial - current)))
                 accepted = trial_loss < loss and predicted > 0. and (loss - trial_loss) >= .05 * predicted
                 report["trials"].append(dict(radius=radius, accepted=bool(accepted), loss=trial_loss,
@@ -247,8 +251,6 @@ def run(probe, folder, witness, output, steps, *, score_only=False):
                     x, current = trial_x, trial
                     radius = min(.16, radius * 1.25)
                     break
-                # The rejected position supplies fresh witnesses for the next smaller model.
-                rejected_gradient = .5 * (trial_gradient - gradient)
                 radius *= .5
             output.write_text(json.dumps(report, indent=2, allow_nan=False), encoding="utf-8")
             print(f"Iteration {iteration + 1}/{steps}  merit {loss:.2f}  accepted {accepted}", flush=True)
@@ -293,11 +295,11 @@ def run(probe, folder, witness, output, steps, *, score_only=False):
         reverse_new = body_ids[np.any(hit & (depth > reverse_base[body_ids, None] + 1e-5), axis=1)]
         over = np.flatnonzero(np.linalg.norm(candidate[i, u] - candidate[i, v], axis=1) > ceiling + CODEC_MARGIN)
         issues = check_floor(key, candidate[i], score, base, travel(candidate[i], anchor[i])["rms"])
-        # The old floor gate is absolute. Preserve baseline defects only if unchanged or improved.
-        absolute = {"pen_confirmed_nonfloor", "pen_tris_nonfloor", "pen_tris", "body_poke", "spike_verts"}
-        failures = [issue for issue in issues if issue not in absolute]
-        failures += [k for k in ("pen_confirmed", "pen_tris", "body_poke", "spike_verts")
-                     if score[k] > base[k]]
+        failures = list(issues)
+        # Judge exposes aggregate adaptive triangle counts only. Fail closed when
+        # an unresolved hit could have moved between triangles.
+        if score["pen_tris"]:
+            failures.append("unverified_triangle_identity")
         if score["worst_edge_stretch"] > 4.:
             failures.append("stretch_ceiling")
         if worsened.any() or len(reverse_new):
@@ -328,7 +330,9 @@ def run(probe, folder, witness, output, steps, *, score_only=False):
                         and protection["frozen_x_drift"] <= 2e-5
                         and protection["group_error"] <= 2e-5
                         and report["anchor_travel"]["peak"] <= feasibility.MAX_MOVE
-                        and report["anchor_travel"]["rms"] <= feasibility.MAX_RMS)
+                        and report["anchor_travel"]["rms"] <= feasibility.MAX_RMS
+                        and report["h9b_travel"]["peak"] <= feasibility.MAX_MOVE
+                        and report["h9b_travel"]["rms"] <= feasibility.MAX_RMS)
     if report["passed"]:
         artifact = artifact.replace(output.with_name("gorget_shadow.osd"))
     report["artifact"] = artifact.name
