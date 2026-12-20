@@ -1146,6 +1146,32 @@ python -X utf8 tools/ws5_cached.py ws5_probe_20261220_051916_767_p34260 --verify
 python -X utf8 tools/ws5_cached.py ws5_probe_20261220_052814_726_p29940 --verify-zaps --trials joint-spike
 ```
 
+### Six-shape local stress redistribution screen
+
+Hypothesis. Bring a routed vertex's normalized slider push shares toward the mean of its routed neighbors when the sum of absolute share differences exceeds 0.25. Blending preserves the signed stacked push before the existing clips and coupling. The shadow replay preserves H9b alignment smoothing, inter-iteration smoothing, and fallback routing. The decoded candidate retains exact fixed and Tier 3 disk fields through the existing materializer.
+
+| Shape | Cached run suffix | Stress-introduced spikes retained on disk | Stress-introduced folds retained on disk |
+|---|---|---:|---:|
+| Blades T4 | 20261220_150628_238_p15652 | 373 → 373 | 3775 → 3775 |
+| Steel | 20261220_150600_884_p36792 | 562 → 444 | 1906 → 1604 |
+| Gorget | 20261220_150547_486_p13832 | 36 → 36 | 188 → 188 |
+| Cloak-main | 20261220_150550_513_p18664 | 33 → 33 | 436 → 436 |
+| Cloak-upper | 20261220_150521_547_p26148 | 0 → 0 | 110 → 110 |
+| S2 | 20261220_150529_969_p28684 | 0 → 0 | 9 → 9 |
+
+All six verified 27-guard baseline replay and wrapper byte parity. The aggregate reductions were 11.8% for spikes and 4.7% for folds, below the 20% goal for each. Steel lost 114 existing spike repairs and 89 fold repairs. Confirmed penetration regressed in 10 Steel poses, body poke in 12, and nine individual slider geometry checks regressed. Five Tier 3 changes were suppressed in Steel materialization. Peak stretch changed from 25.530u to 25.030u on Steel and stayed at baseline on the other shapes. Since the intervention runs after pre-stress, the change from H9b disk stretch at each guard also gives the change in stress-added stretch. Reject the candidate and retain H9b. The other five shapes had zero spike and fold benefit, and the Steel improvement came with broad regressions. The evidence does not justify a scalar threshold sweep.
+
+The read-only H9b triage tool ranks three starting poses per defect and records pre-stress persistence, stress additions, Tier 3 guards and sampled slider contributors in JSON. Floor attribution requires matching locked rest-floor evidence. It can be used independently of the solver.
+
+```powershell
+$captures = @('051916_767_p34260','052814_726_p29940','004511_939_p34188','004318_654_p10968','053753_634_p36420','004701_929_p13688')
+foreach ($capture in $captures) {
+    python -X utf8 tools/ws5_cached.py "ws5_probe_20261220_$capture" --verify-zaps --trials stress-local-routing
+}
+$reports = $captures | ForEach-Object { ".dv_bench/runs/ws5_probe_20261220_$_/probe.json" }
+python -X utf8 tools/ws5_fallback_triage.py @reports --output .dv_bench/runs/outfit-studio-triage.json
+```
+
 ## P24 local relaxation of stress correction
 
 Hypothesis. At an eligible vertex that first satisfies the complete spike rule after stress calibration, moving its stress-added displacement toward the mean of its mesh neighbors can reduce spikes while preserving clearance. Use the difference between the captured stress result and pre-stress fields as the correction. Apply strengths `0.25`, `0.5`, and `1.0` to the existing disk fields. Preserve seams and tube pairs by locking their endpoints. Retain tucked, zap, rim and midline protections, fixed fields, and Tier 3. Score the reloaded OSD over all 27 signed guards and retain H9b as the per-shape fallback.

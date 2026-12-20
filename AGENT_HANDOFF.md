@@ -5,6 +5,8 @@ Read next: [R1–R7 & invariants](Readme.md#4-hard-ground-rules--agent-disciplin
 
 ## 1. TL;DR
 
+**Local stress redistribution rejected.** Six verified captures reduced retained stress additions from 1,004 to 886 spikes and 6,424 to 6,122 folds. Only Steel improved these counts, with 114 lost spike repairs and body poke regressions in 12 poses. Keep H9b. The read-only Outfit Studio triage JSON is under `.dv_bench/runs/ws5_fallback_triage_f77997/`. See [results and commands](docs/WS5_EXPERIMENT_HISTORY.md#six-shape-local-stress-redistribution-screen).
+
 **Joint spike prototype rejected.** One connected five-target patch per armor cleared four targets at full strength. Blades introduced 99 spike occurrences and Steel introduced 32. Every decoded step through 1/64 introduced spikes and failed nonlinear sampled clearance. Close this joint least-squares direction with scalar backtracking. Keep H9b. See [joint results](docs/WS5_EXPERIMENT_HISTORY.md#joint-armor-spike-screen).
 
 **Six-shape spike assessment.** The 3u bound excludes 642/4474 disk occurrences under the assessed locks. Independent shared-slider fits cleared 332/472 target vertices across all guards, covering 2435 occurrences. The 54.4% measures independent target coverage. New eligible slider rows gave no additional target coverage. See [conditions and counts](docs/WS5_EXPERIMENT_HISTORY.md#six-shape-spike-movement-assessment).
@@ -125,6 +127,7 @@ Zero passing-control or Tier 1 regressions · equal or later first failure on `>
 | Production solver & judge | `Converter.py`, `MorphEngine.py`, `Config.py`, `bench/Metrics.py`, `bench/Bench.py` |
 | Replay cache & fast screening | `tools/ws5_replay_cache.py`, `tools/ws5_cached.py`, `tools/ws5_slider_pipeline.py`, `tools/ws5_show_failures.py` |
 | Binding, spike attribution and movement bounds | `tools/ws5_binding_audit.py`, `tools/ws5_native_distortion.py`, `tools/ws5_spike_bounds.py` |
+| H9b Outfit Studio triage | `tools/ws5_fallback_triage.py` |
 | Connected armor screens | `tools/ws5_bustier_edge_screen.py`, `tools/ws5_joint_prestress.py`, `tools/ws5_joint_spike.py` |
 | Spike and stretch experiments | `tools/ws5_spike_relax.py`, `tools/ws5_edge_relief.py`, `tools/ws5_edge_replay.py`, `tools/ws5_smear_refit.py`, `tools/ws5_stress_trace.py` |
 | Native probe & shadow export | `tools/ws5_probe.py`, `tools/ws5_native_correction.py`, `tools/ws5_native_slider_shadow.py`, `tools/ws5_preview_shadow.py`, `tools/ws5_native_context.py` |

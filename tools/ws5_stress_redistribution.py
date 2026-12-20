@@ -35,6 +35,8 @@ TRIAL_MODES = {
                  hypothesis="Hold Tier 3 fields at their final H9b values throughout P19g replay so calibration and the stretch limiter see the same Tier 3 context as materialization."),
     "P19i": dict(mode="region_w", first_only=False, exclude_tier3=True, pin_tier3=True,
                  hypothesis="Smoothly blend uniform_w within existing anatomical slider groups (breast/belly/back) with Tier 3 pinned at final H9b values to keep push in-region with zero per-vertex a_mat switching."),
+    "stress-local-routing": dict(mode="local_shares", first_only=False,
+                                hypothesis="Reduce large deviations from neighboring push shares while conserving the signed stacked push."),
     "P22b": dict(mode="h9b", first_only=False, isotropic_clip=True,
                  hypothesis="Keep H9b redistribution identical, replacing axis-wise np.clip(delta_add, -lim, lim) at MorphEngine.py:2744-2746 with isotropic Euclidean norm capping (same lim, zero vector shear)."),
     "P22c": dict(mode="h9b", first_only=False, tube_exempt_fix=True,
@@ -133,7 +135,7 @@ def redistribution_scales(a_mat, w_arr, residual_push, eligible, topo, mode,
         if mode == "smooth_a8":
             for _ in range(8):
                 a[has_nbr] = 0.5 * a[has_nbr] + 0.5 * (adj @ a)[has_nbr]
-        elif mode == "h9b":
+        elif mode in ("h9b", "local_shares"):
             for _ in range(2):
                 a[has_nbr] = 0.6 * a[has_nbr] + 0.4 * (adj @ a)[has_nbr]
         else:
@@ -156,6 +158,20 @@ def redistribution_scales(a_mat, w_arr, residual_push, eligible, topo, mode,
             if s_name in back_fb and bk_w_sq > 1e-4:
                 col[needs_fb & on_back] = w / bk_w_sq
         scales[:, k] = col
+    if mode == "local_shares" and topo is not None and topo.get("adj_norm") is not None:
+        # Compare normalized push shares only where both rows have a routed push.
+        routed = has_push & active_mask
+        adj = topo["adj_norm"]
+        mass = adj @ routed.astype(np.float32)
+        shares = scales * w_arr
+        neighbor = (adj @ np.where(routed[:, None], shares, 0.)) / np.maximum(mass[:, None], 1e-8)
+        gap = np.abs(shares - neighbor).sum(axis=1)
+        limit = .25
+        change = routed & (mass > 1e-8) & (gap > limit)
+        blend = 1. - limit / gap[change]
+        # Blend scale vectors directly to preserve weights, including signed weights.
+        mean_scales = (adj @ np.where(routed[:, None], scales, 0.)) / np.maximum(mass[:, None], 1e-8)
+        scales[change] += blend[:, None] * (mean_scales[change] - scales[change])
     return scales
 
 
@@ -489,7 +505,7 @@ def run(state, probe, trial_name):
         for key in ("BustierXL@1", "PlusOnBaphomet@1", "WinterOnBustierExact@1", "PlusOnBaphometExact@1")
         if key in score["poses"]
     }
-    return dict(
+    result = dict(
         selected="h9b",
         reason="scored_shadow_candidate",
         hypothesis=cfg["hypothesis"],
@@ -510,3 +526,39 @@ def run(state, probe, trial_name):
         individual_slider_geometry_regressions=score["individual_slider_geometry_regressions"],
         poses=score["poses"],
     )
+    if trial_name == "stress-local-routing":
+        result["stress_distortion"] = stress_distortion_panel(state, probe, replayed, final)
+    return result
+
+
+def stress_distortion_panel(state, probe, replayed, final):
+    """Count retained stress additions and lost H9b repairs at matching IDs."""
+    from ws5_native_distortion import distortion_masks
+
+    capture, cloth = state["capture"], state["cloth"]
+    verts = cloth["v"]
+    sg = SimpleNamespace(verts=verts, tris=cloth["t_active"])
+    metrics, stack = probe.Metrics, probe.MorphEngine.stack_weighted_deltas
+    edges = np.column_stack(metrics.unique_edges(sg.tris))
+    pre = state["completed_pre"]
+    editable = capture["editable"]
+    post_control = {**pre, **{s: capture["legacy"][s] for s in editable}}
+    post_trial = {**pre, **{s: replayed[s] for s in editable}}
+    rows = {}
+    for guard in capture["guards"]:
+        weights = guard["weights"]
+        masks = [distortion_masks(sg, edges, (verts.astype(float) + stack(fields, weights, verts))
+                                  .astype(verts.dtype), metrics)[0]
+                 for fields in (pre, post_control, post_trial, cloth["fields"], final)]
+        rows[guard["pose_key"]] = {}
+        for kind in masks[0]:
+            before, old_post, new_post, old_disk, new_disk = [m[kind] for m in masks]
+            rows[guard["pose_key"]][kind] = dict(
+                h9b_introduced=int((~before & old_post & old_disk).sum()),
+                trial_introduced=int((~before & new_post & new_disk).sum()),
+                lost_h9b_repairs=int((before & ~old_disk & new_disk).sum()),
+                disk_new=int((~old_disk & new_disk).sum()),
+            )
+    return dict(poses=rows, totals={
+        kind: {measure: sum(row[kind][measure] for row in rows.values()) for measure in records}
+        for kind, records in next(iter(rows.values())).items()})
