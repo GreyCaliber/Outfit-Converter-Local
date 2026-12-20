@@ -995,5 +995,27 @@ Read-only inspection of the three `calibrate_stacked_stress_pose` spots in `Morp
 - **Finding:** `MorphEngine.py:2744–2746` axis-wise clipping never triggered any difference on any of the 4 shapes (`changed=0`, bitwise identical to H9b). It is **not** a contributor to inherited stretch, folds, or clipping on these shapes. *(Keep the isotropic norm cap as a clean low-priority hardening item if `MorphEngine.py` is ever touched.)*
 - **Next hypothesis (`P22c`):** Filter `tube_couples` by `bridge_exempt` and `wrap_exempt` in addition to `knot_exempt` (`MorphEngine.py:2695–2697`) inside `tools/ws5_stress_redistribution.py` (`mode="h9b"`).
 
+### `P22c` results — NO-OP (`changed=0` on 4/4 shapes, retain H9b)
+
+| Shape | Cached Run (`time`) | `calls` | `changed` | `Delta` (all 9 metrics) |
+| --- | --- | ---: | ---: | --- |
+| Cloak-main | `ws5_cached_20261219_233314_093_p32452` (`28.772s`) | `20` | `0` | `+0` / `+0.000` (`new_raw=0`, `tucked_worse=0`) |
+| Gorget | `ws5_cached_20261219_233404_976_p17836` (`25.653s`) | `20` | `0` | `+0` / `+0.000` (`new_raw=0`, `tucked_worse=0`) |
+| Blades T4 | `ws5_cached_20261219_233522_516_p37680` (`63.180s`) | `20` | `0` | `+0` / `+0.000` (`new_raw=0`, `tucked_worse=0`) |
+| Steel | `ws5_cached_20261219_233657_607_p24904` (`36.893s`) | `20` | `0` | `+0` / `+0.000` (`new_raw=0`, `tucked_worse=0`) |
+
+- **P22 audit takeaway:** Neither the `w < 0.50` axis-wise clip (`P22b`) nor missing `bridge_exempt`/`wrap_exempt` filtering on `tube_couples` (`P22c`) altered any output on the 4 test shapes (`changed=0`, bitwise identical to H9b). Blindly capping stacked pose stretch at `max_edge_add=4.0` (`P22a`) collapsed Steel (`body_poke +17,001`). **Retain H9b** and treat those three `MorphEngine.py` items as low-priority hygiene fixes to bundle only when a cache re-capture is already scheduled.
+
+## Foundation Batch — Bucket 1 safety fixes + `P22b`/`P22c` hygiene (Judge `1.4` frozen)
+
+Applied all deferred cache-locked Bucket 1 safety fixes and the two proven no-op `MorphEngine.py` hygiene fixes while keeping **`bench/Metrics.py` Judge `1.4` completely untouched** for historical comparability:
+- **`Common.py:31–41` (`clean_path_arg`):** Preserves Windows drive roots (`D:\`, `C:/`), POSIX root (`/`), and bare `D:` instead of stripping to `D:` or `""`. Covered by `tests/test_common.py`.
+- **`MorphEngine.py:80–139` (`read_osd` / `write_osd`):** Rejects truncated headers/names/counts/payloads on read; handles bare filenames (`parent` guard), rejects `>255`-byte UTF-8 names, malformed `(indices, deltas)` shapes, `>65535` counts, and out-of-range uint16 indices on write.
+- **`MorphEngine.py` hygiene (`P22b` + `P22c`):** Replaced axis-wise `np.clip` at `w < 0.50` with isotropic Euclidean norm cap (same `lim`, zero shear) and filtered `tube_couples` by `bridge_exempt` and `wrap_exempt` alongside `knot_exempt`. Both were verified `changed=0` on 4/4 shapes in `P22b`/`P22c`.
+- **`Converter.py:260–268, 360–365, 2037–2060`:** Explicit warnings when requested `preset_name` falls back to `presets[0]` or `skip_negative_small` would empty all targets; `--rerun` now resolves and enforces strict `SCRIPT_DIR` containment (with `commonpath` cross-drive guard, `.py` + `isfile` check, `argv` string-list check, and bare-name-only `tools/`/`bench/` fallback).
+- **Note:** Editing `Common.py`, `MorphEngine.py`, and `Converter.py` intentionally invalidates the 6 prior replay caches (`tools/ws5_replay_cache.py:80`); re-capture is required before running further cached WS5 trials, and native/golden confirmation remains pending owner run on Windows.
+
+
+
 
 

@@ -257,7 +257,15 @@ def load_bodyslide_preset_weights(xml_path, preset_name="", size="big"):
     presets = parse_xml_safe(xml_path).getroot().findall("Preset")
     if not presets:
         raise ValueError(f"No <Preset> found in {xml_path}")
-    chosen = next((p for p in presets if preset_name and p.get("name", "") == preset_name), presets[0])
+    chosen = next((p for p in presets if preset_name and p.get("name", "") == preset_name), None)
+    if chosen is None:
+        chosen = presets[0]
+        if preset_name:
+            print(
+                f"    [!] Warning: preset '{preset_name}' not found in {os.path.basename(xml_path)}; "
+                f"falling back to '{chosen.get('name', '')}'",
+                flush=True,
+            )
     size = size.strip().lower()
     weights = {}
     for sl in chosen.findall("SetSlider"):
@@ -356,6 +364,12 @@ def resolve_stress_poses(preset_configs, input_mod_path=INPUT_MOD_PATH):
                 targets = safe_targets
                 if skipped:
                     print(f"    (skip_negative_small excluded {len(skipped)} from '{pose_name}': {', '.join(skipped)})")
+            elif targets:
+                print(
+                    f"    [!] Warning: skip_negative_small would exclude all {len(targets)} target(s) "
+                    f"from '{pose_name}'; keeping original targets",
+                    flush=True,
+                )
 
         entry = {"name": pose_name, "weights": weights, "small_weights": small_weights, "targets": targets, "min_weight": min_w}
         resolved.append(entry)
@@ -2027,16 +2041,30 @@ if __name__ == "__main__":
                 print("[!] No previous run saved yet.")
                 exit_code = 1
             else:
-                script_path = os.path.join(SCRIPT_DIR, last["script"])
-                if not os.path.isfile(script_path):
-                    for sub in ("tools", "bench"):
-                        cand = os.path.join(SCRIPT_DIR, sub, os.path.basename(last["script"]))
-                        if os.path.isfile(cand):
-                            script_path = cand
-                            break
+                raw_script = last.get("script")
                 saved_argv = last.get("argv", [])
-                print(f"[+] Rerunning: {last['script']} " + " ".join(f'"{a}"' if " " in a else a for a in saved_argv))
-                exit_code = subprocess.run([sys.executable, script_path, *saved_argv], check=False).returncode
+                root_real = os.path.realpath(SCRIPT_DIR)
+                script_path = None
+                if isinstance(raw_script, str) and raw_script.strip():
+                    candidates = [os.path.join(SCRIPT_DIR, raw_script)]
+                    if os.path.basename(raw_script) == raw_script:
+                        candidates.extend(os.path.join(SCRIPT_DIR, sub, raw_script) for sub in ("tools", "bench"))
+                    for cand in candidates:
+                        cand_real = os.path.realpath(cand)
+                        try:
+                            inside = os.path.commonpath([root_real, cand_real]) == root_real
+                        except ValueError:
+                            inside = False
+                        if inside and cand_real.lower().endswith(".py") and os.path.isfile(cand_real):
+                            script_path = cand_real
+                            break
+                if script_path is None or not isinstance(saved_argv, list) or not all(isinstance(a, str) for a in saved_argv):
+                    print(f"[!] Refusing invalid saved rerun entry: {raw_script!r}")
+                    exit_code = 1
+                else:
+                    rel_script = os.path.relpath(script_path, root_real)
+                    print(f"[+] Rerunning: {rel_script} " + " ".join(f'"{a}"' if " " in a else a for a in saved_argv))
+                    exit_code = subprocess.run([sys.executable, script_path, *saved_argv], check=False).returncode
         else:
             if not args.profile and not args.no_last_run:
                 save_last_run("Converter.py", sys.argv[1:])

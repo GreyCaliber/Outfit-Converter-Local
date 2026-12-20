@@ -29,8 +29,16 @@ def load_last_run():
 
 
 def clean_path_arg(p):
-    """Strips whitespace, wrapping quotes and trailing slashes from a dropped/pasted path."""
-    return p.strip().strip('"').strip().rstrip("\\/")
+    """Strips whitespace, wrapping quotes and trailing slashes while preserving drive/FS roots."""
+    s = p.strip().strip('"').strip()
+    if not s:
+        return ""
+    stripped = s.rstrip("\\/")
+    if not stripped:
+        return s[0]
+    if len(stripped) == 2 and stripped[1] == ":" and stripped[0].isalpha() and len(s) > 2:
+        return stripped + s[2]
+    return stripped
 
 
 def parse_xml_safe(filepath):

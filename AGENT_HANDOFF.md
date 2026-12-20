@@ -70,10 +70,9 @@ Copy-Item "D:\Modlists\Tools\Outfit Converter\.dv_bench\runs\ws5_probe_20261218_
 
 ## 7. Next Queue
 
-1. **`P22c` `tube_couples` exemption fix (next — cache-safe shadow):** `P22b` (isotropic low-weight clip at `MorphEngine.py:2744–2746`) was a **no-op (`changed=0` on 4/4 shapes)**. Next single-factor test: **`P22c`** in `tools/ws5_stress_redistribution.py` — also filter `tube_couples` by `bridge_exempt` and `wrap_exempt` (`MorphEngine.py:2695–2697`).
-2. **Last remaining `calibrate_stacked_stress_pose` item:** `MorphEngine.py:2787–2788` (unsmoothed `no_c` midline fallback — check if it even fires on these 4 shapes).
-3. **Cache-locked Bucket 1 + Judge `1.5` backlog (deferred until next cache re-capture):** `MorphEngine.py` (`read_osd`/`write_osd` bounds), `Converter.py` (`--rerun` containment & preset fallback warnings), `Common.py:33` (drive-root slash), plus optional triangle-consistent `vert_ok` oracle and `bench/Metrics.py` edge cases (`k_c=8`, valence-10, degenerate `v0`). `bench/Report.py:693–694` and `SolverV2.py:106` already landed and passed tests.
-4. **Closed milestones:** `P19a–P19i` (upstream `a_mat` attribution; H9b retained). `P21a–P21f` (`rest_tri_bleed` floor gate verified `27/27` on `Cloak-upper` & `S2`; `Cloak-main` PlusOn giant chest arch visually cleared in Outfit Studio — preview only). `P22a` (blind post-stress `max_edge_add=4.0` rejected 4/4 shapes; Steel `body_poke +17,001`). `P22b` (isotropic low-weight clip no-op, `changed=0` on 4/4 shapes).
+1. **Foundation batch APPLIED (pending Windows tests + cache re-capture):** Landed `Common.py` (`clean_path_arg` drive/FS roots + `tests/test_common.py`), `MorphEngine.py` (`read_osd`/`write_osd` bounds + `P22b` isotropic clip + `P22c` `tube_couples` exemptions), and `Converter.py` (preset fallback warnings + `--rerun` `SCRIPT_DIR` containment). **Judge `1.4` (`bench/Metrics.py`) remains frozen.** Editing those 3 files invalidates the 6 prior replay caches — run Windows unit tests and re-capture active shapes before the next cached WS5 experiment.
+2. **Optional future items:** `MorphEngine.py:2787–2788` (`no_c` midline fallback, untested) and versioned Judge `1.5` (`rest_tri_bleed`-consistent oracle + `Metrics.py` edge cases `k_c=8`, valence-10, degenerate `v0`).
+3. **Closed milestones:** `P19a–P19i` (upstream `a_mat` attribution; H9b retained). `P21a–P21f` (`rest_tri_bleed` floor gate verified `27/27` on `Cloak-upper` & `S2`; `Cloak-main` PlusOn giant chest arch visually cleared in Outfit Studio — preview only). `P22a` (blind post-stress `max_edge_add=4.0` rejected 4/4; Steel `body_poke +17,001`). `P22b` & `P22c` (no-ops, `changed=0` on 4/4 shapes; bundled as hygiene in Foundation batch).
 
 ## 8. Adoption Gates (Owner Decides)
 

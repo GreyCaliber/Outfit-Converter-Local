@@ -85,35 +85,63 @@ def read_osd(filepath):
         magic = f.read(4)
         if magic != b"\x00DSO":
             raise ValueError(f"Unsupported .osd header in {filepath}: {magic}")
-        version, num_blocks = struct.unpack("<II", f.read(8))
-        for _ in range(num_blocks):
-            name_len = struct.unpack("<B", f.read(1))[0]
-            name = f.read(name_len).decode("utf-8", errors="replace")
-            num_diffs = struct.unpack("<H", f.read(2))[0]
-            arr = np.frombuffer(f.read(num_diffs * 14), dtype=OSD_DTYPE)
+        hdr = f.read(8)
+        if len(hdr) != 8:
+            raise ValueError(f"Truncated .osd header in {filepath}")
+        version, num_blocks = struct.unpack("<II", hdr)
+        for block_idx in range(num_blocks):
+            len_raw = f.read(1)
+            if len(len_raw) != 1:
+                raise ValueError(f"Truncated .osd block name length in {filepath} (block {block_idx})")
+            name_len = struct.unpack("<B", len_raw)[0]
+            name_raw = f.read(name_len)
+            if len(name_raw) != name_len:
+                raise ValueError(f"Truncated .osd block name in {filepath} (block {block_idx})")
+            name = name_raw.decode("utf-8", errors="replace")
+            cnt_raw = f.read(2)
+            if len(cnt_raw) != 2:
+                raise ValueError(f"Truncated .osd block count in {filepath} ({name})")
+            num_diffs = struct.unpack("<H", cnt_raw)[0]
+            diff_bytes = num_diffs * 14
+            raw_diffs = f.read(diff_bytes)
+            if len(raw_diffs) != diff_bytes:
+                raise ValueError(f"Truncated .osd block payload in {filepath} ({name})")
+            arr = np.frombuffer(raw_diffs, dtype=OSD_DTYPE)
             blocks[name] = (arr["idx"].copy(), np.column_stack((arr["dx"], arr["dy"], arr["dz"])).astype(np.float32))
     return version, blocks
 
 
 def write_osd(filepath, blocks, version=1):
-    os.makedirs(os.path.dirname(filepath), exist_ok=True)
+    parent = os.path.dirname(filepath)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
     tmp_path = filepath + ".tmp"
     try:
         with open(tmp_path, "wb") as f:
             f.write(b"\x00DSO")
             f.write(struct.pack("<II", version, len(blocks)))
             for name, (indices, deltas) in blocks.items():
-                name_bytes = name.encode("utf-8")[:255]
+                name_bytes = name.encode("utf-8")
+                if len(name_bytes) > 255:
+                    raise ValueError(f"OSD block name exceeds 255 UTF-8 bytes: {name}")
+                idx_arr = np.asarray(indices)
+                d_arr = np.asarray(deltas)
+                if idx_arr.ndim != 1 or d_arr.ndim != 2 or d_arr.shape != (len(idx_arr), 3):
+                    raise ValueError(f"Malformed OSD block '{name}': indices={idx_arr.shape}, deltas={d_arr.shape}")
+                if len(idx_arr) > 65535:
+                    raise ValueError(f"OSD block '{name}' exceeds uint16 max count (65535): {len(idx_arr)}")
+                if len(idx_arr) and (int(idx_arr.min()) < 0 or int(idx_arr.max()) > 65535):
+                    raise ValueError(f"OSD block '{name}' has out-of-range vertex index for uint16")
                 f.write(struct.pack("<B", len(name_bytes)))
                 f.write(name_bytes)
-                count = min(len(indices), 65535)
+                count = len(idx_arr)
                 f.write(struct.pack("<H", count))
                 if count > 0:
                     arr = np.empty(count, dtype=OSD_DTYPE)
-                    arr["idx"] = indices[:count].astype(np.uint16)
-                    arr["dx"] = deltas[:count, 0].astype(np.float32)
-                    arr["dy"] = deltas[:count, 1].astype(np.float32)
-                    arr["dz"] = deltas[:count, 2].astype(np.float32)
+                    arr["idx"] = idx_arr.astype(np.uint16)
+                    arr["dx"] = d_arr[:, 0].astype(np.float32)
+                    arr["dy"] = d_arr[:, 1].astype(np.float32)
+                    arr["dz"] = d_arr[:, 2].astype(np.float32)
                     f.write(arr.tobytes())
         os.replace(tmp_path, filepath)
     except BaseException:
@@ -2692,9 +2720,17 @@ class MorphConformEngine:
         on_back = armor_verts[:, 1] < -0.5
 
         tube_couples = self._get_tube_couples(armor_verts, topo, binding, armor_normals=armor_normals)
-        if tube_couples is not None and knot_exempt is not None:
-            keep_tc = (~knot_exempt[tube_couples[0]]) & (~knot_exempt[tube_couples[1]])
-            tube_couples = (tube_couples[0][keep_tc], tube_couples[1][keep_tc]) if np.any(keep_tc) else None
+        if tube_couples is not None:
+            blocked_tc = np.zeros(len(armor_verts), dtype=bool)
+            if knot_exempt is not None:
+                blocked_tc |= knot_exempt
+            if bridge_exempt is not None:
+                blocked_tc |= bridge_exempt
+            if wrap_exempt is not None:
+                blocked_tc |= wrap_exempt
+            if np.any(blocked_tc):
+                keep_tc = (~blocked_tc[tube_couples[0]]) & (~blocked_tc[tube_couples[1]])
+                tube_couples = (tube_couples[0][keep_tc], tube_couples[1][keep_tc]) if np.any(keep_tc) else None
 
         total_moved, modified_sliders = 0, set()
         first_pass_push = None
@@ -2743,7 +2779,8 @@ class MorphConformEngine:
                 delta_add = residual_push * scale[:, None]
                 if w < 0.50:
                     lim = max(2.5, 2.0 / max(w, 0.20))
-                    delta_add = np.clip(delta_add, -lim, lim)
+                    norms = np.linalg.norm(delta_add, axis=1, keepdims=True)
+                    delta_add = delta_add * np.minimum(1.0, lim / np.maximum(norms, 1e-12))
                 if np.max(np.abs(delta_add)) > 1e-6:
                     if tube_couples is not None:
                         c_in, c_out = tube_couples
