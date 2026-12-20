@@ -49,7 +49,7 @@ def run(state, probe, directory, target_report, source_run, source_manifest):
     if not names:
         raise ValueError("Fit has no eligible slider fields")
 
-    _, relax_ctx, lock_audit = rim.relax_pose_context(state, probe, "z_extremity")
+    _, relax_ctx, _, _, lock_audit = rim.relax_pose_context(state, probe, "z_extremity")
     sg, _, samples, rest, oracle, _, _, _, locked, freeze, groups, _ = relax_ctx
     ref = c["ref"]
     ref_surf = m.prepare_body_surface(ref.base_verts, ref.base_tri_arr, ref.base_normals)
