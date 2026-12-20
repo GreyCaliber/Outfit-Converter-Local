@@ -70,10 +70,10 @@ Copy-Item "D:\Modlists\Tools\Outfit Converter\.dv_bench\runs\ws5_probe_20261218_
 
 ## 7. Next Queue
 
-1. **`P22b` isotropic low-weight clip (next — cache-safe shadow):** `P22a` (final `limit_pose_stretch(max_edge_add=4.0)`) is **rejected on 4/4 shapes** (cut spikes/folds, left `over_4.0` at `21–27/27`, collapsed **Steel `body_poke 2,668→19,669`**, `tucked_worse=492`; retain H9b). Next single-factor test: **`P22b`** in `tools/ws5_stress_redistribution.py` — replace axis-wise `np.clip` at `MorphEngine.py:2744–2746` with isotropic Euclidean norm cap (same `lim`, zero vector shear).
-2. **Remaining audited `calibrate_stacked_stress_pose` items (one at a time, shadow only):** `MorphEngine.py:2695–2697` (`tube_couples` misses `bridge_exempt`/`wrap_exempt` + one-pass overwrite), `MorphEngine.py:2787–2788` (unsmoothed `no_c` midline fallback).
+1. **`P22c` `tube_couples` exemption fix (next — cache-safe shadow):** `P22b` (isotropic low-weight clip at `MorphEngine.py:2744–2746`) was a **no-op (`changed=0` on 4/4 shapes)**. Next single-factor test: **`P22c`** in `tools/ws5_stress_redistribution.py` — also filter `tube_couples` by `bridge_exempt` and `wrap_exempt` (`MorphEngine.py:2695–2697`).
+2. **Last remaining `calibrate_stacked_stress_pose` item:** `MorphEngine.py:2787–2788` (unsmoothed `no_c` midline fallback — check if it even fires on these 4 shapes).
 3. **Cache-locked Bucket 1 + Judge `1.5` backlog (deferred until next cache re-capture):** `MorphEngine.py` (`read_osd`/`write_osd` bounds), `Converter.py` (`--rerun` containment & preset fallback warnings), `Common.py:33` (drive-root slash), plus optional triangle-consistent `vert_ok` oracle and `bench/Metrics.py` edge cases (`k_c=8`, valence-10, degenerate `v0`). `bench/Report.py:693–694` and `SolverV2.py:106` already landed and passed tests.
-4. **Closed milestones:** `P19a–P19i` (upstream `a_mat` attribution; H9b retained). `P21a–P21f` (`rest_tri_bleed` floor gate verified `27/27` on `Cloak-upper` & `S2`; `Cloak-main` PlusOn giant chest arch visually cleared in Outfit Studio — preview only). `P22a` (blind post-stress `max_edge_add=4.0` rejected 4/4 shapes; H9b retained).
+4. **Closed milestones:** `P19a–P19i` (upstream `a_mat` attribution; H9b retained). `P21a–P21f` (`rest_tri_bleed` floor gate verified `27/27` on `Cloak-upper` & `S2`; `Cloak-main` PlusOn giant chest arch visually cleared in Outfit Studio — preview only). `P22a` (blind post-stress `max_edge_add=4.0` rejected 4/4 shapes; Steel `body_poke +17,001`). `P22b` (isotropic low-weight clip no-op, `changed=0` on 4/4 shapes).
 
 ## 8. Adoption Gates (Owner Decides)
 

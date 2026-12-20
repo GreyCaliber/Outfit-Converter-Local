@@ -37,6 +37,8 @@ TRIAL_MODES = {
                  hypothesis="Smoothly blend uniform_w within existing anatomical slider groups (breast/belly/back) with Tier 3 pinned at final H9b values to keep push in-region with zero per-vertex a_mat switching."),
     "P22b": dict(mode="h9b", first_only=False, isotropic_clip=True,
                  hypothesis="Keep H9b redistribution identical, replacing axis-wise np.clip(delta_add, -lim, lim) at MorphEngine.py:2744-2746 with isotropic Euclidean norm capping (same lim, zero vector shear)."),
+    "P22c": dict(mode="h9b", first_only=False, tube_exempt_fix=True,
+                 hypothesis="Keep H9b redistribution identical, also filtering tube_couples by bridge_exempt and wrap_exempt (matching front_chest) at MorphEngine.py:2695-2697."),
 }
 
 MEASURES = (
@@ -157,12 +159,13 @@ def redistribution_scales(a_mat, w_arr, residual_push, eligible, topo, mode,
     return scales
 
 
-def make_shadow_calibrate(morph, mode, blocked=None, isotropic_clip=False):
+def make_shadow_calibrate(morph, mode, blocked=None, isotropic_clip=False, tube_exempt_fix=False):
     """Build a calibrate_stacked_stress_pose replacement matching MorphEngine H9b.
 
     Only the redistribution scale computation differs when mode != 'h9b',
-    Tier 3 sliders are excluded from eligible when blocked is supplied, and
-    low-weight clipping is isotropic when isotropic_clip is True.
+    Tier 3 sliders are excluded from eligible when blocked is supplied,
+    low-weight clipping is isotropic when isotropic_clip is True, and
+    tube_couples also respects bridge_exempt/wrap_exempt when tube_exempt_fix is True.
     """
     def shadow_calibrate(
         self, armor_verts, armor_normals, armor_tris, topo, binding,
@@ -207,9 +210,18 @@ def make_shadow_calibrate(morph, mode, blocked=None, isotropic_clip=False):
         on_back = armor_verts[:, 1] < -0.5
 
         tube_couples = self._get_tube_couples(armor_verts, topo, binding, armor_normals=armor_normals)
-        if tube_couples is not None and knot_exempt is not None:
-            keep_tc = (~knot_exempt[tube_couples[0]]) & (~knot_exempt[tube_couples[1]])
-            tube_couples = (tube_couples[0][keep_tc], tube_couples[1][keep_tc]) if np.any(keep_tc) else None
+        if tube_couples is not None:
+            blocked_tc = np.zeros(len(armor_verts), dtype=bool)
+            if knot_exempt is not None:
+                blocked_tc |= knot_exempt
+            if tube_exempt_fix:
+                if bridge_exempt is not None:
+                    blocked_tc |= bridge_exempt
+                if wrap_exempt is not None:
+                    blocked_tc |= wrap_exempt
+            if np.any(blocked_tc):
+                keep_tc = (~blocked_tc[tube_couples[0]]) & (~blocked_tc[tube_couples[1]])
+                tube_couples = (tube_couples[0][keep_tc], tube_couples[1][keep_tc]) if np.any(keep_tc) else None
 
         total_moved, modified_sliders = 0, set()
         for _pass in range(2):
@@ -325,10 +337,12 @@ def make_shadow_calibrate(morph, mode, blocked=None, isotropic_clip=False):
     return shadow_calibrate
 
 
-def replay_with_mode(converter, morph, engine, sg, fields, editable, stress, *, mode, first_only=False, blocked=None, isotropic_clip=False):
+def replay_with_mode(converter, morph, engine, sg, fields, editable, stress, *, mode, first_only=False, blocked=None, isotropic_clip=False, tube_exempt_fix=False):
     """Run Converter stress replay with the requested redistribution mode."""
     original_rounds = converter.run_stress_rounds
-    shadow_fn = make_shadow_calibrate(morph, mode, blocked=blocked, isotropic_clip=isotropic_clip)
+    shadow_fn = make_shadow_calibrate(
+        morph, mode, blocked=blocked, isotropic_clip=isotropic_clip, tube_exempt_fix=tube_exempt_fix,
+    )
     calls = 0
 
     def wrapped_rounds(local, *round_args):
@@ -439,6 +453,7 @@ def run(state, probe, trial_name):
     exclude_tier3 = bool(cfg.get("exclude_tier3", False))
     pin_tier3 = bool(cfg.get("pin_tier3", False))
     isotropic_clip = bool(cfg.get("isotropic_clip", False))
+    tube_exempt_fix = bool(cfg.get("tube_exempt_fix", False))
     pinned = {s: capture["legacy"][s] for s in editable & blocked} if pin_tier3 else {}
     pre_fields.update(pinned)
     replayed, calls = replay_with_mode(
@@ -446,6 +461,7 @@ def run(state, probe, trial_name):
         mode=cfg["mode"], first_only=cfg["first_only"],
         blocked=blocked if exclude_tier3 else None,
         isotropic_clip=isotropic_clip,
+        tube_exempt_fix=tube_exempt_fix,
     )
     if any(not np.array_equal(replayed[s], field) for s, field in pinned.items()):
         raise ValueError("Stress replay changed a pinned Tier 3 field")

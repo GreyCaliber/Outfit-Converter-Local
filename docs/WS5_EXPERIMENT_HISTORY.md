@@ -983,4 +983,17 @@ Read-only inspection of the three `calibrate_stacked_stress_pose` spots in `Morp
 - **Finding:** Blindly tightening `limit_pose_stretch(max_edge_add=4.0)` after stress cuts spikes/folds on all 4 shapes, **but collapses Steel (`body_poke +17,001`, 27/27 poses regressed, `tucked_worse=492`)** because it shrinks edges inward without body-clearance checks — and leaves `over_4.0` at `24/27`, `21/27`, `25/27`, `27/27` (with Gorget `worst_edge` unchanged at `9.801u`, and `Cloak-main` adding `+37` `stretch_edges`). **Reject `P22a`; retain H9b.**
 - **Next hypothesis (`P22b`):** Replace axis-wise `np.clip(delta_add, -lim, lim)` at `MorphEngine.py:2744–2746` with isotropic Euclidean norm capping (`min(1.0, lim / ||delta_add||)`, same `lim`, zero vector shear) inside `tools/ws5_stress_redistribution.py` (`mode="h9b"`, bitwise H9b parity checked first).
 
+### `P22b` results — NO-OP (`changed=0` on 4/4 shapes, retain H9b)
+
+| Shape | Cached Run (`time`) | `calls` | `changed` | `Delta` (all 9 metrics) |
+| --- | --- | ---: | ---: | --- |
+| Cloak-main | `ws5_cached_20261219_230551_629_p20976` (`29.826s`) | `20` | `0` | `+0` / `+0.000` (`new_raw=0`, `tucked_worse=0`) |
+| Gorget | `ws5_cached_20261219_230643_646_p13488` (`26.336s`) | `20` | `0` | `+0` / `+0.000` (`new_raw=0`, `tucked_worse=0`) |
+| Blades T4 | `ws5_cached_20261219_230809_234_p38204` (`70.134s`) | `20` | `0` | `+0` / `+0.000` (`new_raw=0`, `tucked_worse=0`) |
+| Steel | `ws5_cached_20261219_230951_933_p9256` (`37.965s`) | `20` | `0` | `+0` / `+0.000` (`new_raw=0`, `tucked_worse=0`) |
+
+- **Finding:** `MorphEngine.py:2744–2746` axis-wise clipping never triggered any difference on any of the 4 shapes (`changed=0`, bitwise identical to H9b). It is **not** a contributor to inherited stretch, folds, or clipping on these shapes. *(Keep the isotropic norm cap as a clean low-priority hardening item if `MorphEngine.py` is ever touched.)*
+- **Next hypothesis (`P22c`):** Filter `tube_couples` by `bridge_exempt` and `wrap_exempt` in addition to `knot_exempt` (`MorphEngine.py:2695–2697`) inside `tools/ws5_stress_redistribution.py` (`mode="h9b"`).
+
+
 
