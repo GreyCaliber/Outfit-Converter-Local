@@ -926,7 +926,16 @@ Run `ws5_cached_20261219_184702_422_p34160` (`186.095s`, `stop_on_anchor_fail=Fa
 - **`passed=19/27`** (up from `0/8` → `4/8`), `float_repaired=5` including **`PlusOnBaphomet@1`** (`BodySlide_kQTrtbVHKH_b7107bdc.png` giant arch pose), `BustierXL@0`, `BustierXL@0.1`, `BustierXL@0.2`.
 - Across **all 27 poses**: `pen_confirmed 365→38` (`-327`, **100% locked `rest_tri_bleed`**, **`non_floor_v=0`**), `pen_tris 1163→141` (`-1022`, **`non_floor_tri=0`**), **`body_poke 244→0`**, **`spike_verts 35→0`**, **`fold_tris 563→58` (`-505`, `-89.7%`)**.
 - Stretch remains inherited from H9b (`peak_worst_edge=7.3487u`, `over_4.0=16`).
-- Remaining 8 failing poses: `WinterOnBustierExact@1`, `BustierXL@0.5`, `BustierXL@0.4`, `BustierXL@0.6` (+ 4 more) — inspect with `tools/ws5_show_failures.py`.
+- Remaining 8 failing poses: `WinterOnBustierExact@1`, `BustierXL@0.5`, `BustierXL@0.4`, `BustierXL@0.6`, `BustierXL@0.7`, `BustierXL@0.8`, `Tier3:DevourmentBelly` (all **`float_n 0→2`**), and `Tier3:BVore` (`pen_p99 0.04701→0.04763`, `+0.00062u`).
+
+### `P21d-zext` exact inward-normal `float_n` pullback (`Cloak-main`, all 27 poses)
+
+Reused `P21c-zext` (`ws5_cached_20261219_184702_422_p34160`) targets (`ws5_cached_20261219_204759_168_p29728`, `42.026s`):
+- **`passed=26/27`** — **`float_repaired=7/7`** (every single `float_n(0→2)` pose cleared strictly!).
+- Across **all 27 poses**: `pen_confirmed 365→38` (`-327`, **100% locked `rest_tri_bleed`**, **`non_floor_v=0`**), `pen_tris 1163→141` (`-1022`, **`non_floor_tri=0`**), **`body_poke 244→0`**, **`spike_verts 35→0`**, **`fold_tris 563→58` (`-505`, `-89.7%`)**.
+- Stretch remains inherited from H9b (`peak_worst_edge=7.3487u`, `over_4.0=16`).
+- **Sole remaining pose out of 27:** `Tier3:BVore` (`pen_p99 0.04701→0.04763`, `+0.00062u`).
+
 
 
 
