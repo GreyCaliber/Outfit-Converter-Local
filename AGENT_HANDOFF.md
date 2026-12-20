@@ -52,7 +52,7 @@ All six reproduce H9b bytes and all 27 guard scores (pass `--verify-zaps` for ca
 - **Output style:** Write full diagnostics to files (`probe.json`, `screening.json`, `conversion.log`). Console output should be a **compact table or short summary block**—no scrolling dumps.
 - **Safety & gates:** Keep judge `1.4` independent (`Metrics.py`). Never merge, adopt into production, or re-record goldens without owner approval. Respect per-shape H9b fallback, raw stacked OBody + WinterWeight weights (including `> 1.0`), tucked/rim/midline/seam/tube locks, and Tier 3 isolation (`BVoreL/R`).
 - **One hypothesis per run:** Run on fast replay caches first; require fresh native confirmation + **owner visual inspection in Outfit Studio** before claiming a shape passes.
-- **Engines:** Production H9b on `main` is `ac79f3` (`fp=5f532ce1a946`, canary `ws4_h9b_cord_z_guard_20261215_132621_777_p13416`). Shadow harness uses observer-aware engine `5bd0c127821a`.
+- **Engines:** Production H9b on `main` is `ac79f3` (`fp=5f532ce1a946`, canary `ws4_h9b_cord_z_guard_20261215_132621_777_p13416`). Prior WS5 shadow caches used `5bd0c127821a`; post-Foundation-Batch Windows `engine_hash` is **`f77997`** (CRLF checkout; `219/220` tests passed before fixing stale mock signature in `tests/test_ws5_stress_redistribution.py:207`).
 - **Ledger note (`.dv_bench/experiments.jsonl`):** P18j native shadow `ws5_probe_20261218_185955_895_p22280` is logged under the `P11b` wrapper tag. See [WS5 experiment history](docs/WS5_EXPERIMENT_HISTORY.md) for cached screens and reproduction commands.
 
 ## 6. Quick Commands
