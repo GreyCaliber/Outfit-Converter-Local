@@ -20,10 +20,11 @@ import ws5_slider_fit as fit
 import ws5_tucked_audit as tucked_audit
 
 TRIAL = "P21e-zext"
+WITNESS_TRIAL = "P21f-zext"
 MAX_EDGE_STRETCH = 4.0
 
 
-def run(state, probe, directory, target_report, source_run, source_manifest):
+def run(state, probe, directory, target_report, source_run, source_manifest, *, trial_name=TRIAL):
     evidence = json.loads(target_report.read_bytes())
     if evidence["source_run"] != source_run or evidence["manifest_sha256"] != source_manifest:
         raise ValueError("Target report is from a different capture")
@@ -75,72 +76,140 @@ def run(state, probe, directory, target_report, source_run, source_manifest):
         m, locked, freeze, groups,
     )
 
-    out_dir = directory / TRIAL
+    out_dir = directory / trial_name
     out_dir.mkdir(parents=True, exist_ok=True)
     osd_path = out_dir / "p21e_clearance.osd"
     encoded = fit.serialize(fields, corrections, names, state["block_map"], cloth["xf"], morph, osd_path)
-    effective = np.stack([encoded[n].astype(float) - fields[n] for n in names])
-    lock_error = float(max(
-        np.abs(effective[:, locked]).max(initial=0.),
-        np.abs(effective[:, freeze, 0]).max(initial=0.),
-    ))
-    coupling_error = float(max(
-        (np.abs(effective[:, g] - effective[:, g[:1]]).max() for g in groups),
-        default=0.,
-    ))
-    if max(lock_error, coupling_error) > fit.ROUNDTRIP_TOL:
-        raise ValueError(f"OSD roundtrip violated locks/coupling: lock={lock_error} group={coupling_error}")
 
-    poses = {}
-    totals_base = Counter()
-    totals_fit = Counter()
-    floor_hits_total = 0
-    non_floor_hits_total = 0
-    non_floor_tri_hits_total = 0
-    peak_stretch = 0.
-    stretch_over_cap = {}
-    failing_poses = []
+    def _eval_encoded(enc):
+        eff = np.stack([enc[n].astype(float) - fields[n] for n in names])
+        l_err = float(max(
+            np.abs(eff[:, locked]).max(initial=0.),
+            np.abs(eff[:, freeze, 0]).max(initial=0.),
+        ))
+        c_err = float(max(
+            (np.abs(eff[:, g] - eff[:, g[:1]]).max() for g in groups),
+            default=0.,
+        ))
+        if max(l_err, c_err) > fit.ROUNDTRIP_TOL:
+            raise ValueError(f"OSD roundtrip violated locks/coupling: lock={l_err} group={c_err}")
+        p_map = {}
+        t_base, t_fit = Counter(), Counter()
+        f_tot = nf_tot = nft_tot = 0
+        p_ws = 0.
+        over = {}
+        fails = []
+        for i, g in enumerate(guards):
+            key, w = keys[i], g["weights"]
+            posed = v + stack(enc, w, v)
+            base = state["scores"][key]["h9b_disk"]
+            score = probe.judge_snapshot(sg, posed, surfaces[i], rest, oracle, scoring, key)
+            move = np.linalg.norm(posed - baseline[i], axis=1)
+            rms = float(np.sqrt(np.mean(move ** 2)))
+            peak = float(move.max())
+            issues = floor_fn(key, posed, score, base, rms)
+            if peak > feasibility.MAX_MOVE + fit.ROUNDTRIP_TOL:
+                issues.append("peak_move")
+            st = floor_stats[key]
+            f_tot += st["floor_hits"]
+            nf_tot += st["non_floor_hits"]
+            nft_tot += st["non_floor_tri_hits"]
+            for metric in ("pen_confirmed", "pen_tris", "body_poke", "spike_verts", "fold_tris"):
+                t_base[metric] += int(base[metric])
+                t_fit[metric] += int(score[metric])
+            ws = float(score["worst_edge_stretch"])
+            p_ws = max(p_ws, ws)
+            if ws > MAX_EDGE_STRETCH:
+                over[key] = round(ws, 4)
+            if issues:
+                fails.append(key)
+            p_map[key] = dict(
+                baseline=base,
+                score=score,
+                rms=rms,
+                peak=peak,
+                target_error_rms=float(np.sqrt(np.mean(np.sum((posed - targets[i]) ** 2, axis=1)))),
+                failures=issues,
+                floor=st,
+            )
+        return p_map, l_err, c_err, t_base, t_fit, f_tot, nf_tot, nft_tot, p_ws, over, fails
 
-    for i, g in enumerate(guards):
-        key, w = keys[i], g["weights"]
-        posed = v + stack(encoded, w, v)
-        base = state["scores"][key]["h9b_disk"]
-        score = probe.judge_snapshot(sg, posed, surfaces[i], rest, oracle, scoring, key)
-        move = np.linalg.norm(posed - baseline[i], axis=1)
-        rms = float(np.sqrt(np.mean(move ** 2)))
-        peak = float(move.max())
-        issues = floor_fn(key, posed, score, base, rms)
-        if peak > feasibility.MAX_MOVE + fit.ROUNDTRIP_TOL:
-            issues.append("peak_move")
-        st = floor_stats[key]
-        floor_hits_total += st["floor_hits"]
-        non_floor_hits_total += st["non_floor_hits"]
-        non_floor_tri_hits_total += st["non_floor_tri_hits"]
-        for metric in ("pen_confirmed", "pen_tris", "body_poke", "spike_verts", "fold_tris"):
-            totals_base[metric] += int(base[metric])
-            totals_fit[metric] += int(score[metric])
-        ws = float(score["worst_edge_stretch"])
-        peak_stretch = max(peak_stretch, ws)
-        if ws > MAX_EDGE_STRETCH:
-            stretch_over_cap[key] = round(ws, 4)
-        if issues:
-            failing_poses.append(key)
-        poses[key] = dict(
-            baseline=base,
-            score=score,
-            rms=rms,
-            peak=peak,
-            target_error_rms=float(np.sqrt(np.mean(np.sum((posed - targets[i]) ** 2, axis=1)))),
-            failures=issues,
-            floor=st,
+    (poses, lock_error, coupling_error, totals_base, totals_fit,
+     floor_hits_total, non_floor_hits_total, non_floor_tri_hits_total,
+     peak_stretch, stretch_over_cap, failing_poses) = _eval_encoded(encoded)
+
+    selected_step = "control"
+    witness_summary = {}
+    if trial_name == WITNESS_TRIAL:
+        focus_key = feasibility.FULL_PLUS
+        focus = keys.index(focus_key)
+        pin_idx = [keys.index(k) for k in fit.PRESERVE if k in keys]
+        direction = fit.witness_direction(weights, pin_idx, focus)
+        response = weights @ direction
+        current = (weights @ corrections.reshape(len(names), -1)).reshape(wanted.shape)
+        trial_move = current.copy()
+        best_rank = (
+            - (len(poses) - len(failing_poses)),
+            totals_fit["spike_verts"],
+            non_floor_hits_total + totals_fit["body_poke"],
+            non_floor_tri_hits_total,
+            totals_fit["fold_tris"],
         )
+        for step in range(1, 9):
+            shift, hits = fit.witness_shift(
+                baseline[focus] + trial_move[focus], surfaces[focus], rest,
+                samples, oracle, t, m, scoring,
+            )
+            shift[locked] = 0.
+            shift[freeze, 0] = 0.
+            for grp in groups:
+                shift[grp] = shift[grp].mean(axis=0)
+            proposed = response[:, None, None] * shift
+            trial_move += proposed * fit.local_peak_scale(trial_move, proposed, groups)[None, :, None]
+            if step not in (1, 2, 4, 8):
+                continue
+            cand = corrections + direction[:, None, None] * (trial_move[focus] - current[focus])
+            cand_osd = out_dir / f"p21f_witness_{step}.osd"
+            cand_enc = fit.serialize(fields, cand, names, state["block_map"], cloth["xf"], morph, cand_osd)
+            ev = _eval_encoded(cand_enc)
+            p_map, l_err, c_err, t_base, t_fit, f_tot, nf_tot, nft_tot, p_ws, over, fails = ev
+            plus = p_map[focus_key]["score"]
+            passed_s = len(p_map) - len(fails)
+            witness_summary[str(step)] = dict(
+                active_before=hits,
+                passed=passed_s,
+                non_floor_v=nf_tot,
+                non_floor_tri=nft_tot,
+                body_poke=t_fit["body_poke"],
+                spike_verts=t_fit["spike_verts"],
+                fold_tris=t_fit["fold_tris"],
+                plus_conf=plus["pen_confirmed"],
+                plus_poke=plus["body_poke"],
+            )
+            cand_rank = (
+                -passed_s,
+                t_fit["spike_verts"],
+                nf_tot + t_fit["body_poke"],
+                nft_tot,
+                t_fit["fold_tris"],
+            )
+            # Prefer steps that keep spikes == 0 and strictly improve clearance/pass count.
+            if t_fit["spike_verts"] <= totals_fit["spike_verts"] and cand_rank < best_rank:
+                best_rank = cand_rank
+                selected_step = f"step_{step}"
+                osd_path = cand_osd
+                (poses, lock_error, coupling_error, totals_base, totals_fit,
+                 floor_hits_total, non_floor_hits_total, non_floor_tri_hits_total,
+                 peak_stretch, stretch_over_cap, failing_poses) = ev
 
     passed = len(poses) - len(failing_poses)
     reason = "shared_fit_pass" if not failing_poses else "shared_fit_partial"
     return dict(
         selected="h9b",
         reason=reason,
-        trial=TRIAL,
+        trial=trial_name,
+        selected_step=selected_step,
+        witness_summary=witness_summary,
         source_target_run=evidence["run"],
         source_target_trial=src_name,
         targets_sha256=cache.digest(npz_path),
@@ -171,7 +240,8 @@ def run(state, probe, directory, target_report, source_run, source_manifest):
 def format_compact_table(trial_name, result):
     tb, tf = result["totals_base"], result["totals_fit"]
     lines = [
-        f"  [{trial_name}] reason={result['reason']} passed={result['passed_poses']}/{result['scored_poses']} "
+        f"  [{trial_name}] reason={result['reason']} step={result.get('selected_step', 'control')} "
+        f"passed={result['passed_poses']}/{result['scored_poses']} "
         f"fields={len(result['fields'])} rank={result['constrained_rank']} bleed_lock={result['bleed_lock_vertices']}",
         f"  {'Metric':<18} {'H9b':>8} {'Fit':>8} {'Delta':>8}",
     ]
@@ -192,6 +262,12 @@ def format_compact_table(trial_name, result):
         f"non_floor_v={result['non_floor_hits_total']} non_floor_tri={result['non_floor_tri_hits_total']} "
         f"stretch_over_4.0={len(result['stretch_over_cap'])}"
     )
+    if result.get("witness_summary"):
+        ws_parts = [
+            f"s{k}:p={v['passed']},pl={v['plus_conf']}/{v['plus_poke']},nf={v['non_floor_v']},spk={v['spike_verts']}"
+            for k, v in result["witness_summary"].items()
+        ]
+        lines.append("  witness: " + " | ".join(ws_parts))
     lines.append(f"  osd: {result['artifact']} (sha={result['artifact_sha256'][:12]})")
     if result["failing_poses"]:
         shown = ", ".join(result["failing_poses"][:4])

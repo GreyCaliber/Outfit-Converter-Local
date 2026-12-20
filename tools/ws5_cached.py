@@ -14,11 +14,11 @@ SLIDER_PIPELINE = "P18-pipeline"
 P19_TRIALS = ("P19a", "P19b", "P19c", "P19d", "P19e", "P19f", "P19g", "P19h", "P19i")
 RIM_UNLOCK_TRIALS = ("P21a-zext", "P21a-norm")
 FLOOR_GATE_TRIALS = ("P21b-locked", "P21b-zext", "P21c-zext", "P21d-zext")
-FLOOR_FIT_TRIAL = "P21e-zext"
+FLOOR_FIT_TRIALS = ("P21e-zext", "P21f-zext")
 TRIALS = ("control", "P14c", "P14d", "P15a", "P15b", "P15c",
           "P16b", "P16b2", "P16b3", "P16b4", "P16b5", "P16b6", "P16b7", "P17a", "P17b", "P17c", "P17d", "P17e", "P17f", "P17g",
           "P17h", "P17i", *SLIDER_TRIALS, SLIDER_PIPELINE, *P19_TRIALS, *RIM_UNLOCK_TRIALS, *FLOOR_GATE_TRIALS,
-          FLOOR_FIT_TRIAL)
+          *FLOOR_FIT_TRIALS)
 
 PROBE_SOURCE = "tools/ws5_probe.py"
 PRE_EXACT_SELECTOR = "e7f881e3b468656459e0abb832fd93eea90a926d1fb41c32ec596e742edf960c"
@@ -109,8 +109,8 @@ def main():
     parser.add_argument("--verify-zaps", action="store_true",
                         help="Allow changed BuildSelection.xml only after target and body zap validation")
     args = parser.parse_args()
-    if set((*SLIDER_TRIALS, "P16b7", FLOOR_FIT_TRIAL)).intersection(args.trials) and args.target_report is None:
-        parser.error("P16b7, P18, and P21e-zext trials require --target-report")
+    if set((*SLIDER_TRIALS, "P16b7", *FLOOR_FIT_TRIALS)).intersection(args.trials) and args.target_report is None:
+        parser.error("P16b7, P18, and P21e/P21f trials require --target-report")
     if {"P17d", "P17e", "P17f", "P17g", "P17i", "P18d", "P18e", "P18f"}.intersection(args.trials) and args.witness_report is None:
         parser.error("P17d through P17g, P17i and P18d through P18f require --witness-report")
     if {"P18e", "P18f"}.intersection(args.trials) and args.strain_report is None:
@@ -246,13 +246,13 @@ def main():
             log_path = Path(directory) / f"{name}_summary.txt"
             log_path.write_text(summary_block + "\n", encoding="utf-8")
             print(summary_block, flush=True)
-        elif name == FLOOR_FIT_TRIAL:
+        elif name in FLOOR_FIT_TRIALS:
             import ws5_floor_fit
             report["floor_fit_source"] = cache.digest(ws5_floor_fit.__file__)
             report["slider_fit_source"] = cache.digest(ws5_floor_fit.fit.__file__)
             result = ws5_floor_fit.run(
                 state, probe, Path(directory), args.target_report,
-                args.run, report["manifest_sha256"],
+                args.run, report["manifest_sha256"], trial_name=name,
             )
             summary_block = ws5_floor_fit.format_compact_table(name, result)
             log_path = Path(directory) / f"{name}_summary.txt"

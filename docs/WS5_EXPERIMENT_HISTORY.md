@@ -936,6 +936,16 @@ Reused `P21c-zext` (`ws5_cached_20261219_184702_422_p34160`) targets (`ws5_cache
 - Stretch remains inherited from H9b (`peak_worst_edge=7.3487u`, `over_4.0=16`).
 - **Sole remaining pose out of 27:** `Tier3:BVore` (`pen_p99 0.04701→0.04763`, `+0.00062u`).
 
+### `P21e-zext` shared-slider clearance fit (`Cloak-main`, `ws5_cached_20261219_210636_255_p33688`, `46.309s`)
+
+Fit `44` eligible authored sliders (`rank=5`, `pin=("BustierXL@0",)`) to all 27 `P21d-zext` targets under `z_extremity`-relaxed context and strict `rest_tri_bleed` floor gate (`p21e_clearance.osd`, `sha=f7f2a6d824fc`):
+- **`passed=13/27`** on the first `fit_clearance` pass alone (no witness/strain/contact/smear stages yet).
+- Across **all 27 poses**: `pen_confirmed 365→89` (`-276`, `rest_tri_bleed=38`, `non_floor_v=51`), `pen_tris 1163→335` (`-828`, `non_floor_tri=105`), `body_poke 244→42` (`-202`), **`spike_verts 35→0`**, **`fold_tris 563→144` (`-419`, `-74.4%`)**.
+- **`WinterOnBustierExact@1`**: `conf 4→2` (floor only), `poke 2→0`, `spk 4→0`, `fold 37→11`, `ws=6.35u`.
+- **`PlusOnBaphomet@1`**: `conf 44→35`, `poke 51→26`, `spk 0→0`, `fold 24→7`, `ws=5.92u`.
+- Stretch remains inherited (`stretch_over_4.0=19`). Next: **`P21f-zext`** (`P18c`-style witness push on `PlusOnBaphomet@1`).
+
+
 
 
 
