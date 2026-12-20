@@ -945,11 +945,29 @@ Fit `44` eligible authored sliders (`rank=5`, `pin=("BustierXL@0",)`) to all 27 
 - **`PlusOnBaphomet@1`**: `conf 44→35`, `poke 51→26`, `spk 0→0`, `fold 24→7`, `ws=5.92u`.
 - Stretch remains inherited (`stretch_over_4.0=19`). Next: **`P21f-zext`** (`P18c`-style witness push on `PlusOnBaphomet@1`).
 
-### `P21f-zext` witness push on `PlusOnBaphomet@1` (`Cloak-main`, `106.601s`)
+### `P21f-zext` witness push on `PlusOnBaphomet@1` (`Cloak-main`, `ws5_cached_20261219_215059_442_p25684`, `106.601s`)
 
 Applied `P18c`-style `witness_direction`/`witness_shift` on `PlusOnBaphomet@1` (`steps 1, 2, 4, 8`) on top of `P21e-zext` (`p21f_witness_4.osd`, `sha=ffa0cc907071`, `selected=step_4`, `fields=44`, `rank=5`, `bleed_lock=25`). `tests/test_solver_v2.py` also confirmed passing on Windows (`test fine`).
 - **`passed=16/27`** (up from `13/27`). Step plateau: `s1:p=15,pl=14/11,nf=15,spk=0 | s2:p=16,pl=3/7,nf=4,spk=0 | s4:p=16,pl=1/4,nf=2,spk=0 | s8:p=16,pl=1/4,nf=2,spk=0`.
 - **`PlusOnBaphomet@1`** (`BodySlide_kQTrtbVHKH_b7107bdc.png` giant chest-arch pose): **`conf 44→1`**, **`poke 51→4`**, `spk 0→0`, `fold 24→7`, `ws=5.89u`.
 - **`WinterOnBustierExact@1`**: **`conf 4→2`** (floor only), **`poke 2→0`**, **`spk 4→0`**, `fold 37→11`, `ws=6.35u`.
 - Across **all 27 poses**: `pen_confirmed 365→40` (`-325`; `rest_tri_bleed=38`, **`non_floor_v=2`**), `pen_tris 1163→156` (`-1007`, **`non_floor_tri=0`**), **`body_poke 244→4` (`-240`)**, **`spike_verts 35→0`**, **`fold_tris 563→144` (`-419`, `-74.4%`)**, `stretch_over_4.0=19`.
-- Remaining 11 failing poses start with `BustierXL@0, BustierXL@0.2, BustierXL@0.3, BustierXL@0.4 (+7 more)`. Visual clearance proof candidate (NOT production due to inherited stretch `> 4.0u`).
+- **Exact 11 remaining failures (`ws5_show_failures.py`):**
+  - `BustierXL@0` (`rms=0.000`): `pen_confirmed_nonfloor` — pinned to H9b disk, so **both `non_floor_v=2` hits come from unmoved H9b `BustierXL@0` (0 non-floor hits across all 26 unpinned poses)**.
+  - `PlusOnBaphomet@1` (`rms=0.497`): `body_poke(51→4)` only (`0` non-floor hits, `0` spikes).
+  - `BustierXL@0.2–0.8` + `WinterOnBustierExact@1` (8 poses): `float_n(0→1)` or `float_n(0→2)` only.
+  - `Tier3:BVore` (`rms=0.293`): `pen_p99(0.04701→0.04763)` (`+0.00062u`, same as `P21c`/`P21d`).
+- **Owner Outfit Studio preview (`Cloak-main_P21f_PREVIEW_SHADOW`, visual clearance proof only — NOT production):**
+  - **Winter (`BodySlide_Tm5ZVDW2xD_6b28e29c.png`, `WinterOnBustierExact@1`):** Entire chest fan is clean with zero visible skin poke on the lobes; thin inner-neck rim line and vertical lobe stretch remain (inherited from H9b).
+  - **PlusOn (`BodySlide_Dcoub50Qhb_301ce0ea.png`, `PlusOnBaphomet@1`):** **Giant lower-center inverted-U chest arch (`BodySlide_kQTrtbVHKH_b7107bdc.png`) is completely eliminated.** Only **tiny pinpoint skin specks/slivers** remain near the lower-center petals between the rivets (matching `body_poke=4`), plus a small dark crease/slit on the right upper collar band and the thin inner-neck rim line.
+- **Closure decision:** Both Gorget (`P18j`) and Cloak-main (`P21f-zext`) visually confirm authored-slider clearance works. No further `Cloak-main` polish planned (chasing 8 tiny `float_n` poses in `rank=5` risks overfitting a preview-only shape with inherited `>4.0u` stretch).
+
+## P22 upstream stress-stretch audit (cache-safe shadow plan)
+
+Read-only inspection of the three `calibrate_stacked_stress_pose` spots in `MorphEngine.py` plus `Converter.py:1045–1085` (zero edits to production/cache-hashed files):
+1. **`MorphEngine.py:2695–2697`:** `tube_couples` filters by `knot_exempt` only (misses `bridge_exempt` and `wrap_exempt`), and lines `2748–2752` apply a one-pass overwrite when `c_out` norm exceeds `c_in`.
+2. **`MorphEngine.py:2744–2746`:** `np.clip(delta_add, -lim, lim)` clamps per XYZ axis (shearing diagonal pushes) with a step cliff at `w = 0.50` (`0.499` caps at `4.0u`/axis; `0.500` uncapped).
+3. **`MorphEngine.py:2783–2801` + `Converter.py:1045–1085`:** `has_c` (`2786`) sums correctly to `dx_fix`; `no_c` (`2787–2788`) applies unsmoothed `dx_fix * w / w_sq_sum`. `limit_delta_stretch` (`2799–2800`) caps one slider at a time (`eff_ratio = 3.6×`, `min_delta = 2.5u`). In `Converter.py:1045–1085`, `limit_pose_stretch` runs after stress with **`max_edge_add=6.0`, `min_len=4.5`**, then re-runs `run_stress_rounds` with **no final pose-stretch cap**.
+
+**Hypothesis `P22a` (single factor, shadow-only via `tools/ws5_stretch_cap.py`):** Replay H9b calibration identically (verified bitwise against `capture["legacy"]`), then apply one final `limit_pose_stretch(..., max_edge_add=4.0)` pass (same `pose_stretch_ratio`, `iters=16`, `min_len=4.5`, `min_dev=2.5`, Tier 3 pinned) to measure whether capping stacked edges at `4.0u` eliminates `stretch_over_4.0` without regressing clearance (`pen_confirmed`, `body_poke`, `spike_verts`, `fold_tris`). Follow-up candidate `P22b`: isotropic norm cap at `MorphEngine.py:2744–2746`.
+
