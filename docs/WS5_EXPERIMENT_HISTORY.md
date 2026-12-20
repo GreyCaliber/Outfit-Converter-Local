@@ -1172,6 +1172,12 @@ $reports = $captures | ForEach-Object { ".dv_bench/runs/ws5_probe_20261220_$_/pr
 python -X utf8 tools/ws5_fallback_triage.py @reports --output .dv_bench/runs/outfit-studio-triage.json
 ```
 
+### Retargeting movement limits
+
+Read-only planning audit at `fc83f87`, using the same six P23 archives. The [design note](WS5_RETARGETING_PLAN.md) derives the edge limits. Across the 27 signed guards per shape, fixed relative geometry blocks the 4u gate on 22 Blades guards and all 27 Steel guards on disk. Before stress the counts are 21 and 27. The 3u peak bound alone excludes six Cloak-main disk guards. Gorget has a 2.9003u necessary movement bound and passes these screening conditions. No fit was attempted. The archived pre-stress and H9b peak scores were reproduced within 0.00001u. This uses the existing coupled protection masks and archived inputs. Native and visual outcomes require separate checks.
+
+Local evidence folder `.dv_bench/runs/ws5_retarget_plan_fc83f87/` contains the reproducibility script and `limits.json` with per-guard edge pairs. Run `python -X utf8 .dv_bench/runs/ws5_retarget_plan_fc83f87/inspect_limits.py` from the workspace root.
+
 ## P24 local relaxation of stress correction
 
 Hypothesis. At an eligible vertex that first satisfies the complete spike rule after stress calibration, moving its stress-added displacement toward the mean of its mesh neighbors can reduce spikes while preserving clearance. Use the difference between the captured stress result and pre-stress fields as the correction. Apply strengths `0.25`, `0.5`, and `1.0` to the existing disk fields. Preserve seams and tube pairs by locking their endpoints. Retain tucked, zap, rim and midline protections, fixed fields, and Tier 3. Score the reloaded OSD over all 27 signed guards and retain H9b as the per-shape fallback.
