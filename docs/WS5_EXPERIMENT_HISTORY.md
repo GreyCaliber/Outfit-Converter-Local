@@ -1013,7 +1013,15 @@ Applied all deferred cache-locked Bucket 1 safety fixes and the two proven no-op
 - **`MorphEngine.py:80–139` (`read_osd` / `write_osd`):** Rejects truncated headers/names/counts/payloads on read; handles bare filenames (`parent` guard), rejects `>255`-byte UTF-8 names, malformed `(indices, deltas)` shapes, `>65535` counts, and out-of-range uint16 indices on write.
 - **`MorphEngine.py` hygiene (`P22b` + `P22c`):** Replaced axis-wise `np.clip` at `w < 0.50` with isotropic Euclidean norm cap (same `lim`, zero shear) and filtered `tube_couples` by `bridge_exempt` and `wrap_exempt` alongside `knot_exempt`. Both were verified `changed=0` on 4/4 shapes in `P22b`/`P22c`.
 - **`Converter.py:260–268, 360–365, 2037–2060`:** Explicit warnings when requested `preset_name` falls back to `presets[0]` or `skip_negative_small` would empty all targets; `--rerun` now resolves and enforces strict `SCRIPT_DIR` containment (with `commonpath` cross-drive guard, `.py` + `isfile` check, `argv` string-list check, and bare-name-only `tools/`/`bench/` fallback).
-- **Note:** Editing `Common.py`, `MorphEngine.py`, and `Converter.py` intentionally invalidates the 6 prior replay caches (`tools/ws5_replay_cache.py:80`). Windows `engine_hash` is now **`f77997`** (prior `5bd0c127821a`). Full Windows suite ran `219/220` OK (`1.950s`); sole error was stale `fake_shadow_factory` signature in `tests/test_ws5_stress_redistribution.py:207`, now fixed (`py_compile` passed; re-run pending). Re-capture active shapes with `--expect-engine f77997` before further cached WS5 trials.
+- **Note:** Editing `Common.py`, `MorphEngine.py`, and `Converter.py` intentionally invalidates the 6 prior replay caches (`tools/ws5_replay_cache.py:80`). Windows `engine_hash` is now **`f77997`** (prior `5bd0c127821a`). Full Windows suite ran `219/220` OK (`1.950s`); sole error was stale `fake_shadow_factory` signature in `tests/test_ws5_stress_redistribution.py:207`, now fixed (`py_compile` passed; re-run pending). Owner confirmed all replay caches have been refreshed on `f77997` (Astra also verified `220/220` unit tests passing).
+
+## P23 read-only binding-motion discontinuity audit (Astra #1 priority)
+
+Per Astra's review after `e5db56c` (recommending damage-prevention diagnostics before further downstream solver tuning), `tools/ws5_binding_audit.py` inspects the refreshed `f77997` replay caches read-only (zero engine edits, zero cache invalidation) to measure:
+- What % of H9b spike vertices coincide with binding-induced motion discontinuities (`bind_tri` / `bind_knn` edge jump, disjoint bound triangles, or `armor_zone` crossings).
+- First pipeline stage crossing `SPIKE_MIN_LEN`/`SPIKE_MIN_RATIO` on each spike vertex's worst incident edge (`bind_tri` → `bind_knn` → `pre_stress` → `stress_introduced`).
+- Enrichment ratio of median `bind_tri` edge jump on spike vs clean edges.
+
 
 
 
