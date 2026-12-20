@@ -204,7 +204,7 @@ class TestP19StressRedistribution(unittest.TestCase):
         sg = SimpleNamespace(verts=verts, normals=normals, tris=tris, topo=topo, binding=binding)
         eng = _FakeEngine(ref)
 
-        def fake_shadow_factory(morph, mode, blocked=None):
+        def fake_shadow_factory(morph, mode, blocked=None, isotropic_clip=False, tube_exempt_fix=False):
             def inner(self, *args, **kwargs):
                 calls.append(("shadow", args[6]))
                 return 0, 0
