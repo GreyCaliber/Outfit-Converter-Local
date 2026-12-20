@@ -17,7 +17,7 @@ FLOOR_GATE_TRIALS = ("P21b-locked", "P21b-zext", "P21c-zext", "P21d-zext")
 FLOOR_FIT_TRIALS = ("P21e-zext", "P21f-zext")
 STRETCH_CAP_TRIALS = ("P22a",)
 SPIKE_RELAX_TRIALS = ("P24", "P25", "P26", "P27", "P28", "P29", "P30", "P31")
-TRIALS = ("control", "spike-bounds", "P14c", "P14d", "P15a", "P15b", "P15c",
+TRIALS = ("control", "spike-bounds", "joint-spike", "P14c", "P14d", "P15a", "P15b", "P15c",
           "P16b", "P16b2", "P16b3", "P16b4", "P16b5", "P16b6", "P16b7", "P17a", "P17b", "P17c", "P17d", "P17e", "P17f", "P17g",
           "P17h", "P17i", *SLIDER_TRIALS, SLIDER_PIPELINE, *P19_TRIALS, *RIM_UNLOCK_TRIALS, *FLOOR_GATE_TRIALS,
           *FLOOR_FIT_TRIALS, *STRETCH_CAP_TRIALS, *SPIKE_RELAX_TRIALS,
@@ -194,7 +194,11 @@ def main():
     print(f"Verified {identity['key']} on {parity['guards']} poses. Screening report {output}", flush=True)
     for name in dict.fromkeys(args.trials):
         trial_start = time.perf_counter()
-        if name == "spike-bounds":
+        if name == "joint-spike":
+            import ws5_joint_spike
+            report["joint_spike_source"] = cache.digest(ws5_joint_spike.__file__)
+            result = ws5_joint_spike.run(state, probe, Path(directory))
+        elif name == "spike-bounds":
             import ws5_spike_bounds
             report["spike_bounds_source"] = cache.digest(ws5_spike_bounds.__file__)
             result = ws5_spike_bounds.run(state, probe)

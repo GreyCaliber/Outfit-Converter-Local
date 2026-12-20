@@ -423,7 +423,7 @@ def score_schedules(state, probe, sg, edges, occupied, decoded, names, artifact,
                  and not score["individual_slider_geometry_regressions"])
         if label != trial:
             goal = True
-        elif trial == "p31":
+        elif trial in ("p31", "joint_spike"):
             goal = bool(removed)
         else:
             focus = score["poses"][result["focus"]]

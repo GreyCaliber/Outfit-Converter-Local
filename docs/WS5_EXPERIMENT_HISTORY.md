@@ -1128,6 +1128,24 @@ foreach ($capture in @('051916_767_p34260','052814_726_p29940','004511_939_p3418
 }
 ```
 
+### Joint armor spike screen
+
+Test whether one shared correction can clear a connected cluster from the independent disk fits. Select one five-vertex connected patch per shape using recurring targets that cleared all guards individually. Fit the target deviations jointly over all 27 signed poses on existing eligible rows with seam and tube coupling and X protection. Scale the entire solution to 3u peak and 0.75u whole-shape RMS. Decode seven OSD steps from full to 1/64 and recheck all spike IDs and exact signed distances at matched material samples, stopping contact checks at the first failed guard per step.
+
+Require at least three connected target IDs clear across the panel, zero new spike IDs, preserved sample clearance, movement within budget and codec drift within tolerance. Only survivors proceed to the full body-poke, clearance, fold, smear, stretch, midpoint and individual-slider gates.
+
+| Shape | Run | Targets | Full step removed / added occurrences | Peak stretch | Guards over 4u | First failed sample check |
+|---|---|---|---:|---:|---:|---|
+| Blades T4 | `ws5_cached_20261220_145555_178_p30592` | 2108, 2110, 2111, 2119, 2120 | 106 / 99 | 12.376 → 12.501u | 26 → 26 | PlusOnBaphomet 0.7, 3 samples |
+| Steel | `ws5_cached_20261220_145531_333_p13832` | 94, 100, 95, 101, 112 | 63 / 32 | 25.530 → 25.530u | 27 → 27 | PlusOnBaphomet 0.8, 146 samples |
+
+Each full step cleared four target IDs. Peak decoded travel exceeded 3u by less than 0.000002u on both, with RMS 0.181u and 0.244u respectively. Maximum absolute OSD drift stayed below 0.000001u. Every step failed contact and introduced spikes. At 1/64 Blades added two and Steel added one, with two sample failures on each first failing pose. Neither reached the full candidate gates. Both baselines passed 27-guard byte and score replay. Retain H9b and close this direction. Backtracking only changes the magnitude of the joint least-squares edit. A different direction would need to address contact and collateral spike changes together.
+
+```powershell
+python -X utf8 tools/ws5_cached.py ws5_probe_20261220_051916_767_p34260 --verify-zaps --trials joint-spike
+python -X utf8 tools/ws5_cached.py ws5_probe_20261220_052814_726_p29940 --verify-zaps --trials joint-spike
+```
+
 ## P24 local relaxation of stress correction
 
 Hypothesis. At an eligible vertex that first satisfies the complete spike rule after stress calibration, moving its stress-added displacement toward the mean of its mesh neighbors can reduce spikes while preserving clearance. Use the difference between the captured stress result and pre-stress fields as the correction. Apply strengths `0.25`, `0.5`, and `1.0` to the existing disk fields. Preserve seams and tube pairs by locking their endpoints. Retain tucked, zap, rim and midline protections, fixed fields, and Tier 3. Score the reloaded OSD over all 27 signed guards and retain H9b as the per-shape fallback.

@@ -11,10 +11,36 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import ws5_feasibility as trial
 import ws5_cached
 import ws5_spike_bounds as bounds
+import ws5_joint_spike as joint
 from bench import Metrics
 
 
 class GeometryTests(unittest.TestCase):
+    def test_joint_target_requires_connected_triple_clear_in_every_pose(self):
+        u, v = np.arange(4), np.arange(1, 5)
+        mean, _ = trial.operators(5, np.array([[0, 1, 2]]), u, v)
+        flags = np.zeros((2, 5), dtype=bool)
+        flags[1, 2] = True
+        self.assertFalse(joint.connected_clearance(mean, list(range(5)), flags))
+        flags[1, 2] = False
+        self.assertTrue(joint.connected_clearance(mean, list(range(5)), flags))
+
+    def test_joint_fit_preserves_locks_x_and_sparse_support(self):
+        u, v = np.arange(4), np.arange(1, 5)
+        mean, _ = trial.operators(5, np.array([[0, 1, 2]]), u, v)
+        fields = {"test": np.ones((5, 3))}
+        fields["test"][3] = 0
+        locked = np.array([True, False, False, False, False])
+        freeze = np.array([False, True, False, False, False])
+        poses = np.zeros((2, 5, 3))
+        poses[:, 1] = 8.
+        delta = joint.joint_fit(mean, [1, 2, 3], np.ones((2, 1)), fields, ["test"],
+                                locked, freeze, [], poses, np.zeros((5, 3)), np.ones((2, 5), bool))
+        np.testing.assert_array_equal(delta[0, [0, 3]], 0)
+        self.assertEqual(delta[0, 1, 0], 0.)
+        self.assertGreater(np.linalg.norm(delta), 0.)
+        self.assertLessEqual(np.sqrt(np.mean(np.sum(delta[0] ** 2, axis=1))), trial.MAX_RMS + 1e-10)
+
     def test_corner_only_spike_with_one_movable_endpoint(self):
         edge = np.array([[[5., 0., 0.]]])
         dev = np.array([[-4.5, 0., 0.]])

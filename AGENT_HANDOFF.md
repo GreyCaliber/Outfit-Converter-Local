@@ -5,7 +5,9 @@ Read next: [R1–R7 & invariants](Readme.md#4-hard-ground-rules--agent-disciplin
 
 ## 1. TL;DR
 
-**Six-shape spike assessment.** The 3u bound excludes 642/4474 disk occurrences. Independent shared-slider fits cleared 332/472 target vertices across all guards, covering 2435 occurrences. New eligible slider rows gave no additional target coverage. Test joint existing-row edits with nonlinear clearance on Blades and Steel before investing in a full solver. See [conditions and counts](docs/WS5_EXPERIMENT_HISTORY.md#six-shape-spike-movement-assessment).
+**Joint spike prototype rejected.** One connected five-target patch per armor cleared four targets at full strength. Blades introduced 99 spike occurrences and Steel introduced 32. Every decoded step through 1/64 introduced spikes and failed nonlinear sampled clearance. Close this joint least-squares direction with scalar backtracking. Keep H9b. See [joint results](docs/WS5_EXPERIMENT_HISTORY.md#joint-armor-spike-screen).
+
+**Six-shape spike assessment.** The 3u bound excludes 642/4474 disk occurrences under the assessed locks. Independent shared-slider fits cleared 332/472 target vertices across all guards, covering 2435 occurrences. The 54.4% measures independent target coverage. New eligible slider rows gave no additional target coverage. See [conditions and counts](docs/WS5_EXPERIMENT_HISTORY.md#six-shape-spike-movement-assessment).
 
 **BustierXL edge screen rejected.** Blades shortened all six targeted edges at 0.7 and 0.9 with zero sampled clearance failures and zero spikes removed. Steel had no common shortening under the clearance planes. Neither advanced to stress replay. See [the cached screen](docs/WS5_EXPERIMENT_HISTORY.md#bustierxl-connected-pre-stress-edge-screen).
 
@@ -122,6 +124,9 @@ Zero passing-control or Tier 1 regressions · equal or later first failure on `>
 | --- | --- |
 | Production solver & judge | `Converter.py`, `MorphEngine.py`, `Config.py`, `bench/Metrics.py`, `bench/Bench.py` |
 | Replay cache & fast screening | `tools/ws5_replay_cache.py`, `tools/ws5_cached.py`, `tools/ws5_slider_pipeline.py`, `tools/ws5_show_failures.py` |
+| Binding, spike attribution and movement bounds | `tools/ws5_binding_audit.py`, `tools/ws5_native_distortion.py`, `tools/ws5_spike_bounds.py` |
+| Connected armor screens | `tools/ws5_bustier_edge_screen.py`, `tools/ws5_joint_prestress.py`, `tools/ws5_joint_spike.py` |
+| Spike and stretch experiments | `tools/ws5_spike_relax.py`, `tools/ws5_edge_relief.py`, `tools/ws5_edge_replay.py`, `tools/ws5_smear_refit.py`, `tools/ws5_stress_trace.py` |
 | Native probe & shadow export | `tools/ws5_probe.py`, `tools/ws5_native_correction.py`, `tools/ws5_native_slider_shadow.py`, `tools/ws5_preview_shadow.py`, `tools/ws5_native_context.py` |
 | WS5 geometry, floor & stretch prototypes | `SolverV2.py`, `tools/ws5_feasibility.py`, `tools/ws5_slider_fit.py`, `tools/ws5_rim_unlock.py`, `tools/ws5_tucked_audit.py`, `tools/ws5_floor_gate.py`, `tools/ws5_floor_fit.py`, `tools/ws5_stress_redistribution.py`, `tools/ws5_stretch_cap.py` |
 | History & archived runs | [docs/WS5_EXPERIMENT_HISTORY.md](docs/WS5_EXPERIMENT_HISTORY.md), `.dv_bench/experiments.jsonl` |
