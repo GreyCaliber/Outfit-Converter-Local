@@ -1,5 +1,6 @@
 """Cached first Winter residual experiments on the peak edge."""
 import inspect
+import json
 import sys
 from unittest.mock import patch
 
@@ -8,6 +9,7 @@ import numpy as np
 import ws5_edge_relief as relief
 import ws5_feasibility as feasibility
 import ws5_native_context as context
+import ws5_replay_cache as cache
 import ws5_slider_fit as fit
 import ws5_spike_relax as relax
 import ws5_upstream as upstream
@@ -320,6 +322,182 @@ def smoothing_increments(control, trial, edges, seeds):
     return compare_phases(*increments, edges, seeds)
 
 
+def pin_replayed_edits(edits, names, guards, focus):
+    """Find the closest edits on existing nonzero support under the pose pins."""
+    pins = [g for g in guards if g["pose_key"].startswith("Plus")
+            or g["pose_key"] in ("BustierXL@0", "Tier3:BVore")]
+    if any(g["pose_key"] == focus["pose_key"] for g in pins):
+        raise ValueError("Peak pose is pinned")
+    weights = np.array([[g["weights"].get(name, 0.) for name in names] for g in [focus, *pins]])
+    projected = np.zeros_like(edits)
+    dropped = []
+    for vertex in np.flatnonzero(np.any(edits != 0, axis=(0, 2))):
+        rows = np.any(edits[:, vertex] != 0, axis=1)
+        matrix, original = weights[:, rows], edits[rows, vertex]
+        wanted = np.zeros((len(weights), 3))
+        wanted[0] = matrix[0] @ original
+        increment = np.linalg.lstsq(matrix, wanted - matrix @ original, rcond=fit.RANK_TOL)[0]
+        adjusted = original + increment
+        if np.max(np.abs(matrix @ adjusted - wanted)) > 1e-7:
+            dropped.append(int(vertex))
+        else:
+            projected[rows, vertex] = adjusted
+    return projected, pins, dropped
+
+
+def backtrack_pinned(state, probe, directory, report, path):
+    """Find a smaller serialized step along the P40 correction."""
+    source = json.loads(path.read_bytes())
+    if any(source[k] != report[k] for k in ("source_run", "manifest_sha256", "parity")):
+        raise ValueError("P40 source disagrees with the verified capture")
+    trial = source["trials"]["P40"]
+    result = dict(selected="h9b", accepted=False, attempts={}, source=source["run"], focus=trial["focus"])
+    if "p40" not in trial["attempts"]:
+        return dict(result, reason="no_source_candidate")
+    c, cloth = state["capture"], state["cloth"]
+    morph, metrics = probe.MorphEngine, probe.Metrics
+    attempt = trial["attempts"]["p40"]
+    names = attempt["fields"]
+    artifact = path.parent / attempt["artifact"]
+    result["source_osd_sha256"] = cache.digest(artifact)
+    fields, verts = cloth["fields"], cloth["v"]
+    allowed = set(c["editable"]) - context.tier3_sliders(c["stress"])
+    if not set(names) <= allowed:
+        raise ValueError("Fixed or Tier 3 field in source")
+    decoded = fit.decode_fields(fields, names, state["block_map"], cloth["xf"], morph, artifact)
+    edits = np.stack([decoded[n].astype(float) - fields[n] for n in names])
+    sg, _, _, _, _, edges, locked, freeze, *_ = feasibility.pose_context(state, probe)
+    if np.any(edits[:, locked]) or np.any(edits[:, freeze, 0]):
+        raise ValueError("Protected geometry in P40 edit")
+    for name, delta in zip(names, edits):
+        support = np.any(fields[name] != 0, axis=1)
+        if np.any(delta[~support]):
+            raise ValueError("P40 edit created a new sparse row")
+    active = np.any(edits != 0, axis=(0, 2))
+    schedule = c["guards"] + relax.midpoints(c["guards"])
+    pinned = set(trial["pinned_poses"])
+    stack = morph.stack_weighted_deltas
+
+    def measure(posed):
+        score = metrics.compute_distortion(verts, posed, sg.tris, *edges)
+        spikes = metrics.compute_spikes(verts, posed, eu=edges[0], ev=edges[1])["spike_mask"]
+        return score, spikes
+
+    base = [(verts + stack(fields, g["weights"], verts)) for g in schedule]
+    baseline = [measure(posed) for posed in base]
+    result.update(backtrack={}, eligible_strengths=[])
+    focus_index = next(i for i, g in enumerate(schedule) if g["pose_key"] == result["focus"])
+    focus_baseline = baseline[focus_index][0]["worst_edge_stretch"]
+    shortlist = []
+    for step in (.75, .5, .25, .125, .0625, .03125, .015625):
+        file = directory / f"p41_{step:g}.osd"
+        candidate = fit.serialize(fields, step * edits, names, state["block_map"], cloth["xf"], morph, file)
+        for name, delta in zip(names, edits):
+            if np.any(candidate[name][delta == 0.] != fields[name][delta == 0.]):
+                raise ValueError("Round trip altered a coordinate outside the P40 correction")
+        regressions, removed, new = {}, {}, {}
+        focus_peak = None
+        pin_drift = 0.
+        for i, (guard, (old, old_spikes)) in enumerate(zip(schedule, baseline)):
+            key, weights = guard["pose_key"], guard["weights"]
+            posed = verts + stack(candidate, weights, verts)
+            score, mask = measure(posed)
+            if key in pinned or key.startswith("Plus"):
+                drift = stack(candidate, weights, verts) - stack(fields, weights, verts)
+                pin_drift = max(pin_drift, float(np.max(np.abs(drift))))
+            if i == focus_index:
+                focus_peak = score["worst_edge_stretch"]
+            worse = {m: score[m] - old[m] for m in upstream.GEOMETRY if score[m] > old[m] + 1e-6}
+            if worse:
+                regressions[key] = worse
+            if np.any(mask & ~old_spikes):
+                new[key] = np.flatnonzero(mask & ~old_spikes).tolist()
+            if np.any(old_spikes & ~mask):
+                removed[key] = np.flatnonzero(old_spikes & ~mask).tolist()
+        improves = focus_peak < focus_baseline - 1e-6 or any(g["pose_key"] in removed for g in c["guards"])
+        result["backtrack"][str(step)] = dict(artifact=file.name, pinned_drift=pin_drift,
+                                              focus_peak=focus_peak, geometry=regressions,
+                                              new_spikes=new, removed_spikes=removed)
+        if improves and not regressions and not new and pin_drift <= fit.ROUNDTRIP_TOL:
+            result["eligible_strengths"].append(step)
+            shortlist.append((step, file, candidate))
+    for step, file, candidate in shortlist:
+        scores = dict(focus=result["focus"], attempts={})
+        relax.score_schedules(state, probe, sg, edges, active, candidate, names, file, scores, "p41")
+        result["attempts"][str(step)] = scores["attempts"]
+        if all(a["strict_shadow_pass"] for a in scores["attempts"].values()):
+            result.update(relative_pass=True, tested_strength=step)
+            break
+    return dict(result, reason="screened_pinned_backtrack")
+
+
+def redistribute_excluded(edits, weights, excluded):
+    """Recover the pose motion with the least added change on remaining rows."""
+    output = edits.copy()
+    output[excluded] = 0.
+    for vertex in np.flatnonzero(np.any(edits[excluded] != 0., axis=(0, 2))):
+        supported = ~excluded & np.any(edits[:, vertex] != 0., axis=1)
+        matrix = weights[:, supported]
+        missing = weights[:, excluded] @ edits[excluded, vertex]
+        increment = np.linalg.lstsq(matrix, missing, rcond=fit.RANK_TOL)[0]
+        if np.max(np.abs(matrix @ increment - missing)) > 1e-6:
+            raise fit.NoSliderDirection(f"Pose motion cannot be preserved at vertex {vertex}")
+        output[supported, vertex] += increment
+    return output
+
+
+def refit_slider_regressions(state, probe, directory, report, path):
+    """Refit the P41 quarter step with individually regressing sliders fixed."""
+    source = json.loads(path.read_bytes())
+    if any(source[k] != report[k] for k in ("source_run", "manifest_sha256", "parity")):
+        raise ValueError("P41 source disagrees with the verified capture")
+    trial = source["trials"]["P41"]
+    result = dict(selected="h9b", accepted=False, source=source["run"], focus=trial["focus"], attempts={})
+    attempt = trial["attempts"].get("0.25", {}).get("p41")
+    if not attempt or not attempt["individual_slider_geometry_regressions"]:
+        return dict(result, reason="no_slider_regression_source")
+    c, cloth = state["capture"], state["cloth"]
+    morph, fields, verts = probe.MorphEngine, cloth["fields"], cloth["v"]
+    names = attempt["fields"]
+    if not set(names) <= set(c["editable"]) - context.tier3_sliders(c["stress"]):
+        raise ValueError("Fixed or Tier 3 field in source")
+    artifact = path.parent / attempt["artifact"]
+    result["source_osd_sha256"] = cache.digest(artifact)
+    previous = fit.decode_fields(fields, names, state["block_map"], cloth["xf"], morph, artifact)
+    edits = np.stack([previous[n].astype(float) - fields[n] for n in names])
+    sg, _, _, _, _, edges, locked, freeze, *_ = feasibility.pose_context(state, probe)
+    if np.any(edits[:, locked]) or np.any(edits[:, freeze, 0]):
+        raise ValueError("Protected geometry in source")
+    for name, delta in zip(names, edits):
+        if np.any(delta[~np.any(fields[name] != 0, axis=1)]):
+            raise ValueError("Source created a sparse row")
+    excluded = np.array([n in attempt["individual_slider_geometry_regressions"] for n in names])
+    result["excluded_fields"] = [n for n, fixed in zip(names, excluded) if fixed]
+    guards = c["guards"]
+    weights = np.array([[g["weights"].get(n, 0.) for n in names] for g in guards])
+    try:
+        projected = redistribute_excluded(edits, weights, excluded)
+    except fit.NoSliderDirection as error:
+        return dict(result, reason="refit_infeasible", detail=str(error))
+    kept = [n for n, fixed in zip(names, excluded) if not fixed]
+    file = directory / "p42.osd"
+    candidate = fit.serialize(fields, projected[~excluded], kept, state["block_map"], cloth["xf"], morph, file)
+    for name, delta in zip(kept, projected[~excluded]):
+        if np.any(candidate[name][delta == 0.] != fields[name][delta == 0.]):
+            raise ValueError("Round trip altered an unedited coordinate")
+    stack = morph.stack_weighted_deltas
+    drift = {}
+    for g in guards + relax.midpoints(guards):
+        w = g["weights"]
+        drift[g["pose_key"]] = float(np.max(np.abs(stack(candidate, w, verts) - stack(previous, w, verts))))
+    result["source_pose_drift"] = drift
+    if max(drift.values()) > fit.ROUNDTRIP_TOL:
+        return dict(result, reason="source_pose_drift")
+    active = np.any(projected != 0, axis=(0, 2))
+    relax.score_schedules(state, probe, sg, edges, active, candidate, kept, file, result, "p42")
+    return dict(result, reason="screened_slider_refit")
+
+
 def run(state, probe, directory, *, trial_name="P33"):
     c, cloth = state["capture"], state["cloth"]
     morph, metrics = probe.MorphEngine, probe.Metrics
@@ -338,11 +516,11 @@ def run(state, probe, directory, *, trial_name="P33"):
     start, end, _ = edge
     result.update(edge=[start, end], peak=peak)
     args = (state, probe, focus, start, end, freeze[end])
-    tracing = trial_name in ("P35", "P36", "P37", "P38", "P39")
+    tracing = trial_name in ("P35", "P36", "P37", "P38", "P39", "P40")
     control_phases, trial_phases = ({}, {}) if tracing else (None, None)
-    control_vectors, trial_vectors = ({}, {}) if trial_name in ("P36", "P37", "P38", "P39") else (None, None)
-    control_steps, trial_steps = ({}, {}) if trial_name in ("P37", "P38", "P39") else (None, None)
-    split_smoothing = trial_name in ("P38", "P39")
+    control_vectors, trial_vectors = ({}, {}) if trial_name in ("P36", "P37", "P38", "P39", "P40") else (None, None)
+    control_steps, trial_steps = ({}, {}) if trial_name in ("P37", "P38", "P39", "P40") else (None, None)
+    split_smoothing = trial_name in ("P38", "P39", "P40")
     control, result["control"] = trace_replay(*args, intervene=False, phases=control_phases,
                                               vectors=control_vectors, push_steps=control_steps,
                                               split_smoothing=split_smoothing)
@@ -359,7 +537,7 @@ def run(state, probe, directory, *, trial_name="P33"):
     trial, result["trial"] = trace_replay(*args, intervene=True, patch_support=patch_support,
                                          phases=trial_phases, vectors=trial_vectors, push_steps=trial_steps,
                                          split_smoothing=split_smoothing, edges=edges,
-                                         smoothing_control=control_steps if trial_name == "P39" else None)
+                                         smoothing_control=control_steps if trial_name in ("P39", "P40") else None)
     if patch_support is not None:
         push = result["trial"]["winter_pushes"][0]
         if tracing:
@@ -397,6 +575,10 @@ def run(state, probe, directory, *, trial_name="P33"):
     edits[:, freeze, 0] = 0.
     for i, name in enumerate(names):
         edits[i, ~np.any(fields[name] != 0, axis=1)] = 0.
+    pins = []
+    if trial_name == "P40":
+        edits, pins, dropped = pin_replayed_edits(edits, names, c["guards"], focus)
+        result.update(pinned_poses=[g["pose_key"] for g in pins], dropped_vertices=dropped)
     active = np.any(edits != 0, axis=(0, 2))
     result["editable_vertices"] = int(active.sum())
     if not active.any():
@@ -404,8 +586,27 @@ def run(state, probe, directory, *, trial_name="P33"):
     label = trial_name.lower()
     artifact = directory / f"{label}.osd"
     decoded = fit.serialize(fields, edits, names, state["block_map"], cloth["xf"], morph, artifact)
-    if any(not np.array_equal(decoded[n], fields[n] + delta) for n, delta in zip(names, edits)):
+    if pins:
+        errors = {}
+        for name, delta in zip(names, edits):
+            if np.any(decoded[name][delta == 0.] != fields[name][delta == 0.]):
+                raise ValueError("Round trip altered a coordinate outside the fitted correction")
+            error = decoded[name].astype(float) - (fields[name] + delta)
+            errors[name] = float(np.max(np.abs(error)))
+        result["roundtrip_error"] = max(errors.values())
+        if result["roundtrip_error"] > fit.ROUNDTRIP_TOL:
+            return dict(result, reason="roundtrip_error")
+    elif any(not np.array_equal(decoded[n], fields[n] + delta) for n, delta in zip(names, edits)):
         raise ValueError("Round trip altered replay edits")
+    if pins:
+        stack = morph.stack_weighted_deltas
+        drift = {}
+        for g in pins + [g for g in relax.midpoints(c["guards"]) if g["pose_key"].startswith("Plus")]:
+            w = g["weights"]
+            drift[g["pose_key"]] = float(np.max(np.abs(stack(decoded, w, verts) - stack(fields, w, verts))))
+        result["pinned_drift"] = drift
+        if max(drift.values()) > fit.ROUNDTRIP_TOL:
+            return dict(result, reason="pinned_pose_drift")
     evaluated = verts + morph.stack_weighted_deltas(decoded, focus["weights"], verts)
     result["serialized_growth"] = float(np.linalg.norm(evaluated[end].astype(float) - evaluated[start])
                                         - np.linalg.norm(verts[end].astype(float) - verts[start]))

@@ -321,7 +321,7 @@ def run(state, probe, directory, *, trial_name="P24"):
     return dict(result, reason="screened_stress_relaxation", fields=names)
 
 
-def midpoints(guards):
+def midpoints(guards, fractions=(.5,)):
     """Interleave the two eleven-point linear sweeps for advisory scoring."""
     result = []
     for group in ("BustierXL", "PlusOnBaphomet"):
@@ -330,8 +330,10 @@ def midpoints(guards):
         if [t for t, _ in sweep] != [i / 10 for i in range(11)]:
             raise ValueError(f"Unexpected guard schedule for {group}")
         for (t, a), (u, b) in zip(sweep, sweep[1:]):
-            weights = {k: .5 * (a.get(k, 0.) + b.get(k, 0.)) for k in dict.fromkeys([*a, *b])}
-            result.append(dict(pose_key=f"{group}@{(t + u) / 2:g}", weights=weights))
+            for fraction in fractions:
+                weights = {k: (1 - fraction) * a.get(k, 0.) + fraction * b.get(k, 0.)
+                           for k in dict.fromkeys([*a, *b])}
+                result.append(dict(pose_key=f"{group}@{t + fraction * (u - t):g}", weights=weights))
     return result
 
 
@@ -387,13 +389,17 @@ def combine(state, probe, directory, report, paths):
     return dict(result, reason="screened_disjoint_repairs")
 
 
-def score_schedules(state, probe, sg, edges, occupied, decoded, names, artifact, result, trial):
+def score_schedules(state, probe, sg, edges, occupied, decoded, names, artifact, result, trial,
+                    *, quarterpoints=False):
     """Compare a decoded candidate with H9b on the standard and midpoint panels."""
     guards, body = state["capture"]["guards"], state["body"]
     verts, fields = sg.verts, state["cloth"]["fields"]
     morph, metrics = probe.MorphEngine, probe.Metrics
     stack = morph.stack_weighted_deltas
-    for label, schedule in ((trial, guards), ("midpoints", midpoints(guards))):
+    schedules = [(trial, guards), ("midpoints", midpoints(guards))]
+    if quarterpoints:
+        schedules.append(("quarterpoints", midpoints(guards, (.25, .75))))
+    for label, schedule in schedules:
         score = upstream.evaluate(
             SimpleNamespace(ref=body), sg, fields, decoded, schedule, state["scoring"],
             metrics, stack, probe.judge_snapshot, candidate_label=label,
@@ -415,14 +421,16 @@ def score_schedules(state, probe, sg, edges, occupied, decoded, names, artifact,
         clean = (not any(score["judge_regressions"].values()) and not new and not issues
                  and not any(score["raw_vertex_audit"].values()) and peak <= feasibility.MAX_MOVE
                  and not score["individual_slider_geometry_regressions"])
-        if label == "midpoints":
+        if label != trial:
             goal = True
         elif trial == "p31":
             goal = bool(removed)
         else:
             focus = score["poses"][result["focus"]]
             goal = focus[label]["worst_edge_stretch"] < focus["h9b"]["worst_edge_stretch"] - 1e-6
+            if trial in ("p41", "p43"):
+                goal = goal or bool(removed)
         result["attempts"][label] = dict(score, artifact=artifact.name, fields=names, new_spikes=new,
-                                         removed_spikes=removed, peak_pose_move=peak, advisory=label == "midpoints",
+                                         removed_spikes=removed, peak_pose_move=peak, advisory=label != trial,
                                          local_sample_regressions=issues,
                                          strict_shadow_pass=clean and goal)

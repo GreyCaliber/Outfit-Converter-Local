@@ -9,10 +9,50 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import ws5_cached
 import ws5_edge_relief
 import ws5_edge_replay
+import ws5_smear_refit
 import ws5_spike_relax as trial
 
 
 class ClearanceStepTests(unittest.TestCase):
+    def test_smear_refit_preserves_combined_motion(self):
+        metrics = ws5_cached.load_probe().Metrics
+        verts = np.array([[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]])
+        fields = np.zeros((2, 3, 3))
+        fields[0, 1, 0] = 2.99
+        edits = np.zeros_like(fields)
+        edits[:, 1, 0] = [.04, .02]
+        fitted, history = ws5_smear_refit.solve_steps(
+            verts, fields, np.array([[0, 1, 2]]), metrics, np.array([[1., 1.]]),
+            np.any(edits != 0., axis=2), np.zeros(3, dtype=bool), edits,
+        )
+        self.assertEqual([r["new_smear"] for r in history], [1, 0])
+        np.testing.assert_allclose(fitted.sum(axis=0), edits.sum(axis=0), atol=1e-12)
+        self.assertFalse(np.any(fitted[:, [0, 2]]))
+
+    def test_redistribution_recovers_motion_using_existing_rows(self):
+        weights = np.array([[1., 1., 0.], [1., 0., 1.]])
+        edits = np.zeros((3, 2, 3))
+        edits[:, 0, 1] = [2., 1., 3.]
+        fixed = np.array([True, False, False])
+        output = ws5_edge_replay.redistribute_excluded(edits, weights, fixed)
+        np.testing.assert_array_equal(output[:, 0, 1], [0., 3., 5.])
+        np.testing.assert_array_equal(output[:, 1], 0.)
+        edits[2, 0, 1] = 0.
+        with self.assertRaises(trial.slider_fit.NoSliderDirection):
+            ws5_edge_replay.redistribute_excluded(edits, weights, fixed)
+
+    def test_pin_replayed_edits_preserves_focus_and_existing_support(self):
+        focus = dict(pose_key="BustierXL@1", weights={"A": 2., "B": -1.})
+        plus = dict(pose_key="PlusOnBaphomet@1", weights={"A": 1., "B": 1.})
+        edits = np.zeros((2, 2, 3))
+        edits[:, 0, 1] = [2., 1.]
+        edits[0, 1, 1] = 1.
+        output, pins, dropped = ws5_edge_replay.pin_replayed_edits(edits, ["A", "B"], [focus, plus], focus)
+        self.assertEqual(pins, [plus])
+        self.assertEqual(dropped, [1])
+        np.testing.assert_allclose(output[:, 0, 1], [1., -1.])
+        np.testing.assert_array_equal(output[:, 1], 0.)
+
     def test_containment_keeps_incoming_difference_outside_patch(self):
         control_before = np.array([[1., 2., 3.], [4., 5., 6.]], dtype=np.float32)
         control_after = control_before + np.array([[0., 0., 1.], [0., 1., 0.]], dtype=np.float32)

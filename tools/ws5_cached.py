@@ -21,7 +21,7 @@ TRIALS = ("control", "P14c", "P14d", "P15a", "P15b", "P15c",
           "P16b", "P16b2", "P16b3", "P16b4", "P16b5", "P16b6", "P16b7", "P17a", "P17b", "P17c", "P17d", "P17e", "P17f", "P17g",
           "P17h", "P17i", *SLIDER_TRIALS, SLIDER_PIPELINE, *P19_TRIALS, *RIM_UNLOCK_TRIALS, *FLOOR_GATE_TRIALS,
           *FLOOR_FIT_TRIALS, *STRETCH_CAP_TRIALS, *SPIKE_RELAX_TRIALS,
-          "P32", "P33", "P34", "P35", "P36", "P37", "P38", "P39")
+          "P32", "P33", "P34", "P35", "P36", "P37", "P38", "P39", "P40", "P41", "P42", "P43", "P44", "P45", "P46")
 
 PROBE_SOURCE = "tools/ws5_probe.py"
 PRE_EXACT_SELECTOR = "e7f881e3b468656459e0abb832fd93eea90a926d1fb41c32ec596e742edf960c"
@@ -101,6 +101,12 @@ def main():
     parser.add_argument("run", help="Native ws5_probe run folder name under .dv_bench/runs")
     parser.add_argument("--trials", choices=TRIALS, nargs="+", default=["control"])
     parser.add_argument("--repair-reports", type=Path, nargs=2, help="P25 and P30 screening.json files for P31")
+    parser.add_argument("--p40-report", type=Path, help="P40 screening.json for P41")
+    parser.add_argument("--p41-report", type=Path, help="P41 screening.json for P42")
+    parser.add_argument("--p42-report", type=Path, help="P42 screening.json for P43")
+    parser.add_argument("--p43-report", type=Path, help="P43 screening.json for P44")
+    parser.add_argument("--p44-report", type=Path, help="P44 screening.json for P45")
+    parser.add_argument("--p45-report", type=Path, help="P45 screening.json for P46")
     parser.add_argument("--target-report", type=Path, help="P16b6 screening.json (optional with P18-pipeline)")
     parser.add_argument("--witness-report", type=Path, help="Prior screening report for P17d–P17g, P17i or P18d–P18f")
     parser.add_argument("--strain-report", type=Path, help="P18d report for P18e or P18e report for P18f")
@@ -115,6 +121,18 @@ def main():
     args = parser.parse_args()
     if "P31" in args.trials and not args.repair_reports:
         parser.error("P31 requires --repair-reports with the P25 and P30 screens")
+    if "P41" in args.trials and not args.p40_report:
+        parser.error("P41 requires --p40-report")
+    if "P42" in args.trials and not args.p41_report:
+        parser.error("P42 requires --p41-report")
+    if "P43" in args.trials and not args.p42_report:
+        parser.error("P43 requires --p42-report")
+    if "P44" in args.trials and not args.p43_report:
+        parser.error("P44 requires --p43-report")
+    if "P45" in args.trials and not args.p44_report:
+        parser.error("P45 requires --p44-report")
+    if "P46" in args.trials and not args.p45_report:
+        parser.error("P46 requires --p45-report")
     if set((*SLIDER_TRIALS, "P16b7", *FLOOR_FIT_TRIALS)).intersection(args.trials) and args.target_report is None:
         parser.error("P16b7, P18, and P21e/P21f trials require --target-report")
     if {"P17d", "P17e", "P17f", "P17g", "P17i", "P18d", "P18e", "P18f"}.intersection(args.trials) and args.witness_report is None:
@@ -272,7 +290,7 @@ def main():
             log_path = Path(directory) / f"{name}_summary.txt"
             log_path.write_text(summary_block + "\n", encoding="utf-8")
             print(summary_block, flush=True)
-        elif name in ("P33", "P34", "P35", "P36", "P37", "P38", "P39"):
+        elif name in ("P33", "P34", "P35", "P36", "P37", "P38", "P39", "P40"):
             import ws5_edge_replay
             report["edge_replay_source"] = cache.digest(ws5_edge_replay.__file__)
             report["edge_relief_source"] = cache.digest(ws5_edge_replay.relief.__file__)
@@ -285,6 +303,37 @@ def main():
                 print(f"  {name} {result['focus']} peak {result['peak']:.4f}->"
                       f"{focus[label]['worst_edge_stretch']:.4f} | original edge {result['edge']} "
                       f"now {result['serialized_growth']:.4f} | relative pass {passed}", flush=True)
+        elif name in ("P44", "P46"):
+            import ws5_smear_refit
+            report["smear_refit_source"] = cache.digest(ws5_smear_refit.__file__)
+            trim = name == "P46"
+            path = args.p45_report if trim else args.p43_report
+            result = ws5_smear_refit.adjust_serialized(state, probe, Path(directory), report, path, trim=trim)
+            if result["attempts"]:
+                passed = all(a["strict_shadow_pass"] for a in result["attempts"].values())
+                print(f"  {name} relative pass across 87 poses {passed}", flush=True)
+        elif name in ("P43", "P45"):
+            import ws5_smear_refit
+            report["smear_refit_source"] = cache.digest(ws5_smear_refit.__file__)
+            path = args.p44_report if name == "P45" else args.p42_report
+            result = ws5_smear_refit.run(state, probe, Path(directory), report, path, trial_name=name)
+            if result["attempts"]:
+                passed = all(a["strict_shadow_pass"] for a in result["attempts"].values())
+                print(f"  {name} new smear by iteration {[row['new_smear'] for row in result['iterations']]} "
+                      f"| relative pass {passed}", flush=True)
+        elif name == "P42":
+            import ws5_edge_replay
+            report["edge_replay_source"] = cache.digest(ws5_edge_replay.__file__)
+            result = ws5_edge_replay.refit_slider_regressions(state, probe, Path(directory), report, args.p41_report)
+            if result["attempts"]:
+                passed = all(a["strict_shadow_pass"] for a in result["attempts"].values())
+                print(f"  P42 held {len(result['excluded_fields'])} fields | relative pass {passed}", flush=True)
+        elif name == "P41":
+            import ws5_edge_replay
+            report["edge_replay_source"] = cache.digest(ws5_edge_replay.__file__)
+            result = ws5_edge_replay.backtrack_pinned(state, probe, Path(directory), report, args.p40_report)
+            print(f"  P41 eligible strengths {result.get('eligible_strengths', [])} | "
+                  f"relative pass {result.get('relative_pass', False)}", flush=True)
         elif name == "P32":
             import ws5_edge_relief
             report["edge_relief_source"] = cache.digest(ws5_edge_relief.__file__)

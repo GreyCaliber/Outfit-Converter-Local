@@ -1315,6 +1315,102 @@ python -X utf8 tools/ws5_cached.py ws5_probe_20261220_004511_939_p34188 --verify
 python -X utf8 tools/ws5_cached.py ws5_probe_20261220_004701_929_p13688 --verify-zaps --trials P39
 ```
 
+| Shape | Run | Returned second-push differences outside the ring, P34 → P39 | Serialized edited vertices, P34 → P39 | Final geometry vs H9b |
+| --- | --- | ---: | ---: | --- |
+| Cloak-main | `ws5_cached_20261220_030003_977_p7440` | 45 → 15 | 158 → 129 | Spikes 35 → 27, peak 12.366 → 11.341u, 19 standard guards and 13 midpoints regressed |
+| Gorget | `ws5_cached_20261220_030001_475_p22808` | 22 → 7 | 107 → 93 | Spikes 37 → 42, peak 9.801 → 10.628u, 25 standard guards and 19 midpoints regressed |
+| S2 | `ws5_cached_20261220_025948_965_p35944` | — | — | Within stretch limit before intervention |
+
+The first smoothing pass had zero changed vertices outside the ring on both shapes. The final push still differed outside the ring after the remaining iterations and final processing. The serialized changes reached fewer vertices, while the spike identities on the original guards matched P34. Cloak-main kept the eight spike removals, yet still added a full Plus body poke and one raw confirmed contact elsewhere in the guard panel. Gorget kept the nine new spike occurrences and four removals. The paired control confirmed that suppressing this source of spread alone is insufficient to pass the pose panel. All three runs verified H9b replay bytes and all 27 cached scores. Retain H9b.
+
+## P40 pin Plus during the upstream repair
+
+Hypothesis. Refit the P39 serialized correction so it moves each edited vertex by the same amount at the peak-stretch pose while holding all Plus guards, BustierXL zero and Tier3 BVore at H9b. Minimize the change to the P39 slider coefficients over each vertex's existing nonzero edit support. Drop a vertex's correction if it cannot meet those equalities. Require exact round trip outside edited coordinates. Check quantization inside editable coordinates, pinned guards and Plus midpoints against the established round-trip tolerance. Run the same independent relative judge and local clearance checks.
+
+```powershell
+python -X utf8 tools/ws5_cached.py ws5_probe_20261220_004318_654_p10968 --verify-zaps --trials P40
+python -X utf8 tools/ws5_cached.py ws5_probe_20261220_004511_939_p34188 --verify-zaps --trials P40
+python -X utf8 tools/ws5_cached.py ws5_probe_20261220_004701_929_p13688 --verify-zaps --trials P40
+```
+
+| Shape | Run | Standard spikes | Worst-edge growth at full BustierXL | Regressed guards / midpoints |
+| --- | --- | ---: | ---: | ---: |
+| Cloak-main | `ws5_cached_20261220_030812_474_p34396` | 35 → 29 | 12.366 → 11.341u | 11/27 · 8/20 |
+| Gorget | `ws5_cached_20261220_030809_967_p38164` | 37 → 40 | 9.801 → 10.628u | 11/27 · 8/20 |
+| S2 | `ws5_cached_20261220_030756_486_p36208` | No intervention | Within cap | — |
+
+Cloak-main full Plus pokes returned from P39's 52 to the H9b count of 51. Neither candidate had a raw vertex or local sample regression on either panel. Cloak-main still had fold regressions in seven standard poses, increased stretched-edge counts in two and increased peak stretch in three. Compared with P39, two spike removals were lost. Four Gorget rows lacked sufficient slider support to satisfy the fit and were dropped. The maximum serialized coordinate error and pinned drift on either garment were both below 0.000006u. The controls reproduced bytes and all 27 guard scores. Reject P40 and retain H9b.
+
+## P41 backtrack the Plus-pinned edits
+
+Hypothesis. A smaller step along the P40 correction retains a spike or stretch improvement without introducing folds elsewhere. Verify the source report against the replay manifest and apply scalar strengths from 0.75 to 1/64 to the decoded P40 difference. First screen the serialized edits for geometry and spike regressions across 27 guards and 20 midpoints, and recheck pinned drift. Advance strengths with an improvement on the original guards to full independent scoring and dense local contact checks.
+
+```powershell
+python -X utf8 tools/ws5_cached.py ws5_probe_20261220_004511_939_p34188 --verify-zaps --trials P41 --p40-report .dv_bench/runs/ws5_cached_20261220_030809_967_p38164/screening.json
+python -X utf8 tools/ws5_cached.py ws5_probe_20261220_004318_654_p10968 --verify-zaps --trials P41 --p40-report .dv_bench/runs/ws5_cached_20261220_030812_474_p34396/screening.json
+python -X utf8 tools/ws5_cached.py ws5_probe_20261220_004701_929_p13688 --verify-zaps --trials P41 --p40-report .dv_bench/runs/ws5_cached_20261220_030756_486_p36208/screening.json
+```
+
+- **Gorget** (`ws5_cached_20261220_031432_395_p32116`). The quarter step removed one spike at BustierXL 0.8 and lowered peak growth from 9.80057u to 9.74294u. It passed the 47 pose comparisons and local contact checks, but failed individual-slider geometry because smear increased in BreastPerkiness and DoubleMelon. The 1/64 step passed both pose panels and individual slider checks, lowered peak growth to 9.79697u, and left spike counts unchanged. The absolute 4u ceiling still failed in 21 standard poses.
+- **Cloak-main** (`ws5_cached_20261220_031434_878_p11868`). No eligible step. At 1/16 the edit removed vertex 924's spike at BustierXL 0.8, but introduced a fold at 0.95 on active triangle index 3270 (vertices 1270, 1694 and 1280). The fold also appeared at 1/64. Small stretch increases in Plus weighed against the same steps.
+- **S2** (`ws5_cached_20261220_031420_191_p30196`). No P40 correction to test.
+
+All three runs verified the H9b replay bytes and 27 cached scores. Retain H9b. The quarter-step Gorget result identifies a separate individual-slider geometry constraint even where the stacked pose panel and contact samples pass.
+
+## P42 refit the Gorget quarter step without the two smearing sliders
+
+Hypothesis. Redistributing the quarter step's motion from `BreastPerkiness` and `DoubleMelon` onto remaining editable rows can keep its pose improvements while clearing the individual slider checks. Solve for the least added correction on remaining P41 support at each vertex. Require the original 27 pose motion targets and hold both source sliders at H9b. Check serialized drift against P41 at all 47 poses. Score the reloaded candidate independently against H9b, including individual sliders.
+
+```powershell
+python -X utf8 tools/ws5_cached.py ws5_probe_20261220_004511_939_p34188 --verify-zaps --trials P42 --p41-report .dv_bench/runs/ws5_cached_20261220_031432_395_p32116/screening.json
+```
+
+Run `ws5_cached_20261220_032442_597_p30568` matched the H9b control bytes and all 27 guard scores. The excluded sliders remained at H9b. The remaining supported rows reproduced the quarter-step target at all 66 affected vertices, with maximum serialized pose drift of 0.00000573u across 47 poses. Gorget kept its one spike removal (37 → 36) and the 9.74294u peak, down from 9.80057u. Pose metrics, raw contacts and dense local samples showed no regressions on either panel.
+
+Individual smear increased on six remaining sliders (`BigTorso`, `BreastCenterBig`, `ChestDepth`, `Clavicle_v2`, `LegSpread_v2`, and `PushUp`). Reject P42 and retain H9b. An advisory linear feasibility check found that fixing all eight implicated sliders at once would miss the 0.000001u target tolerance at five vertices, with the worst residual 0.0000733u at vertex 1496. That check used the same exact pose targets and existing edit support. No combined-exclusion candidate was serialized.
+
+## P43 constrain individual smear while preserving the stacked poses
+
+Hypothesis. The P42 correction can be redistributed so the affected triangles stay below the individual-slider smear limit while the 27 guard displacements remain the same. Start from the P42 coefficients and keep the two excluded fields fixed. At vertices on new smear triangles, form a basis of coefficient changes that cancel across all guard weights. Use only existing P42 rows and editable axes. Linearize the anisotropy test for each newly smeared triangle, solve for the smallest coefficient change in that basis, and recheck exact triangle distortion after each step. The combined pose check includes 20 midpoints after sparse OSD reload.
+
+```powershell
+python -X utf8 tools/ws5_cached.py ws5_probe_20261220_004511_939_p34188 --verify-zaps --trials P43 --p42-report .dv_bench/runs/ws5_cached_20261220_032442_597_p30568/screening.json
+```
+
+The initial 0.05 coefficient bound was infeasible on the first linearization. Allowing the solver to try successively larger coefficient bounds yielded seven updates with smear counts `13 → 15 → 13 → 24 → 24 → 15 → 2 → 0`. The accepted coefficient bounds ranged from 0.05 to 0.25. The early increases came from triangles outside the current constraint set. Those triangles were added before the next step. The final OSD stayed within 0.00000382u of the source P42 pose motion over all 47 guards and midpoints.
+
+Runs `ws5_cached_20261220_045157_973_p2844` and `ws5_cached_20261220_045312_886_p37836` produced identical OSD bytes and trial records excluding runtime. Both removed the spike at vertex 1500 at BustierXL 0.8, reduced peak growth to 9.74294u, and passed all 47 comparisons and individual slider checks. Forty advisory quarter points exposed one additional smear at BustierXL 0.925, on active triangle 3822 (vertices 1500, 2008 and 1502). The same triangle smeared there in P41 and P42. At the P43 step, its anisotropy was 4.03420 versus 3.96805 for H9b. That result motivated a shorter step.
+
+## P44 shorten the refit to clear the intermediate pose
+
+Hypothesis. Scaling the serialized P43 change to 45% can avoid the quarter-point smear while retaining measurable relief. The strength was chosen from an advisory geometry scan at 75%, 62.5%, 50%, 45%, and 40%. Starting at 45%, reload the OSD and check the 27 original guards, 20 midpoints and 40 quarter points, including local contacts and individual slider geometry. The comparison remains against H9b.
+
+```powershell
+python -X utf8 tools/ws5_cached.py ws5_probe_20261220_004511_939_p34188 --verify-zaps --trials P44 --p43-report .dv_bench/runs/ws5_cached_20261220_045157_973_p2844/screening.json
+```
+
+Run `ws5_cached_20261220_045541_188_p34996` kept one spike removal at BustierXL 0.775 and reduced peak growth from 9.80057u to 9.77464u on the standard guards. The smear at 0.925 cleared and there were no contact regressions over 87 poses. Scaling reintroduced four individual smear triangles across BigTorso, BreastsNewSH and SSBBW UltKir body. Peak stretch also rose by 0.00000173u at two Plus poses. Reject P44.
+
+## P45 refit the shorter step
+
+Hypothesis. Applying the P43 individual smear constraints at P44's shorter target motion can clear the reintroduced individual smear while keeping the quarter-point benefit. Keep the P44 existing field support and pose weights. Check source pose drift, all 87 reloaded poses, local samples and the individual slider geometry.
+
+```powershell
+python -X utf8 tools/ws5_cached.py ws5_probe_20261220_004511_939_p34188 --verify-zaps --trials P45 --p44-report .dv_bench/runs/ws5_cached_20261220_045541_188_p34996/screening.json
+```
+
+Run `ws5_cached_20261220_045741_346_p29160` reduced the four source smears to two and then zero. The reloaded OSD had no individual slider or clearance regressions and retained the spike removal at BustierXL 0.775. Maximum pose drift vs P44 was 0.00000072u. The two Plus violations remained at the same 0.00000173u stretch increase. Both measured edge 130–869.
+
+## P46 restore the baseline at the regressed Plus edge
+
+Hypothesis. Removing the P45 edit at the endpoints of the unchanged worst edge in the affected Plus poses will clear the serialized stretch regression while retaining the BustierXL improvements. Derive the endpoint mask from the paired edge witnesses in the saved P45 report. Restore H9b at affected endpoints only and reload before scoring all 87 poses and individual slider geometry.
+
+```powershell
+python -X utf8 tools/ws5_cached.py ws5_probe_20261220_004511_939_p34188 --verify-zaps --trials P46 --p45-report .dv_bench/runs/ws5_cached_20261220_045741_346_p29160/screening.json
+```
+
+Run `ws5_cached_20261220_045944_926_p21280` verified control replay bytes and all 27 guard scores. Only vertex 130 had a correction to restore on edge 130–869. The reloaded OSD passed all 27 standard poses, 20 midpoints, 40 quarter points and the individual slider checks. No raw or local-sample clearance regressions. It removed the spike at vertex 1500 in BustierXL 0.775 with no new spikes. Standard-panel peak stretch fell from 9.80057u to 9.77464u. Maximum correction was 0.26662u. P46 took 93.556s and peaked at 697,200,640 bytes. H9b remains selected because the candidate still exceeds the 4u limit in 21 standard poses. These are cached comparisons.
+
 
 
 
