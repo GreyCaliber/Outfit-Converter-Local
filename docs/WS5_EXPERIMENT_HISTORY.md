@@ -1022,6 +1022,25 @@ Per Astra's review after `e5db56c` (recommending damage-prevention diagnostics b
 - First pipeline stage crossing `SPIKE_MIN_LEN`/`SPIKE_MIN_RATIO` on each spike vertex's worst incident edge (`bind_tri` → `bind_knn` → `pre_stress` → `stress_introduced`).
 - Enrichment ratio of median `bind_tri` edge jump on spike vs clean edges.
 
+**Six-shape results on `f77997`.** Counts sum occurrences over 27 signed guards per shape. The binding columns check the worst disk edge at each disk spike vertex against two binding estimates. The last two columns use the native capture masks to count IDs absent before stress, present after stress, and still present on disk. An incident edge can meet the edge rule before the vertex meets the full Judge spike rule.
+
+| Shape | Capture (`ws5_probe_` suffix) | Disk spikes | Triangle estimate | KNN estimate only | Stress-introduced disk spikes | Stress-introduced disk folds |
+|---|---|---:|---:|---:|---:|---:|
+| Blades T4 | `20261220_051916_767_p34260` | 1,849 | 1,766 | 52 | 373 | 3,775 |
+| Steel Breastplate | `20261220_052814_726_p29940` | 2,553 | 2,304 | 18 | 562 | 1,906 |
+| Cloak-upper | `20261220_053753_634_p36420` | 0 | 0 | 0 | 0 | 110 |
+| Gorget | `20261220_004511_939_p34188` | 37 | 0 | 0 | 36 | 188 |
+| Cloak-main | `20261220_004318_654_p10968` | 35 | 0 | 0 | 33 | 436 |
+| S2 | `20261220_004701_929_p13688` | 0 | 0 | 0 | 0 | 9 |
+
+The armor binding signal covers 4,140/4,402 disk spike occurrences (94.0%). Disjoint bound triangles occur on 1,834 Blades and 2,537 Steel witnesses. No selected edge crosses the captured armor zone labels. These estimates support a binding and conform follow-up to establish which discontinuities reach the actual pre-stress fields. The vertex trace already finds 1,600 pre-stress spikes for Blades and 2,757 for Steel. A stress redesign still has room to reduce newly introduced folds and spikes. Measure clearance and preserve any existing stress repairs, especially on Steel, where total spikes fall from 2,757 before stress to 2,553 on disk. Keep P46 as the Gorget benchmark.
+
+```powershell
+python -X utf8 tools/ws5_binding_audit.py ws5_probe_20261220_051916_767_p34260 ws5_probe_20261220_052814_726_p29940 ws5_probe_20261220_053753_634_p36420 ws5_probe_20261220_004511_939_p34188 ws5_probe_20261220_004318_654_p10968 ws5_probe_20261220_004701_929_p13688 --verify-zaps
+```
+
+Reports are under `.dv_bench/runs/ws5_binding_audit_<capture>.json`. The same-ID vertex and fold counts come from `stress_distortion` in each capture's `probe.json`.
+
 ## P24 local relaxation of stress correction
 
 Hypothesis. At an eligible vertex that first satisfies the complete spike rule after stress calibration, moving its stress-added displacement toward the mean of its mesh neighbors can reduce spikes while preserving clearance. Use the difference between the captured stress result and pre-stress fields as the correction. Apply strengths `0.25`, `0.5`, and `1.0` to the existing disk fields. Preserve seams and tube pairs by locking their endpoints. Retain tucked, zap, rim and midline protections, fixed fields, and Tier 3. Score the reloaded OSD over all 27 signed guards and retain H9b as the per-shape fallback.
