@@ -16,10 +16,12 @@ RIM_UNLOCK_TRIALS = ("P21a-zext", "P21a-norm")
 FLOOR_GATE_TRIALS = ("P21b-locked", "P21b-zext", "P21c-zext", "P21d-zext")
 FLOOR_FIT_TRIALS = ("P21e-zext", "P21f-zext")
 STRETCH_CAP_TRIALS = ("P22a",)
+SPIKE_RELAX_TRIALS = ("P24", "P25", "P26", "P27", "P28", "P29", "P30", "P31")
 TRIALS = ("control", "P14c", "P14d", "P15a", "P15b", "P15c",
           "P16b", "P16b2", "P16b3", "P16b4", "P16b5", "P16b6", "P16b7", "P17a", "P17b", "P17c", "P17d", "P17e", "P17f", "P17g",
           "P17h", "P17i", *SLIDER_TRIALS, SLIDER_PIPELINE, *P19_TRIALS, *RIM_UNLOCK_TRIALS, *FLOOR_GATE_TRIALS,
-          *FLOOR_FIT_TRIALS, *STRETCH_CAP_TRIALS)
+          *FLOOR_FIT_TRIALS, *STRETCH_CAP_TRIALS, *SPIKE_RELAX_TRIALS,
+          "P32", "P33", "P34", "P35", "P36", "P37", "P38", "P39")
 
 PROBE_SOURCE = "tools/ws5_probe.py"
 PRE_EXACT_SELECTOR = "e7f881e3b468656459e0abb832fd93eea90a926d1fb41c32ec596e742edf960c"
@@ -98,6 +100,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run", help="Native ws5_probe run folder name under .dv_bench/runs")
     parser.add_argument("--trials", choices=TRIALS, nargs="+", default=["control"])
+    parser.add_argument("--repair-reports", type=Path, nargs=2, help="P25 and P30 screening.json files for P31")
     parser.add_argument("--target-report", type=Path, help="P16b6 screening.json (optional with P18-pipeline)")
     parser.add_argument("--witness-report", type=Path, help="Prior screening report for P17d–P17g, P17i or P18d–P18f")
     parser.add_argument("--strain-report", type=Path, help="P18d report for P18e or P18e report for P18f")
@@ -110,6 +113,8 @@ def main():
     parser.add_argument("--verify-zaps", action="store_true",
                         help="Allow changed BuildSelection.xml only after target and body zap validation")
     args = parser.parse_args()
+    if "P31" in args.trials and not args.repair_reports:
+        parser.error("P31 requires --repair-reports with the P25 and P30 screens")
     if set((*SLIDER_TRIALS, "P16b7", *FLOOR_FIT_TRIALS)).intersection(args.trials) and args.target_report is None:
         parser.error("P16b7, P18, and P21e/P21f trials require --target-report")
     if {"P17d", "P17e", "P17f", "P17g", "P17i", "P18d", "P18e", "P18f"}.intersection(args.trials) and args.witness_report is None:
@@ -267,6 +272,43 @@ def main():
             log_path = Path(directory) / f"{name}_summary.txt"
             log_path.write_text(summary_block + "\n", encoding="utf-8")
             print(summary_block, flush=True)
+        elif name in ("P33", "P34", "P35", "P36", "P37", "P38", "P39"):
+            import ws5_edge_replay
+            report["edge_replay_source"] = cache.digest(ws5_edge_replay.__file__)
+            report["edge_relief_source"] = cache.digest(ws5_edge_replay.relief.__file__)
+            report["spike_relax_source"] = cache.digest(ws5_edge_replay.relax.__file__)
+            result = ws5_edge_replay.run(state, probe, Path(directory), trial_name=name)
+            if result["attempts"]:
+                passed = all(a["strict_shadow_pass"] for a in result["attempts"].values())
+                label = name.lower()
+                focus = result["attempts"][label]["poses"][result["focus"]]
+                print(f"  {name} {result['focus']} peak {result['peak']:.4f}->"
+                      f"{focus[label]['worst_edge_stretch']:.4f} | original edge {result['edge']} "
+                      f"now {result['serialized_growth']:.4f} | relative pass {passed}", flush=True)
+        elif name == "P32":
+            import ws5_edge_relief
+            report["edge_relief_source"] = cache.digest(ws5_edge_relief.__file__)
+            report["spike_relax_source"] = cache.digest(ws5_edge_relief.relax.__file__)
+            result = ws5_edge_relief.run(state, probe, Path(directory))
+            if result["attempts"]:
+                after = result["backtrack"][-1]["peak"]
+                passed = all(a["strict_shadow_pass"] for a in result["attempts"].values())
+                print(f"  P32 {result['focus']} {result['edge']} {result['peak']:.4f}->{after:.4f} "
+                      f"| relative pass {passed}", flush=True)
+        elif name in SPIKE_RELAX_TRIALS:
+            import ws5_spike_relax
+            report["spike_relax_source"] = cache.digest(ws5_spike_relax.__file__)
+            if name == "P31":
+                result = ws5_spike_relax.combine(state, probe, Path(directory), report, args.repair_reports)
+            else:
+                result = ws5_spike_relax.run(state, probe, Path(directory), trial_name=name)
+            for label, attempt in result["attempts"].items():
+                if "h9b_totals" in attempt:
+                    old = attempt["h9b_totals"]["spike_verts"]
+                    new = attempt["candidate_totals"]["spike_verts"]
+                    regressed = {p for poses in attempt["judge_regressions"].values() for p in poses}
+                    print(f"  {label}: spikes {old}->{new} | regressed poses {len(regressed)} "
+                          f"| shadow pass {attempt['strict_shadow_pass']}", flush=True)
         else:
             result = run_trial(name, state, probe)
         result["seconds"] = round(time.perf_counter() - trial_start, 3)

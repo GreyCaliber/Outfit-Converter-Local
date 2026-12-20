@@ -1022,6 +1022,299 @@ Per Astra's review after `e5db56c` (recommending damage-prevention diagnostics b
 - First pipeline stage crossing `SPIKE_MIN_LEN`/`SPIKE_MIN_RATIO` on each spike vertex's worst incident edge (`bind_tri` → `bind_knn` → `pre_stress` → `stress_introduced`).
 - Enrichment ratio of median `bind_tri` edge jump on spike vs clean edges.
 
+## P24 local relaxation of stress correction
+
+Hypothesis. At an eligible vertex that first satisfies the complete spike rule after stress calibration, moving its stress-added displacement toward the mean of its mesh neighbors can reduce spikes while preserving clearance. Use the difference between the captured stress result and pre-stress fields as the correction. Apply strengths `0.25`, `0.5`, and `1.0` to the existing disk fields. Preserve seams and tube pairs by locking their endpoints. Retain tucked, zap, rim and midline protections, fixed fields, and Tier 3. Score the reloaded OSD over all 27 signed guards and retain H9b as the per-shape fallback.
+
+```powershell
+python -X utf8 tools\ws5_cached.py ws5_probe_20261220_004511_939_p34188 --verify-zaps --trials P24
+python -X utf8 tools\ws5_cached.py ws5_probe_20261220_004318_654_p10968 --verify-zaps --trials P24
+python -X utf8 tools\ws5_cached.py ws5_probe_20261220_004701_929_p13688 --verify-zaps --trials P24
+```
+
+| Shape | Screening run | Best spike counts (strength) | Changes at that strength | Decision |
+| --- | --- | --- | --- | --- |
+| Gorget | `ws5_cached_20261220_013222_828_p31556` | 37 → 28 (0.25) | +2 confirmed, +7 penetrating triangles, net 0 body pokes, 16 regressed poses | Reject |
+| Cloak-main | `ws5_cached_20261220_013225_479_p24508` | 35 → 6 (0.5) | +4 confirmed, +14 penetrating triangles, +12 body pokes, 19 regressed poses | Reject |
+| S2 | `ws5_cached_20261220_013209_675_p16656` | 0 (no targets) | No candidate | Control |
+
+All three verified replay bytes and cached Judge 1.4 scores on 27 poses. Protected rows had zero round-trip drift in all six attempts. The two most recurrent Gorget vertices (869 and 1803) were outside the editable mask. The net-zero Gorget body-poke change concealed increases in two poses. Trial artifacts were scored from cache. Native and visual validation remain outstanding for any future passing candidate.
+
+## P25 clearance-limited stress relaxation
+
+Hypothesis. One shared attenuation factor per editable vertex can retain enough of the P24 half-strength shift to reduce spikes without worsening body contact. Maximize the sum of the factors over the existing P24 directions. Bound each factor to `[0, 1]` and constrain the change along the nearest body face normal at affected material samples over all 27 signed guards. Use each sample's clearance above the visibility margin as slack. After OSD reload, independently query the same material samples for new confirmed or deeper contact and apply the full P24 Judge 1.4 checks, including reverse body poke. The face planes approximate the nonlinear clearance query. Score the returned step and a quarter-step backtrack. The backtrack was selected after an advisory interpolation kept the one-spike reduction while eliminating the smear regressions.
+
+```powershell
+python -X utf8 tools\ws5_cached.py ws5_probe_20261220_004318_654_p10968 --verify-zaps --trials P25
+python -X utf8 tools\ws5_cached.py ws5_probe_20261220_004511_939_p34188 --verify-zaps --trials P25
+python -X utf8 tools\ws5_cached.py ws5_probe_20261220_004701_929_p13688 --verify-zaps --trials P25
+```
+
+- Gorget (`ws5_cached_20261220_013611_346_p27812`). All five eligible vertices returned a zero step under 8,110 active sample constraints. This bounds the tested P24 directions under the face-plane model.
+- Cloak-main (`ws5_cached_20261220_013739_445_p20108`). Only vertex 1542 retained a nonzero step. Both decoded attempts removed one spike occurrence in `Tier3:DevourmentBelly` (`5→4`) through shared non-Tier-3 fields. The full step worsened smear or float count on four guards. The quarter step passed all 27 relative guards and had zero protected drift, new spikes, raw-contact regressions, or local sample regressions. Peak motion was `0.053u`. The historical absolute stretch limit still failed on 25 guards with a maximum of `12.366u`. H9b remained selected.
+- S2 (`ws5_cached_20261220_013558_648_p34836`). No stress-introduced spike targets.
+
+## P26 coordinate-wise attenuation of stress relaxation
+
+Hypothesis. Allowing independent X, Y and Z attenuation can preserve more of the local spike correction under the same P25 clearance constraints. Each coordinate takes a factor between zero and one, shared by every slider at that vertex. The linear objective weights each coordinate by its share of the squared correction magnitude at that vertex. The trial keeps the P25 source direction, eligible rows, contact model, peak pose movement cap, and full and quarter step screens. A coordinate with zero correction stays zero, including X at midline-protected vertices.
+
+```powershell
+python -X utf8 tools\ws5_cached.py ws5_probe_20261220_004318_654_p10968 --verify-zaps --trials P26
+python -X utf8 tools\ws5_cached.py ws5_probe_20261220_004511_939_p34188 --verify-zaps --trials P26
+python -X utf8 tools\ws5_cached.py ws5_probe_20261220_004701_929_p13688 --verify-zaps --trials P26
+```
+
+| Shape | Screening run | Full step | Quarter step |
+| --- | --- | --- | --- |
+| Gorget | `ws5_cached_20261220_014111_306_p31724` | 37 → 28 spikes, 10 regressed poses, one new spike | 37 → 34 spikes, four regressed poses, one deeper material sample, zero new spikes |
+| Cloak-main | `ws5_cached_20261220_014113_766_p22460` | 35 → 17 spikes, 21 regressed poses, 60 newly confirmed material sample occurrences | 35 → 26 spikes, 14 regressed poses, 15 newly confirmed material sample occurrences |
+| S2 | `ws5_cached_20261220_014058_403_p33632` | No targets | No targets |
+
+All three verified control byte and score parity for 27 guards. P26 found a nonzero direction at each of the five eligible Gorget vertices, and the quarter step removed three spikes across BustierXL 0.8 and 1.0 without replacements. Depth p99 and smear still regressed on individual poses. Cloak-main's quarter step removed Winter and BustierXL spikes but added two body pokes across two poses. The face-plane solve admitted directions that failed the independent nonlinear material or reverse body-poke checks. Both shapes retained H9b.
+
+## P27 isolated spike-vertex screening
+
+Hypothesis. Some vertices in the P26 quarter step retain their spike reduction when screened individually, without the regressions introduced by edits at other vertices. Recompute the P26 quarter step from the verified cache and export one candidate per nonzero vertex. After OSD reload, screen exact spike membership and nonlinear material samples across all 27 poses. Candidates with a spike removal, no new spikes, and no material sample regression advance to the full independent judge and individual slider geometry checks. H9b remains the per-shape fallback.
+
+```powershell
+python -X utf8 tools\ws5_cached.py ws5_probe_20261220_004318_654_p10968 --verify-zaps --trials P27
+python -X utf8 tools\ws5_cached.py ws5_probe_20261220_004511_939_p34188 --verify-zaps --trials P27
+python -X utf8 tools\ws5_cached.py ws5_probe_20261220_004701_929_p13688 --verify-zaps --trials P27
+```
+
+| Shape | Screening run | Outcome |
+| --- | --- | --- |
+| Gorget | `ws5_cached_20261220_014408_842_p30888` | Five isolated edits. Two reached the full judge and each removed one spike occurrence, with depth p99 or smear regressions. Two replaced a removed spike with a new spike elsewhere. One removed no spikes. |
+| Cloak-main | `ws5_cached_20261220_014411_495_p24136` | Seven isolated edits. Three reached the full judge. Vertex 234 removed three spike occurrences, including one at full Winter, with regressions on seven poses. Vertex 924 removed one spike and added one body poke. Vertex 1542 repeated the P25 pass. |
+| S2 | `ws5_cached_20261220_014356_028_p13060` | No stress-introduced spike targets. |
+
+Control replay bytes and Judge 1.4 scores matched across all 27 poses for all three shapes. The decoded P27 vertex-1542 candidate was exactly equal to the decoded P25 quarter step across every field, with the same 14 fields changed from H9b. It still exceeded the `4u` limit in 25 poses. P27 found no additional passing candidate. The remaining isolated failures include new spikes at neighboring vertices, deeper sample contact, and a reverse body poke, all of which occur with a single edited vertex.
+
+## P28 connected one-ring stress relaxation
+
+Hypothesis. Allowing nearby editable vertices to participate can reduce the strain transferred to neighbors by a single-vertex spike correction. Select the most recurrent unlocked stress-introduced spike seed, breaking ties by vertex ID. Give that seed its existing P26 relaxation direction and each unlocked one-ring neighbor half of its own relaxation direction. Keep the same existing field support, protection masks, per-coordinate contact constraints, and full and quarter step screens. Score reloaded output across all 27 guards.
+
+```powershell
+python -X utf8 tools\ws5_cached.py ws5_probe_20261220_004318_654_p10968 --verify-zaps --trials P28
+python -X utf8 tools\ws5_cached.py ws5_probe_20261220_004511_939_p34188 --verify-zaps --trials P28
+python -X utf8 tools\ws5_cached.py ws5_probe_20261220_004701_929_p13688 --verify-zaps --trials P28
+```
+
+| Shape | Screening run | Seed and eligible patch | Full step | Quarter step |
+| --- | --- | --- | --- | --- |
+| Gorget | `ws5_cached_20261220_015332_629_p27952` | 1249, five vertices | 37 → 34 spikes, five regressed poses, one new neighboring spike | 37 → 36 spikes, four regressed poses, three deeper material samples |
+| Cloak-main | `ws5_cached_20261220_015335_323_p11932` | 925, seven vertices | 35 → 29 spikes, 15 regressed poses, four newly confirmed material samples | 35 → 33 spikes, eight regressed poses, two newly confirmed material samples |
+| S2 | `ws5_cached_20261220_015319_342_p24636` | No target | No candidate | No candidate |
+
+All three matched control replay bytes and cached scores on 27 poses. The full Cloak-main step removed a spike at vertex 925 in full Winter and four BustierXL poses, and a neighboring spike at vertex 924. It introduced no spikes. Body poke, depth, fold or stretch scores still worsened in individual poses. On Gorget, adjacent vertex 1248 remained outside the editable patch and gained a spike at BustierXL 0.9. Both shapes retained H9b. These results cover one deterministically selected patch per shape under the frozen locks.
+
+## P29 minimum step for isolated spike deviation
+
+Hypothesis. The fixed P27 quarter step can overshoot the movement needed to repair a spike. Keep the P26 field directions and P27 isolated support. For each editable vertex, solve for the earliest point along its bounded correction where displacement relative to the fixed neighbor mean reaches 2.49u. The target leaves 0.01u below Judge 1.4's corner deviation limit. Choose the smallest reachable step across stress-introduced spike occurrences. This targets displacement deviation alone. Recheck complete spike membership and nonlinear material samples after sparse OSD reload. Reject edits that introduce spikes, fail to remove any, or regress material samples before running the remaining whole-shape checks.
+
+```powershell
+python -X utf8 tools\ws5_cached.py ws5_probe_20261220_004318_654_p10968 --verify-zaps --trials P29
+python -X utf8 tools\ws5_cached.py ws5_probe_20261220_004511_939_p34188 --verify-zaps --trials P29
+python -X utf8 tools\ws5_cached.py ws5_probe_20261220_004701_929_p13688 --verify-zaps --trials P29
+```
+
+| Shape | Screening run | Outcome |
+| --- | --- | --- |
+| Gorget | `ws5_cached_20261220_015654_012_p22332` | Five isolated edits. Vertices 1249 and 1500 each shifted a spike to another vertex. The remaining three regressed depth p99 or smear. Even the 0.0291u peak motion at vertex 259 worsened p99 in two guards. |
+| Cloak-main | `ws5_cached_20261220_015656_548_p24896` | Six reachable targets. Edits at 924, 925, 1096 and 1624 failed the local samples exclusively in Plus poses. The two edits at 234 and 693 each removed two occurrences including full Winter, with regressions on six and seven guards respectively. Vertex 1542 had no reachable deviation target. |
+| S2 | `ws5_cached_20261220_015640_651_p31628` | No stress-introduced spikes. |
+
+All three controls matched replay bytes and scores across all 27 guards. No P29 candidate passed. The P25 result at Cloak-main vertex 1542 came from changing an edge condition. P29's deviation-only objective cannot recover it along the tested path.
+
+## P30 preserve Plus poses during local spike correction
+
+Hypothesis. Preventing the P29 correction from leaking into Plus poses will retain spike removal while avoiding the Plus-only sample failures. Keep each isolated P29 target XYZ vector and its existing slider support. Use the P18 minimum-norm fit to cancel motion on all Plus guards, BustierXL at zero, and Tier3 BVore. Keep Tier 3 fields fixed. The other Tier 3 pose shares non-Tier-3 slider motion with Winter and remains subject to the full checks. Verify pinned motion within the existing 0.00002u OSD round-trip tolerance and require removal at the chosen vertex and pose. Apply the same rejection checks as P29.
+
+```powershell
+python -X utf8 tools\ws5_cached.py ws5_probe_20261220_004318_654_p10968 --verify-zaps --trials P30
+python -X utf8 tools\ws5_cached.py ws5_probe_20261220_004511_939_p34188 --verify-zaps --trials P30
+python -X utf8 tools\ws5_cached.py ws5_probe_20261220_004701_929_p13688 --verify-zaps --trials P30
+```
+
+| Shape | Run | Relative guard result | Advisory midpoint result |
+| --- | --- | --- | --- |
+| Gorget | `ws5_cached_20261220_015920_104_p25204` | Vertex 480 at BustierXL 1.0 removed one spike occurrence, 37 → 36, peak motion 0.1641u. All 27 relative guards passed. | 28 → 27 spikes. Smear rose 110 → 111 at BustierXL 0.45 and worst stretch rose 0.00000172u at PlusOnBaphomet 0.65. |
+| Cloak-main | `ws5_cached_20261220_015922_872_p34748` | Vertex 924 at BustierXL 0.8 removed one spike occurrence, 35 → 34, peak motion 0.0261u. All 27 relative guards passed. | 21 → 21 spikes, no relative Judge regressions. |
+| S2 | `ws5_cached_20261220_015905_899_p27572` | No stress-introduced spikes. | No candidate. |
+
+Both passing edits had zero new spikes or local sample violations on the original guards. Maximum pinned motion per component was 0.00000382u across all 11 isolated edits. A separate readback compared the focus of every edit to its P29 counterpart within the same tolerance. The 20 advisory guards interpolate neighboring signed weights over the two eleven-point sweeps. Stored in `p30_vertex_480_midpoints.json` and `p30_vertex_924_midpoints.json` alongside the reports. The absolute 4u stretch limit still failed on 21 Gorget and 25 Cloak-main guards. H9b remained selected.
+
+## P31 combined Cloak-main candidate
+
+Hypothesis. Combining the two disjoint relative passes from P25 and P30 preserves both spike removals. Require matched verified source manifests, a single passing attempt per source, existing unlocked slider support, disjoint vertices, and exact reproduction of the combined fields after OSD reload. Check material samples, spike identities and Judge 1.4 metrics on the 27 original poses and 20 advisory midpoints.
+
+```powershell
+python -X utf8 tools/ws5_cached.py ws5_probe_20261220_004318_654_p10968 --verify-zaps --trials P31 --repair-reports .dv_bench/runs/ws5_cached_20261220_013739_445_p20108/screening.json .dv_bench/runs/ws5_cached_20261220_015922_872_p34748/screening.json
+```
+
+Runs `ws5_cached_20261220_020318_765_p26828` and `ws5_cached_20261220_020440_699_p24896` matched all 27 control scores and replay bytes. After factoring out sample preparation, the repeat produced identical P31 trial records excluding timing and identical OSD bytes (SHA-256 prefix `859d43dc524b`). The trial took 42.398s and 41.933s, with peak working sets of 542,560,256 and 544,075,776 bytes.
+
+- Standard guards. Spike occurrences fell from 35 to 33 at BustierXL 0.8 (vertex 924) and Tier3 DevourmentBelly (vertex 1542). Peak movement was 0.052965u. Smear fell by one occurrence and clipping counts held steady. No new spikes, adverse contact sample changes, individual slider geometry regressions, or per-pose score regressions.
+- Advisory midpoints. Spike occurrences held at 21 and smear fell by one. No regressions across 20 interpolated poses.
+- Decision. Keep H9b. The absolute stretch cap failed on 25 of 27 guards with a 12.366u peak. These results are cached relative comparisons. Production adoption and native visual review remain separate.
+
+## P32 shorten the worst edge from the less-displaced endpoint
+
+Hypothesis. At the pose and edge with greatest Judge 1.4 growth, moving the less-displaced endpoint toward the other endpoint's displacement can reduce peak stretch without losing clearance. Start from H9b, preserve the P30 pins, restrict edits to supported stress fields and honor frozen X. Test steps from 0.5u to 0.015625u by halving. Score the largest step that clears the geometry, pinned movement and local sample screens, or score the smallest step for diagnostics if none qualifies. Evaluate reloaded OSDs on 27 guards and 20 midpoints.
+
+```powershell
+python -X utf8 tools/ws5_cached.py ws5_probe_20261220_004318_654_p10968 --verify-zaps --trials P32
+python -X utf8 tools/ws5_cached.py ws5_probe_20261220_004511_939_p34188 --verify-zaps --trials P32
+python -X utf8 tools/ws5_cached.py ws5_probe_20261220_004701_929_p13688 --verify-zaps --trials P32
+```
+
+The movement audit computes the minimum shortening required for each edge to clear the absolute stretch test. For rest length L, the maximum allowed posed length is the larger of L + 4u and the judge's bad-edge length threshold. Shortening by D requires at least D/2 peak endpoint movement by the triangle inequality. The audit separately counts edges where even two freely moving endpoints cannot suffice, and edges blocked when the existing fixed or coupled masks apply. These are necessary bounds on this stage measured from H9b. They allow optimistic independent motion in the coupled case and ignore collision constraints.
+
+| Shape | Run with bounds | Peak edge | Pre-stress growth | H9b → P32 growth | Step |
+| --- | --- | --- | ---: | ---: | ---: |
+| Gorget | `ws5_cached_20261220_021006_300_p38540` | 711–1500 | 4.796u | 9.8006 → 9.6758u | 0.125u |
+| Cloak-main | `ws5_cached_20261220_021008_847_p36244` | 1451–925 | 6.758u | 12.3656 → 12.3500u | 0.015625u |
+| S2 | `ws5_cached_20261220_020953_281_p20216` | Already within 4u | — | Control | — |
+
+The two candidates passed relative comparisons across 27 guards and 20 midpoints. Peak growth occurred at BustierXL 1.0. Configured Winter growth fell from 7.9842 to 7.8969u and 10.0591 to 10.0482u respectively. Full Plus growth and clipping and spike counts held steady. P32 starts from H9b independently of P31. After adding the movement audit, every OSD and common trial result except timing matched the first runs (`ws5_cached_20261220_020836_110_p11960`, `ws5_cached_20261220_020839_250_p30980`). The P31 regression check (`ws5_cached_20261220_020852_380_p17688`) also matched its previous bytes and scores.
+
+**Limit on local edits.** Nine Cloak-main edges at BustierXL 1.0 exceed the maximum shortening available from two 3u endpoint moves. The worst requires at least 4.183u at one endpoint. Six guards have at least one such edge (BustierXL 0.7–1.0, configured Winter and Tier3 DevourmentBelly). Gorget has 20 blocked guards when all seam and tube endpoints are frozen. Allowing eligible groups to move together clears this necessary bound, though shared motion and clearance may still block a solution. H9b remains selected. Further Cloak-main work on this cap needs to address the geometry entering this repair stage.
+
+## P33 first Winter residual on the peak edge
+
+Hypothesis. Halving the opening component of the first Winter push on the more displaced endpoint of the H9b peak edge can reduce final stretch after later calibration and limiting. Select the edge from the worst disk guard. Reproduce H9b bytes under tracing, then replay the same schedule with one intervention. Project the relative push onto the current Winter edge in editable coordinates, preserving frozen X and leaving closing motion intact. Record the growth of that original edge at the focus weights after every calibration and changed pose limiter, including any effect of subsequent recalibration. Retain the fixed fields when measuring growth.
+
+The trial records unfiltered replay effects before restoring fixed, Tier 3, protected, frozen X and unsupported rows to the disk control for scoring. Evaluate serialized output on the 27 guards and 20 advisory midpoints, including local contact samples. A pass requires reduced worst-edge growth in the original focus pose and no regression across either panel.
+
+```powershell
+python -X utf8 tools/ws5_cached.py ws5_probe_20261220_004318_654_p10968 --verify-zaps --trials P33
+python -X utf8 tools/ws5_cached.py ws5_probe_20261220_004511_939_p34188 --verify-zaps --trials P33
+python -X utf8 tools/ws5_cached.py ws5_probe_20261220_004701_929_p13688 --verify-zaps --trials P33
+```
+
+All three caches verified byte parity and 27 guard scores on engine `f77997`. Both active shapes reproduced all H9b field bytes under tracing. The table follows the original peak edge at fixed BustierXL 1.0 weights. Each pair gives H9b and P33 growth in units.
+
+| Shape and edge | Before stress | After first Winter | After first Plus | Final original edge | Final worst edge anywhere |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Cloak-main 1451–925 | 6.758 | 9.614 / 8.719 | 11.536 / 9.708 | 12.366 / 10.019 | 12.366 / 11.341 |
+| Gorget 711–1500 | 4.796 | 7.259 / 6.330 | 8.580 / 7.337 | 9.801 / 8.480 | 9.801 / 9.594 |
+
+- **Cloak-main** (`ws5_cached_20261220_021640_446_p38460`). The initial Winter reduction of 0.895u grew to 2.346u after recalibration. Edge 41–693 became the peak. The serialized candidate changed 157 vertices. It removed all nine spike occurrences at 925 and one at 1542, with three new occurrences at neighboring 924 including configured Winter. Total spikes fell 35 → 28. Full Plus stretch rose 8.938 → 9.006u, and vertex 588 became a new confirmed hit at PlusOnBaphomet 0.6. Penetrating triangles increased by four across the panel. Nineteen guards and 15 midpoints regressed.
+- **Gorget** (`ws5_cached_20261220_021637_862_p29992`). Edge 1260–1776 became the peak. The serialized candidate changed 104 vertices. Three spike occurrences disappeared at 1500 and four appeared at neighboring 1260. Thirteen guards and nine midpoints regressed.
+- **S2** (`ws5_cached_20261220_021624_076_p28156`). Already within the stretch limit, no intervention.
+
+The live replay also propagated changes to protected rows and both BVore fields. The serialized candidates restored those protections before scoring. **Reject both candidates and retain H9b.** Later calibration amplified the original edge reduction on both shapes. The next limiting geometry was a different edge, and the introduced spikes appeared immediately adjacent to the modified vertex.
+
+## P34 share the first Winter adjustment with adjacent vertices
+
+Hypothesis. Sharing the P33 adjustment over the moving endpoint and its unlocked one-ring neighbors can reduce spike transfer while retaining clearance. The less-displaced endpoint anchors the motion. Each participant receives a fraction of the same total vector proportional to the positive projection of its push relative to that anchor onto the editable edge axis. Exclude closing motion and frozen X conflicts. Check each participant's signed distance to the training surface immediately after the first push against the original distance capped at the visibility margin. Trace and score the replay using the P33 output protections and both pose panels.
+
+```powershell
+python -X utf8 tools/ws5_cached.py ws5_probe_20261220_004318_654_p10968 --verify-zaps --trials P34
+python -X utf8 tools/ws5_cached.py ws5_probe_20261220_004511_939_p34188 --verify-zaps --trials P34
+python -X utf8 tools/ws5_cached.py ws5_probe_20261220_004701_929_p13688 --verify-zaps --trials P34
+```
+
+| Shape | Run | Peak growth at BustierXL 1.0 | Spike occurrences | Regressed guards / midpoints |
+| --- | --- | ---: | ---: | ---: |
+| Cloak-main | `ws5_cached_20261220_022825_948_p24636` | 12.366 → 11.341u | 35 → 27 | 21/27 · 13/20 |
+| Gorget | `ws5_cached_20261220_022823_233_p25144` | 9.801 → 10.628u | 37 → 42 | 25/27 · 19/20 |
+| S2 | `ws5_cached_20261220_022810_344_p35072` | Within 4u | Control | No trial |
+
+All three controls verified bytes and scores on 27 guards. The first push increased signed distance at each of six participants per garment. On Cloak-main the serialized edit removed five occurrences at 925, including configured Winter, and three at 924 without introducing a new spike. It also added ten fold occurrences and ten stretched-edge occurrences. Full Plus body pokes rose from 51 to 52. Gorget vertex 716 received 23% of the first adjustment and subsequently gained eight spike occurrences. A ninth appeared at 1898. Edge 715–716 became the new peak. These outcomes reject the distribution on both shapes.
+
+Advisory backtracking screened the final decoded P34 field difference scaled by 1/2 through 1/64, halving each time. The OSD round trip preserved unedited coordinates. All six steps on each shape failed at least one geometry check over 47 poses, so none advanced to additional contact scoring. At 1/16, Cloak-main still removed one spike occurrence at 924 but added a stretched edge at PlusOnBaphomet 0.9, increased peak stretch at Tier3 BVore, and added a fold at BustierXL 0.95. Reports and OSDs are in `ws5_cached_20261220_023030_484_p11904` (Cloak-main) and `ws5_cached_20261220_023028_185_p11904` (Gorget). Retain H9b.
+
+## P35 trace where the P34 correction spreads
+
+Hypothesis. Later residual computation widens P34's effect beyond its original support. Replay P34 with a paired H9b trace at calibration entry, before each redistributable residual, before the first bridge call when present, before and after the spike limiter, at calibration exit, and after each pose stretch call that changes fields. Count vertices with more than 0.0001u paired displacement at the focus weights and track those outside the intervention vertices and their one-ring. Compare matching calibration labels and list stages that exist on only one side. Require byte parity on H9b and compare the traced candidate's serialized OSD to the original P34 artifact.
+
+```powershell
+python -X utf8 tools/ws5_cached.py ws5_probe_20261220_004318_654_p10968 --verify-zaps --trials P35
+python -X utf8 tools/ws5_cached.py ws5_probe_20261220_004511_939_p34188 --verify-zaps --trials P35
+python -X utf8 tools/ws5_cached.py ws5_probe_20261220_004701_929_p13688 --verify-zaps --trials P35
+```
+
+| Shape | Run | After first Winter redistribution | Before the first Winter bridge | After first Plus | End of replay |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Cloak-main | `ws5_cached_20261220_023653_712_p36880` | 6 | 62 (47 outside the ring) | 71 | 77 |
+| Gorget | `ws5_cached_20261220_023651_065_p28616` | 6 | 38 (25 outside the ring) | 49 | 63 |
+| S2 | `ws5_cached_20261220_023637_675_p30976` | No intervention | — | — | — |
+
+Counts measure the posed change at BustierXL 1.0 relative to the same phase in H9b. The interval that first spreads the change covers the second residual computation and redistribution plus the midline step. The trace does not split these three operations. The first Winter bridge, per-slider stretch and seam work, and spike limit left the count and displacement norm unchanged to the precision reported here. On Cloak-main, the combined displacement norm rose from 0.731u to 1.614u during the first Plus call. On Gorget, the changed pose stretch call raised it from 0.555u to 1.905u with the same 49 affected vertices. A later Winter spike limit raised it again from 1.855u to 2.789u. These comparisons describe aggregate displacement at the focus weights.
+
+Control replay matched H9b bytes and all 27 scores. The two instrumented candidate OSDs matched P34 byte for byte. Judge scores and sample regressions also matched over 27 guards and 20 midpoints. H9b remains selected. For the next intervention, separate the second Winter residual computation and redistribution from the midline step before deciding which motion to limit.
+
+## P36 separate Winter residual computation, redistribution and midline
+
+Hypothesis. The second Winter push already spreads beyond the edited vertices before its slider redistribution. Capture that raw vector in the paired P34 and H9b replays. Record the focus-pose displacement just before midline handling, using the existing chest mask call outside push computation. Subtract inherited motion when measuring the incremental effect of redistribution and the midline step. Count changes above 0.0001u. Raw residual magnitudes are measured at the Winter training pose. Redistribution and midline magnitudes are evaluated at the full BustierXL guard.
+
+```powershell
+python -X utf8 tools/ws5_cached.py ws5_probe_20261220_004318_654_p10968 --verify-zaps --trials P36
+python -X utf8 tools/ws5_cached.py ws5_probe_20261220_004511_939_p34188 --verify-zaps --trials P36
+python -X utf8 tools/ws5_cached.py ws5_probe_20261220_004701_929_p13688 --verify-zaps --trials P36
+```
+
+| Shape | Run | Second residual total / outside ring | Redistribution total / outside ring | Midline |
+| --- | --- | ---: | ---: | ---: |
+| Cloak-main | `ws5_cached_20261220_024434_223_p26816` | 60 / 45 | 62 / 47 | 0 |
+| Gorget | `ws5_cached_20261220_024431_411_p22344` | 35 / 22 | 38 / 25 | 0 |
+| S2 | `ws5_cached_20261220_024418_031_p30148` | No target | No intervention | — |
+
+Most of the spread was visible in the second push before slider assignment. Midline contributed exactly zero paired displacement at the observed guard on both shapes. The trace captures the result of the full push calculation, including contact sampling and smoothing. It leaves their individual contributions unresolved.
+
+All three controls verified replay bytes and the 27 cached scores. The traced OSDs matched P35 byte for byte, and all 47 scores and local sample regressions matched. H9b remained selected.
+
+## P37 trace contact and smoothing within the second Winter push
+
+Hypothesis. The affected area first expands either during the raw contact updates or during smoothing within the second Winter push. Observe the existing push code at iteration entry, after the contact update and crease taper, after smoothing and its restore and coupling operations, and around final outlier correction, feathering and coupling. Compare the accumulated push vectors to H9b at the Winter training weights. The threshold is 0.0001u per vertex. This is observational instrumentation of P34, with the same candidate scoring as P35 and P36.
+
+```powershell
+python -X utf8 tools/ws5_cached.py ws5_probe_20261220_004318_654_p10968 --verify-zaps --trials P37
+python -X utf8 tools/ws5_cached.py ws5_probe_20261220_004511_939_p34188 --verify-zaps --trials P37
+python -X utf8 tools/ws5_cached.py ws5_probe_20261220_004701_929_p13688 --verify-zaps --trials P37
+```
+
+| Shape | Run | After first contact update | After first smoothing and restores | After third smoothing and restores | Returned push |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Cloak-main | `ws5_cached_20261220_025322_742_p33564` | 5 (0 outside ring) | 29 (14 outside) | 55 (40 outside) | 60 (45 outside) |
+| Gorget | `ws5_cached_20261220_025320_122_p36208` | 5 (0 outside ring) | 20 (7 outside) | 34 (21 outside) | 35 (22 outside) |
+| S2 | `ws5_cached_20261220_025307_365_p37340` | No target | — | — | — |
+
+The paired displacement first reached outside the ring during inter-iteration smoothing, restoration of contact corrections and seam or rigid coupling. On both garments the following contact updates left the number of affected vertices unchanged, though they changed the magnitude. On Cloak-main, the first smoothing interval lowered the peak difference from 0.199u to 0.153u while spreading the change. Final feathering added five affected vertices there. On Gorget, the final coupling and cap interval added one. The inter-iteration observation still groups smoothing with its restores and coupling.
+
+All three controls matched replay bytes and 27 cached scores. Both traced candidate OSDs matched P36 byte for byte, with identical scores and local sample regressions across 47 poses. H9b remained selected.
+
+## P38 separate smoothing, contact restores and coupling
+
+Hypothesis. Smoothing itself accounts for the first spread seen in P37. In the second Winter push, snapshot the smoothed array before restoring contact corrections, snapshot it again before rigid and seam coupling, then compare with the coupled output. For each stage measure both accumulated differences and the change introduced by that stage after subtracting its input difference. Keep the 0.0001u threshold and the original P34 intervention.
+
+```powershell
+python -X utf8 tools/ws5_cached.py ws5_probe_20261220_004318_654_p10968 --verify-zaps --trials P38
+python -X utf8 tools/ws5_cached.py ws5_probe_20261220_004511_939_p34188 --verify-zaps --trials P38
+python -X utf8 tools/ws5_cached.py ws5_probe_20261220_004701_929_p13688 --verify-zaps --trials P38
+```
+
+| Shape | Run | First contact update | After smoothing | After contact restores | After coupling |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Cloak-main | `ws5_cached_20261220_025702_046_p36092` | 5 (0 outside) | 34 (16 outside) | 29 (14 outside) | 29 (14 outside) |
+| Gorget | `ws5_cached_20261220_025659_546_p31564` | 5 (0 outside) | 25 (9 outside) | 20 (7 outside) | 20 (7 outside) |
+| S2 | `ws5_cached_20261220_025647_065_p38424` | No intervention | — | — | — |
+
+Counts compare the accumulated push with H9b at the first iteration of the second Winter residual. Smoothing was the first stage to carry the change outside the ring. Subtracting inherited displacement yielded zero contribution above 0.0001u from rigid and seam coupling in all three inter-iteration smoothing cycles, on both garments. Smoothing also damped the initial difference. On Cloak-main its norm fell from 0.209u to 0.071u, then rose to 0.161u after restoring contact corrections. This trace covers the second Winter residual with the P34 intervention.
+
+The controls reproduced bytes and scores on all 27 standard poses. Both traced OSDs and all 47 candidate pose scores and sample checks matched P37. H9b remained selected.
+
+## P39 contain the changed smoothing increment
+
+Hypothesis. Containing changes in smoothing to the P34 participants and their immediate neighbors will reduce the downstream regressions. Run the same P34 first-push intervention. During inter-iteration smoothing of the second Winter push, use the matched H9b smoothing increment outside that neighborhood. Preserve the trial's incoming contact difference at those vertices. Keep the candidate's own smoothing inside the neighborhood, and let contact restores, coupling, feathering and later calibration run as usual. This paired experiment depends on the H9b control. It measures the effect of containment before choosing a solver rule.
+
+```powershell
+python -X utf8 tools/ws5_cached.py ws5_probe_20261220_004318_654_p10968 --verify-zaps --trials P39
+python -X utf8 tools/ws5_cached.py ws5_probe_20261220_004511_939_p34188 --verify-zaps --trials P39
+python -X utf8 tools/ws5_cached.py ws5_probe_20261220_004701_929_p13688 --verify-zaps --trials P39
+```
+
 
 
 
