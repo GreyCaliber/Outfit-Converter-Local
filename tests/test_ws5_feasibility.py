@@ -10,10 +10,31 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import ws5_feasibility as trial
 import ws5_cached
+import ws5_spike_bounds as bounds
 from bench import Metrics
 
 
 class GeometryTests(unittest.TestCase):
+    def test_corner_only_spike_with_one_movable_endpoint(self):
+        edge = np.array([[[5., 0., 0.]]])
+        dev = np.array([[-4.5, 0., 0.]])
+        motion = bounds.required_motion(
+            dev, edge, np.array([.5]), np.array([[-1., 1.]]), np.array([1., -1.]),
+            np.array([[False, True]]), np.array([False, False]), Metrics)
+        np.testing.assert_allclose(motion, [2.])
+
+    def test_freeze_blocks_axial_travel_and_shared_group_cancels(self):
+        for incidence, freeze in (([1., -1.], [True, True]), ([0., 0.], [False, False])):
+            floor = bounds.travel_floor(np.array([[5., 0., 0.]]), 3., np.array(incidence),
+                                        np.array([[True, True]]), np.array(freeze))
+            self.assertTrue(np.isinf(floor[0]))
+
+    def test_one_shared_slider_cannot_fit_opposite_offsets_at_identical_weights(self):
+        shift = bounds.shared_trial(np.ones((2, 1)), np.array([[True]]), np.ones(1),
+                                    np.array([[0., 4., 0.], [0., -4., 0.]]),
+                                    np.array([False]), np.ones(1), 10)
+        np.testing.assert_allclose(shift, 0., atol=1e-12)
+
     def test_smear_projection_reduces_anisotropy_without_moving_centroid(self):
         rest = np.array([[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]])
         faces = np.array([[0, 1, 2]])

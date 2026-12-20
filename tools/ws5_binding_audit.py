@@ -82,7 +82,7 @@ def _dist_summary(vals):
     )
 
 
-def audit_capture(run_id, probe, *, verify_zaps=False):
+def audit_capture(run_id, probe, *, verify_zaps=False, trace_pre_stress=False):
     import ws5_replay_cache as cache
     from ws5_cached import check_capture_dependencies
 
@@ -131,6 +131,12 @@ def audit_capture(run_id, probe, *, verify_zaps=False):
     pre_fields = state["completed_pre"]
     disk_fields = cloth["fields"]
     ref_v = np.asarray(ref.base_verts, dtype=np.float32)
+    trace = None
+    if trace_pre_stress:
+        native = json.loads((folder.parent / "probe.json").read_text(encoding="utf-8-sig"))
+        trace = native["shapes"][identity["key"]]["poses"]
+    source_totals = {}
+    leading_sliders = {}
 
     spike_occ = 0
     unique_spike_verts = set()
@@ -152,6 +158,29 @@ def audit_capture(run_id, probe, *, verify_zaps=False):
         sp = m.compute_spikes(v, posed_disk, eu=eu, ev=ev)
         sp_mask = sp["spike_mask"]
         n_sp = int(sp_mask.sum())
+        sources = {}
+        if trace is not None:
+            pose_trace = trace[key]
+            groups = dict(pose_trace["pre_stress_distortion"]["spike_vertices"])
+            entry = groups.pop("present_at_conform_input")
+            entry_sources = pose_trace["conform_input_spikes"]["sources"]
+            if sorted(entry) != sorted(vi for ids in entry_sources.values() for vi in ids):
+                raise ValueError(f"Conform input attribution mismatch: {run_id} {key}")
+            groups.update({f"input/{label}": ids for label, ids in entry_sources.items()})
+            for label, ids in groups.items():
+                for vi in ids:
+                    if vi in sources or not sp_mask[vi]:
+                        raise ValueError(f"Invalid persistent spike attribution: {run_id} {key} v{vi}")
+                    sources[vi] = label
+            for witness in pose_trace["conform_input_spikes"]["witnesses"]:
+                label = sources[witness["vertex"]]
+                ranked = witness["top_sliders"]
+                if not ranked or ranked[0]["projected"] <= 0.0:
+                    continue
+                lead = ranked[0]
+                field = f"{lead['source']}/{lead['slider']}"
+                by_pose = leading_sliders.setdefault(label, {}).setdefault(field, {})
+                by_pose[key] = by_pose.get(key, 0) + 1
         if n_sp == 0:
             pose_rows[key] = dict(spikes=0)
             continue
@@ -189,6 +218,16 @@ def audit_capture(run_id, probe, *, verify_zaps=False):
             # Worst incident edge on final H9b disk (prefer edges exceeding spike rule).
             best_e = max(e_ids, key=lambda ei: (bool(bad_disk[ei]), float(len_disk[ei] - l0[ei])))
             spike_edge_pairs += 1
+            if vi in sources:
+                tally = source_totals.setdefault(sources[vi], dict(
+                    occurrences=0, binding_edge=0, pre_stress_edge=0, binding_and_pre_stress_edge=0,
+                ))
+                tally["occurrences"] += 1
+                estimated_bad = bool(bad_tri[best_e] or bad_knn[best_e])
+                observed_bad = bool(bad_pre[best_e])
+                tally["binding_edge"] += int(estimated_bad)
+                tally["pre_stress_edge"] += int(observed_bad)
+                tally["binding_and_pre_stress_edge"] += int(estimated_bad and observed_bad)
             if bad_tri[best_e]:
                 stage = "bind_tri"
             elif bad_knn[best_e]:
@@ -265,7 +304,12 @@ def audit_capture(run_id, probe, *, verify_zaps=False):
         top_20_spike_edges=worst_records[:20],
         poses=pose_rows,
     )
-    out_path = Path(probe.Bench.BENCH_DIR) / "runs" / f"ws5_binding_audit_{run_id}.json"
+    suffix = ""
+    if trace_pre_stress:
+        result["persistent_spike_sources"] = source_totals
+        result["leading_sampled_input_sliders"] = leading_sliders
+        suffix = "_pre_stress"
+    out_path = Path(probe.Bench.BENCH_DIR) / "runs" / f"ws5_binding_audit_{run_id}{suffix}.json"
     out_path.write_text(json.dumps(result, indent=2, allow_nan=False), encoding="utf-8")
     result["report_path"] = str(out_path)
     return result
@@ -321,6 +365,7 @@ def main():
     parser.add_argument("--latest", action="store_true", help="Audit latest cached capture per target shape")
     parser.add_argument("--shapes", nargs="+", help="Optional short shape names when using --latest")
     parser.add_argument("--verify-zaps", action="store_true", help="Allow changed BuildSelection.xml")
+    parser.add_argument("--trace-pre-stress", action="store_true", help="Join persistent disk spikes to native conform attribution")
     args = parser.parse_args()
     probe = load_probe()
     runs = args.runs or (discover_latest(probe, set(args.shapes) if args.shapes else None) if args.latest else [])
@@ -330,7 +375,8 @@ def main():
     for run_id in runs:
         if Path(run_id).name != run_id or not run_id.startswith("ws5_probe_"):
             parser.error(f"Invalid run folder name: {run_id}")
-        results.append(audit_capture(run_id, probe, verify_zaps=args.verify_zaps))
+        results.append(audit_capture(run_id, probe, verify_zaps=args.verify_zaps,
+                                     trace_pre_stress=args.trace_pre_stress))
     print(format_table(results), flush=True)
     for r in results:
         print(f"  report: {r['report_path']} ({r['seconds']}s, eng={r['engine_hash']})", flush=True)

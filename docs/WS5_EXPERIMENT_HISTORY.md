@@ -1041,6 +1041,93 @@ python -X utf8 tools/ws5_binding_audit.py ws5_probe_20261220_051916_767_p34260 w
 
 Reports are under `.dv_bench/runs/ws5_binding_audit_<capture>.json`. The same-ID vertex and fold counts come from `stress_distortion` in each capture's `probe.json`.
 
+### P23 follow-up on persistent pre-stress spikes
+
+Hypothesis. The worst disk edges of persistent armor spikes also cross the edge threshold in the realized pre-stress geometry. Rerun the six-shape command above with `--trace-pre-stress`. The audit joins the same pose and vertex IDs to the native conform trace and writes separate `*_pre_stress.json` reports.
+
+| Armor | Spike occurrences before stress and on disk | Same worst edge crosses at binding and pre-stress | Authored plus fixed fields reproduce spike at conform input | Requires authored and generated fields at conform input |
+|---|---:|---:|---:|---:|
+| Blades T4 | 1,476 | 1,466 | 926 | 432 |
+| Steel Breastplate | 1,991 | 1,932 | 1,550 | 365 |
+
+The same edge crosses both thresholds at 3,398/3,467 persistent armor spike occurrences. At conform input, authored plus fixed fields reproduce 2,476 occurrences without generated fields, and 797 require both field families with fixed context. The binding estimate identifies the edge without isolating the source of the realized displacement. The three persistent collar spikes reproduce with authored plus fixed fields and have no binding-estimate crossing. Cloak-upper and S2 have zero persistent spikes.
+
+Prioritize the authored displacement on these armor edges. Use the captured source and slider witnesses to choose a targeted hypothesis before changing generated binding or stress. Check the earlier P13–P17 authored trials before choosing a correction. This was a read-only comparison of saved captures.
+
+The same command also reports the leading positive projected slider contribution for the captured conform-input witnesses, under `leading_sampled_input_sliders`. The native trace retains at most five high-deviation witnesses per guard across all source groups, so the counts below describe that sample.
+
+| Shape and conform-input group | Leading contributions by sampled occurrences |
+|---|---|
+| Blades, authored plus fixed | `BreastsNewSH` 51/57, `Breasts` 6/57 |
+| Steel, authored plus fixed | `BreastsNewSH` 87/99, `Breasts` 12/99 |
+| Blades, requires authored and generated | Authored `Breasts` 26/42, generated `SSBBW UltKir body` 16/42 |
+| Steel, requires authored and generated | Authored `BreastsNewSH` 9/16, authored `Breasts` 4/16, generated `BVoreL` or `BVoreR` 3/16 |
+
+The authored-plus-fixed BustierXL sweep repeats the affected IDs across poses. All 101 Blades and 115 Steel occurrences at 0.7 persist at 0.9, which has 171 and 148 respectively. Use that recurring region on Blades as the primary target and Steel as the cross-shape check. P13–P17 already covered Steel full-Winter one-ring relaxation, projected clearance, and reference transport patches. For a distinct test, first ask whether a connected edit of the existing `BreastsNewSH` field has any direction that shortens the measured pre-stress edges at both BustierXL values while preserving sampled clearance on the same material points. Proceed to stress replay only if the actual pre-stress spike and clearance checks pass. Keep the mixed Plus group as a separate hypothesis.
+
+### BustierXL connected pre-stress edge screen
+
+Test one two-ring patch per armor on the existing `BreastsNewSH` field. Allow movable endpoints of edges incident to recurring spike vertices, preserve the binding, seam, tube, rim and tucked protections, and freeze front-chest X. Maximize the minimum common shortening across the shared over-threshold edges at BustierXL 0.7 and 0.9. The LP uses fixed material samples and a tapered 0.1u per-component slider cap. A positive result must shorten every target edge in both realized poses, remove at least one spike in each, introduce none, and pass nonlinear sampled clearance.
+
+| Shape | Cached run | Patch | Result |
+|---|---|---|---|
+| Blades T4 | `ws5_cached_20261220_143532_440_p37496` | Vertex 831, 6 moving rows, 6 target edges | Minimum measured shortening 0.265u / 0.306u, zero sample clearance failures and zero spike IDs removed or introduced at either pose |
+| Steel Breastplate | `ws5_cached_20261220_143533_588_p33624` | Vertex 386, 27 moving rows, 52 target edges | Geometry-only LP permits 0.00237u common shortening. Adding clearance planes reduces it to zero |
+
+Both inputs passed replay byte and Judge 1.4 parity on 27 guards. Neither candidate passed the two-pose pre-stress screen, so neither advanced to stress replay. This closes the selected common-edge objective under the tested support and cap. Blades shows why edge shortening alone is insufficient as a spike objective. Steel shows that even the small geometry-only common step conflicts with the linearized clearance constraints.
+
+```powershell
+python -X utf8 tools/ws5_cached.py ws5_probe_20261220_051916_767_p34260 --verify-zaps --trials bustier-edge-screen
+python -X utf8 tools/ws5_cached.py ws5_probe_20261220_052814_726_p29940 --verify-zaps --trials bustier-edge-screen
+```
+
+### BustierXL direct spike screen
+
+Keep the previous patches, locks, slider, component cap, and two poses. For each recurring spike whose local displacement deviation can change through the patch, minimize its worst linearized deviation excess across the two poses. Use the lower corner threshold when an incident edge could meet the Judge's corner rule. Enforce the same clearance planes, then check complete spike IDs and signed clearance at the same material samples.
+
+| Shape | Cached run | Attempts | No sampled clearance loss | Target cleared at both poses |
+|---|---|---:|---:|---:|
+| Blades T4 | `ws5_cached_20261220_143929_602_p8228` | 4 | 4 | 0 |
+| Steel Breastplate | `ws5_cached_20261220_143901_096_p2372` | 17 | 0 | 0 |
+
+On Blades, vertex 990 improved from 2.732u to 2.562u at 0.7 and from 3.182u to 2.986u at 0.9. It remained flagged at both poses. On Steel, five attempts removed at least one spike in one of the two poses, and every attempt failed the nonlinear clearance check despite satisfying the linear planes. Neither shape advanced to stress replay. Retain H9b. This tests the local-deviation objective at the existing cap and support. A separate follow-up could test disabling the corner edge predicate for the individual Blades vertex while preserving its sampled clearance.
+
+```powershell
+python -X utf8 tools/ws5_cached.py ws5_probe_20261220_051916_767_p34260 --verify-zaps --trials bustier-spike-screen
+python -X utf8 tools/ws5_cached.py ws5_probe_20261220_052814_726_p29940 --verify-zaps --trials bustier-spike-screen
+```
+
+### Blades vertex 990 corner-edge screen
+
+Run `python -X utf8 tools/ws5_cached.py ws5_probe_20261220_051916_767_p34260 --verify-zaps --trials bustier-corner-screen`. Cached run `ws5_cached_20261220_144227_983_p33624` passed the 27-guard baseline checks. The LP targeted the potentially qualifying corner edges and the regular 3u deviation threshold together. The edit preserved the sampled clearance at both poses and left vertex 990 flagged.
+
+The edge from 990 to 831 explains the limit of this route. At BustierXL 0.9, its baseline length is 7.901u and the corner threshold is 6.256u. The allowed relative endpoint motion is at most 0.560u, so even an optimally directed move leaves the edge at least 7.340u long. The corresponding lower bound at 0.7 is 6.428u, also above the threshold. These bounds follow from the component limits and the reverse triangle inequality, independent of the clearance planes. Close the corner-edge route on this patch and cap. No stress replay ran.
+
+### Six-shape spike movement assessment
+
+Hypothesis. Existing eligible slider rows allow enough local movement to clear a majority of the H9b disk spike occurrences when each target vertex is considered independently. All six f77997 captures passed baseline replay byte and Judge 1.4 parity over 27 guards each.
+
+| Shape | Cached suffix | Disk occurrences | Blocked | Vertices clean across all guards in individual fits | Occurrences on those vertices |
+|---|---|---:|---:|---:|---:|
+| Blades T4 | 20261220_144752_315_p37252 | 1849 | 203 | 216/258 | 1417 |
+| Steel | 20261220_144728_047_p37840 | 2553 | 439 | 100/198 | 946 |
+| Gorget | 20261220_144713_729_p36368 | 37 | 0 | 9/9 | 37 |
+| Cloak-main | 20261220_144717_483_p36236 | 35 | 0 | 7/7 | 35 |
+| Cloak-upper | 20261220_144647_776_p9008 | 0 | 0 | 0/0 | 0 |
+| S2 | 20261220_144656_008_p17768 | 0 | 0 | 0/0 | 0 |
+
+The lower bound projects each edge and neighborhood deviation onto its initial direction. Divide the excess by the largest projected change per unit peak group motion, combining repeated seam and tube groups before taking absolute values and respecting X freezes. For the regular branch use the smaller of the deviation bound and second-largest edge bound. For the corner branch use the smaller of the corner deviation bound and largest corner edge bound. Both branches must clear. Null bounds in JSON mean zero available projected motion with positive excess. At a 3u peak allowance plus codec tolerance, 382 occurrences have infinite bounds and another 260 exceed the allowance. This applies to direct edits of the disk geometry under the recorded locks.
+
+The separate constructive screen fits each target neighborhood to its negative deviation on spiking guards and zero elsewhere through the signed eligible slider matrix. It scales to 3u peak and 0.75u whole-shape RMS. Each target has its own fit across 27 guards. Of 420 recurring vertices, 282 cleared all guards individually. Including singletons, 332/472 cleared all guards at the target, covering 2435/4474 occurrences (54.4%). Another 1397 occurrences remain unresolved by this classification. Allowing new rows in eligible fields changed no blocked or cleared target IDs. This comparison concerns slider rows. A larger spatial neighborhood could still help distribute contact or strain.
+
+These fits measure target geometry in floating point. They can conflict at shared vertices and leave collateral spikes, contact, folds, OSD precision, and interpolation untested. Test existing-row joint feasibility with nonlinear clearance on Blades and Steel before committing to a full solver. H9b stays selected.
+
+```powershell
+foreach ($capture in @('051916_767_p34260','052814_726_p29940','004511_939_p34188','004318_654_p10968','053753_634_p36420','004701_929_p13688')) {
+    python -X utf8 tools/ws5_cached.py "ws5_probe_20261220_$capture" --verify-zaps --trials spike-bounds
+}
+```
+
 ## P24 local relaxation of stress correction
 
 Hypothesis. At an eligible vertex that first satisfies the complete spike rule after stress calibration, moving its stress-added displacement toward the mean of its mesh neighbors can reduce spikes while preserving clearance. Use the difference between the captured stress result and pre-stress fields as the correction. Apply strengths `0.25`, `0.5`, and `1.0` to the existing disk fields. Preserve seams and tube pairs by locking their endpoints. Retain tucked, zap, rim and midline protections, fixed fields, and Tier 3. Score the reloaded OSD over all 27 signed guards and retain H9b as the per-shape fallback.

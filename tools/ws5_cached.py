@@ -17,11 +17,12 @@ FLOOR_GATE_TRIALS = ("P21b-locked", "P21b-zext", "P21c-zext", "P21d-zext")
 FLOOR_FIT_TRIALS = ("P21e-zext", "P21f-zext")
 STRETCH_CAP_TRIALS = ("P22a",)
 SPIKE_RELAX_TRIALS = ("P24", "P25", "P26", "P27", "P28", "P29", "P30", "P31")
-TRIALS = ("control", "P14c", "P14d", "P15a", "P15b", "P15c",
+TRIALS = ("control", "spike-bounds", "P14c", "P14d", "P15a", "P15b", "P15c",
           "P16b", "P16b2", "P16b3", "P16b4", "P16b5", "P16b6", "P16b7", "P17a", "P17b", "P17c", "P17d", "P17e", "P17f", "P17g",
           "P17h", "P17i", *SLIDER_TRIALS, SLIDER_PIPELINE, *P19_TRIALS, *RIM_UNLOCK_TRIALS, *FLOOR_GATE_TRIALS,
           *FLOOR_FIT_TRIALS, *STRETCH_CAP_TRIALS, *SPIKE_RELAX_TRIALS,
-          "P32", "P33", "P34", "P35", "P36", "P37", "P38", "P39", "P40", "P41", "P42", "P43", "P44", "P45", "P46")
+          "P32", "P33", "P34", "P35", "P36", "P37", "P38", "P39", "P40", "P41", "P42", "P43", "P44", "P45", "P46",
+          "bustier-edge-screen", "bustier-spike-screen", "bustier-corner-screen")
 
 PROBE_SOURCE = "tools/ws5_probe.py"
 PRE_EXACT_SELECTOR = "e7f881e3b468656459e0abb832fd93eea90a926d1fb41c32ec596e742edf960c"
@@ -193,7 +194,11 @@ def main():
     print(f"Verified {identity['key']} on {parity['guards']} poses. Screening report {output}", flush=True)
     for name in dict.fromkeys(args.trials):
         trial_start = time.perf_counter()
-        if name == SLIDER_PIPELINE:
+        if name == "spike-bounds":
+            import ws5_spike_bounds
+            report["spike_bounds_source"] = cache.digest(ws5_spike_bounds.__file__)
+            result = ws5_spike_bounds.run(state, probe)
+        elif name == SLIDER_PIPELINE:
             import ws5_slider_pipeline
             report["slider_pipeline_source"] = cache.digest(ws5_slider_pipeline.__file__)
             report["slider_fit_source"] = cache.digest(ws5_slider_pipeline.fit.__file__)
@@ -358,6 +363,13 @@ def main():
                     regressed = {p for poses in attempt["judge_regressions"].values() for p in poses}
                     print(f"  {label}: spikes {old}->{new} | regressed poses {len(regressed)} "
                           f"| shadow pass {attempt['strict_shadow_pass']}", flush=True)
+        elif name in ("bustier-edge-screen", "bustier-spike-screen", "bustier-corner-screen"):
+            import ws5_bustier_edge_screen
+            native = json.loads((folder.parent / "probe.json").read_text(encoding="utf-8-sig"))
+            report["bustier_edge_source"] = cache.digest(ws5_bustier_edge_screen.__file__)
+            result = ws5_bustier_edge_screen.run(state, probe, native["shapes"][identity["key"]]["poses"],
+                                                direct=name != "bustier-edge-screen",
+                                                corner=name == "bustier-corner-screen")
         else:
             result = run_trial(name, state, probe)
         result["seconds"] = round(time.perf_counter() - trial_start, 3)
