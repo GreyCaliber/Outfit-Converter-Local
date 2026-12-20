@@ -918,6 +918,15 @@ The repeat Cloak-upper run `ws5_cached_20261219_043737_270_p34832` matched all e
 | Cloak-main | `ws5_cached_20261219_153133_602_p14004`, `P21b-zext`, `38.68s` | `25` | `4/8` (`0`) | `152→12` (`-140`) | `480→44` (`-436`) | `115→0` / `12→0` / `195→22` | `12 / 0 / 0` | `7.3487u` (`5`) |
 
 - **Two verified `27/27` floor-clean controls established:** `Cloak-upper` and `Nordic Carved S2` both pass **27/27 byte-identical to H9b** under baseline locks with zero non-floor vertex/triangle hits and `0.0000u` stretch.
-- **Cloak-main (`P21b-zext`) jumped `0/8 → 4/8`** with **`non_floor_v=0`, `non_floor_tri=0`, `body_poke=0`, `spike_verts=0`**, and `-173` folds across all 8 anchors. Remaining 4 failing poses (`PlusOnBaphomet@1`, `WinterOnBustierExact@1`, `BustierXL@0.5`, `BustierXL@0`) fail on non-contact metrics (to be printed by `tools/ws5_show_failures.py`).
+- **Cloak-main (`P21b-zext`) jumped `0/8 → 4/8`** with **`non_floor_v=0`, `non_floor_tri=0`, `body_poke=0`, `spike_verts=0`**, and `-173` folds across all 8 anchors. `tools/ws5_show_failures.py` revealed **all 4 remaining anchors failed only on `1–4` extra `float_n` vertices**: `PlusOnBaphomet@1` (`float_n 0→1`), `WinterOnBustierExact@1` (`0→2`), `BustierXL@0.5` (`0→2`), `BustierXL@0` (`1→5`).
+
+### `P21c-zext` targeted `float_n` pullback (`Cloak-main`, all 27 poses)
+
+Run `ws5_cached_20261219_184702_422_p34160` (`186.095s`, `stop_on_anchor_fail=False`, bounded `float_n` tether/1-ring pullback toward H9b disk in `tools/ws5_floor_gate.py`):
+- **`passed=19/27`** (up from `0/8` → `4/8`), `float_repaired=5` including **`PlusOnBaphomet@1`** (`BodySlide_kQTrtbVHKH_b7107bdc.png` giant arch pose), `BustierXL@0`, `BustierXL@0.1`, `BustierXL@0.2`.
+- Across **all 27 poses**: `pen_confirmed 365→38` (`-327`, **100% locked `rest_tri_bleed`**, **`non_floor_v=0`**), `pen_tris 1163→141` (`-1022`, **`non_floor_tri=0`**), **`body_poke 244→0`**, **`spike_verts 35→0`**, **`fold_tris 563→58` (`-505`, `-89.7%`)**.
+- Stretch remains inherited from H9b (`peak_worst_edge=7.3487u`, `over_4.0=16`).
+- Remaining 8 failing poses: `WinterOnBustierExact@1`, `BustierXL@0.5`, `BustierXL@0.4`, `BustierXL@0.6` (+ 4 more) — inspect with `tools/ws5_show_failures.py`.
+
 
 
