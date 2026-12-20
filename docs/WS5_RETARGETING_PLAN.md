@@ -132,6 +132,65 @@ python -X utf8 tools/ws5_retarget_energy_check.py .dv_bench/runs/ws5_probe_20261
 * **Early checks.** Include the midpoint and quarter-point schedules from the first shared iteration. Seed BustierXL 0.925 as a regression case. Check actual signed distances, reverse poke, new spike and fold IDs, corner spikes, smear, compression and silhouette. Feed failing pose and triangle IDs back into the next constrained direction.
 * **Locked contact floor.** Keep raw Judge 1.4 counts. Recompute the [P21 floor mask](../tools/ws5_floor_gate.py#L57) for the exact geometry and reference. Extend its guard lookup to each interpolated schedule with its own H9b baseline before using it there. Report floor and non-floor hits separately. Require exact locked coordinates, zero new or worsened contact, no new implicated triangle IDs, and the existing body-poke and geometry checks. The historical 54 witnesses describe those tested endpoints only. Any change to production acceptance still requires owner approval.
 
+#### Reproduce the bounded Gorget screen
+
+The cached screen uses the completed pre-stress reference and the decoded Step 1 fit, with the same supported slider rows and coupled movement basis. Squared one-sided residuals act as recovery slack for contact and stretch. Each trial refreshes vertex, edge-midpoint and centroid queries and reverse poke witnesses. The exact Judge scores the decoded fields after the bounded solve, including adaptive samples in its raw triangle counts. The material sample IDs in the report cover the fixed sample schedule.
+
+```powershell
+$env:OPENBLAS_NUM_THREADS = '1'
+python -X utf8 tools/ws5_retarget_shared.py .dv_bench/runs/ws5_probe_20261220_004511_939_p34188 .dv_bench/runs/ws5_retarget_steps_1_2/pre_stress_shared.osd --output .dv_bench/runs/ws5_retarget_step_5/shared.json
+```
+
+**Result (cached Gorget).** Five accepted steps reduced the forward contact penalty from 5,141.91 to 2,272.97 and the reverse penalty from 320.56 to 191.57. These are optimization penalties measured against the Step 1 starting fit. On the decoded result, Judge 1.4 measured 4.034687u peak guard stretch, with over-limit edges at `BustierXL@1` and `PlusOnBaphomet@1`. Peak midpoint and quarter-point stretch were 3.8891u and 3.9619u.
+
+Across all 87 poses, spike occurrences went from 120 in H9b to 4 and fold occurrences from 960 to 893. Body-poke occurrences rose from 457 to 1,553 and penetrating triangle occurrences from 3,151 to 10,986. Contact witness regressions affected 72 poses. At `BustierXL@0.925`, stretch was 3.8113u and body poke rose from zero to 36. Four individual sliders introduced geometry IDs. Locked fields and posed locked vertices stayed exact. There were no new sparse rows and travel was 1.071u peak and 0.113u RMS from the earlier reference.
+
+**Decision.** Keep H9b. The decoded result failed 26/27 guards, 20/20 midpoints and 39/40 quarter-points, with failures spread across poses and defect types. The trial used five trust-region updates with penalized contact and stretch slack. It did not establish joint infeasibility. Details are in `.dv_bench/runs/ws5_retarget_step_5/shared.json`. The stored OSD is a failing diagnostic. The solve and initial export took roughly four minutes. The decoded scoring was resumed after a pose-level RMS calculation fix and took roughly three more minutes including control preparation.
+
+#### Focused contact and stretch feasibility
+
+The local follow-up used `BustierXL@1`, `PlusOnBaphomet@1` and `BustierXL@0.925` from the Step 5 diagnostic. The coordinate box allows up to 0.25u in each axis from that diagnostic. The independent control preserves the same per-pose coordinate support and garment coupling while removing shared slider weights. Each LP enforces stretch tangent planes as hard constraints and minimizes the largest contact slack. The screen refreshes the actual contact queries and stretch after each direction.
+
+The identical starting linearizations required 1.15328u contact slack with shared sliders and with independent pose edits. The bound is explained by body vertex 3553 at `PlusOnBaphomet@1` and garment triangle vertices 483, 1251 and 1771. Its frozen witness has a 1.31352u deficit. X is protected on all three garment vertices. With independent Y/Z edits, the box permits at most 0.16023u relief at that witness. After three directions, independent poses cleared the measured stretch ceiling across the three checks, but had 104 Judge body-poke occurrences versus 35 in H9b. The shared arm had 118 body-poke occurrences and three edges remained over the limit in exact queries.
+
+Keep H9b and stop local repair around this exported fit. The matching initial bounds isolate the local recovery problem without establishing infeasibility for another starting geometry, a larger move or a different contact witness. The cached screen takes about 15 seconds and emits only a JSON report.
+
+```powershell
+$env:OPENBLAS_NUM_THREADS = '1'
+python -X utf8 tools/ws5_retarget_contact_feasibility.py .dv_bench/runs/ws5_probe_20261220_004511_939_p34188 .dv_bench/runs/ws5_retarget_step_5/diagnostic.osd --output .dv_bench/runs/ws5_retarget_contact_feasibility/hard_edges.json
+```
+
+#### Clearance-first Gorget fit from P18j
+
+The archived P18j fit reproduced zero confirmed penetration, penetrating triangles, reverse body poke and spikes on the 27 guards in the current cache. Its 45 over-limit edges across the 87-pose schedule seeded a 190-vertex repair patch. The solver changes one set of shared slider fields. It takes bounded steps that shorten edges under contact constraints and refreshes the queries on every update. P18j supplies 21,524 existing slider-vertex rows absent in H9b. The trial added zero rows to P18j and preserved exact locked, X, fixed and coupled coordinates on decoded output.
+
+The first five updates reduced the decoded guard peak from 6.2296u to 4.0024u. Only two guards had contact defects, and all 60 interpolated poses passed both checks. A single focused refinement used denser material samples and a reverse contact margin at those endpoints. It reached **zero confirmed penetration, penetrating triangles and body poke across all 87 decoded poses**. Peak stretch was **3.999909u on guards, 3.960757u on midpoints and 3.978891u on quarter-points**. Peak movement from P18j was 1.7252u and RMS was 0.1340u.
+
+The geometry gate still failed. Across the pose panel, fold occurrences rose from 249 to 276, one spike appeared, and 34 poses had more smear despite the lower total. Individual checks found new smear on `Breasts` and new smear and crush on `BreastsSmall`. The exported OSD is diagnostic. The results establish cached clearance and stretch feasibility from P18j's support, with native and visual confirmation still outstanding.
+
+```powershell
+$env:OPENBLAS_NUM_THREADS = '1'
+$gorgetCapture = '.dv_bench/runs/ws5_probe_20261220_004511_939_p34188'
+$p18jSeed = '.dv_bench/runs/ws5_cached_20261218_183248_375_p26004/smear_0.25.osd'
+$gorgetReport = '.dv_bench/runs/ws5_retarget_clearance_start'
+python -X utf8 tools/ws5_retarget_clearance_start.py $gorgetCapture $p18jSeed --output "$gorgetReport/p18j.json"
+python -X utf8 tools/ws5_retarget_clearance_start.py $gorgetCapture $p18jSeed --refine-from "$gorgetReport/p18j_diagnostic.osd" --output "$gorgetReport/refined/p18j.json"
+```
+
+The initial fit took 122 seconds and the refinement took 94 seconds in the cached tool. Neither timing measures production conversion.
+
+#### Local shape repair with clearance and stretch held
+
+Starting from the decoded P18j-based fit that passed both physical checks, this screen targets newly flagged fold, smear, crush and spike witnesses in the same shared slider fields. It includes all 87 stacked poses and 44 individual sliders. It bounds local adjustments to 0.12u per coordinate and scores two decoded finalists. The first two finalists cleared contact but exceeded 4u by about 0.0013u. A repeat with 0.0025u reserved under the edge ceiling passed both physical checks.
+
+The best buffered candidate had zero confirmed penetration, penetrating triangles, body poke and spikes. Its peak stretch was 3.998820u. Against P18j, new pose-level geometry occurrences fell from 724 in the previous control to 446, including folds from 196 to 78 and smear from 527 to 368. Total folds across all poses fell from 276 to 124. Individual-slider defects increased from six occurrences across two sliders to ten across six. Protected coordinates and coupled motion decoded exactly with zero new support rows. The strict geometry gate still failed, and H9b remains the production fallback. The buffered cached screen took 94 seconds.
+
+```powershell
+$env:OPENBLAS_NUM_THREADS = '1'
+$refined = '.dv_bench/runs/ws5_retarget_clearance_start/refined'
+python -X utf8 tools/ws5_retarget_geometry_repair.py .dv_bench/runs/ws5_probe_20261220_004511_939_p34188 .dv_bench/runs/ws5_cached_20261218_183248_375_p26004/smear_0.25.osd "$refined/p18j_diagnostic.osd" "$refined/p18j.json" --output .dv_bench/runs/ws5_retarget_geometry_repair/buffered/geometry.json
+```
+
 ### 6. Verify the exported result
 
 Check decoded OSD on 27 guards, 20 midpoints, 40 quarter-points and individual changed sliders. Test determinism twice, protected fields, peak and RMS travel, 4u stretch and the full existing relative gates. Reject failed shapes independently. Runtime target is at most 2× H9b, with a 1.5 GB soft target per worker.

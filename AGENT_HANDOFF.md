@@ -5,6 +5,14 @@ Read next: [R1–R7 & invariants](Readme.md#4-hard-ground-rules--agent-disciplin
 
 ## 1. TL;DR
 
+**The local Gorget shape repair preserved clearance and stretch.** The buffered decoded result had zero contact and spikes, 3.998820u peak stretch, and 446 new pose-level geometry occurrences versus 724 in the joint control, measured against P18j. Individual-slider defect occurrences grew from six to ten, so the geometry gate still failed. Keep H9b. See [results and command](docs/WS5_RETARGETING_PLAN.md#local-shape-repair-with-clearance-and-stretch-held).
+
+**P18j-based Gorget passed the cached joint clearance and stretch check.** The decoded refinement had zero confirmed penetration, penetrating triangles and body poke across all 87 poses. Peak stretch was 3.999909u. The geometry gate failed on new fold, spike and individual-slider defects. Keep H9b. See [results and reproduction](docs/WS5_RETARGETING_PLAN.md#clearance-first-gorget-fit-from-p18j).
+
+**The Gorget follow-up ruled out a clean local adjustment in the tested tangent model.** Shared and independent pose edits both needed 1.15328u initial contact slack inside the 0.25u per-axis box. The bound comes from one reverse-poke witness on `PlusOnBaphomet@1`, even with independent Cartesian motion. Independent edits recovered the stretch ceiling on the three tested poses while retaining 104 body pokes against H9b's 35. Keep H9b. See [the focused results](docs/WS5_RETARGETING_PLAN.md#focused-contact-and-stretch-feasibility).
+
+**Retargeting Step 5 was a no-go on cached Gorget.** Five shared slider updates recovered part of the Step 1 fit's contact penalty. Decoded peak stretch was 4.0347u and body poke rose from 457 to 1,553 across 87 poses versus H9b. Contact witness regressions affected 72 poses. Keep H9b. See [results and command](docs/WS5_RETARGETING_PLAN.md#reproduce-the-bounded-gorget-screen).
+
 **Retargeting Step 4 passed its energy checks.** Synthetic shape and bending terms responded to shear and a hinge bend, with negligible cost under rigid motion. Gorget's decoded stretch witness had 618 active contact samples at BustierXL 1.0. All 617 predicted-outward samples with stable nearest triangles improved in a small diagnostic step. Step 5 can reuse these energy terms with refreshed witnesses in shared slider coordinates. See [results and command](docs/WS5_RETARGETING_PLAN.md#4-check-the-deformation-energy-on-a-single-pose).
 
 **Retargeting Step 3 rejected the tested transport and authored treatments.** All six cached pre-stress controls reproduced. RBF removed eight net spike occurrences and created 48 at new pose-vertex pairs. Authored reconstruction removed 1,002 net but added 17,096 body-poke occurrences. All treatments regressed five shapes. Keep H9b. See [Step 3 results and commands](docs/WS5_RETARGETING_PLAN.md#3-test-smooth-transport-and-authored-reconstruction-separately).
@@ -135,6 +143,7 @@ Zero passing-control or Tier 1 regressions · equal or later first failure on `>
 | Production solver & judge | `Converter.py`, `MorphEngine.py`, `Config.py`, `bench/Metrics.py`, `bench/Bench.py` |
 | Replay cache & fast screening | `tools/ws5_replay_cache.py`, `tools/ws5_cached.py`, `tools/ws5_slider_pipeline.py`, `tools/ws5_show_failures.py` |
 | Binding, spike attribution and movement bounds | `tools/ws5_binding_audit.py`, `tools/ws5_native_distortion.py`, `tools/ws5_spike_bounds.py` |
+| Retargeting feasibility, transport and shared solve | `tools/ws5_retarget_feasibility.py`, `tools/ws5_armor_edge_origins.py`, `tools/ws5_transport_screen.py`, `tools/ws5_retarget_energy.py`, `tools/ws5_retarget_shared.py`, `tools/ws5_retarget_contact_feasibility.py`, `tools/ws5_retarget_clearance_start.py`, `tools/ws5_retarget_geometry_repair.py` |
 | H9b Outfit Studio triage | `tools/ws5_fallback_triage.py` |
 | Connected armor screens | `tools/ws5_bustier_edge_screen.py`, `tools/ws5_joint_prestress.py`, `tools/ws5_joint_spike.py` |
 | Spike and stretch experiments | `tools/ws5_spike_relax.py`, `tools/ws5_edge_relief.py`, `tools/ws5_edge_replay.py`, `tools/ws5_smear_refit.py`, `tools/ws5_stress_trace.py` |

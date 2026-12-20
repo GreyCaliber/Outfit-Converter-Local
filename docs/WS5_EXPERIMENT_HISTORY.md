@@ -1572,3 +1572,19 @@ Run `ws5_cached_20261220_045944_926_p21280` verified control replay bytes and al
 
 
 
+
+### Gorget shared slider fit
+
+The Step 5 cached screen used the Gorget capture `ws5_probe_20261220_004511_939_p34188` and the Step 1 shared OSD. The hypothesis was that joint recovery in existing shared slider rows could preserve near-4u stretch and recover H9b clearance. All 27 archived H9b guard scores reproduced. The decoded result retained 4 spike occurrences against 120 in H9b across 87 poses, but reached 4.0347u peak stretch with 1,553 reverse pokes against 457 in H9b. The screen rejected the result across the guard and interpolation panels. See the [retargeting plan](WS5_RETARGETING_PLAN.md#reproduce-the-bounded-gorget-screen) for the command and report location.
+
+### Gorget local contact and stretch follow-up
+
+On the three failing Step 5 poses, the hard stretch tangent model left the same 1.15328u initial contact slack with shared sliders or independent pose edits under a 0.25u per-axis box. The `PlusOnBaphomet@1` reverse-poke witness at body vertex 3553 accounts for the initial bound. Exact rechecks after three updates still rejected clearance. See [the focused screen](WS5_RETARGETING_PLAN.md#focused-contact-and-stretch-feasibility) for the result limits, command and JSON path.
+
+### Gorget clearance-first fit from P18j
+
+A shared slider fit seeded from P18j, followed by one dense-contact refinement, passed the 4u stretch limit and had zero confirmed penetration, penetrating triangles and reverse body poke across all 87 decoded poses. Peak stretch was 3.999909u. The shape gate failed on pose and individual-slider defects. The solve retained P18j's existing support with zero new slider rows and exact protected coordinates. See [the test and commands](WS5_RETARGETING_PLAN.md#clearance-first-gorget-fit-from-p18j).
+
+### Local Gorget geometry recovery
+
+A local repair of the decoded joint fit used shared slider rows with clearance and stretch tangent constraints. Reserving 0.0025u below the edge ceiling yielded 3.998820u peak decoded stretch and zero contact or spikes. New pose-level geometry fell from 724 to 446 occurrences relative to P18j, and individual-slider defects rose from six to ten. The strict geometry gate rejected both tested finalists. See [results and command](WS5_RETARGETING_PLAN.md#local-shape-repair-with-clearance-and-stretch-held).
