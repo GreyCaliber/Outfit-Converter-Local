@@ -29,6 +29,7 @@ TRIALS = {
     "P21b-locked": None,
     "P21b-zext": "z_extremity",
     "P21c-zext": "z_extremity",
+    "P21d-zext": "z_extremity",
 }
 
 
@@ -126,7 +127,7 @@ def make_floor_checker(bleed_lock, state, probe, rest, oracle, tris):
     return check, stats
 
 
-def _float_mask(posed, surf, oracle, scoring, metrics):
+def _float_diagnostics(posed, surf, oracle, scoring, metrics):
     contact_r = float(scoring.get("contact_r", metrics.DEFAULT_CONTACT_R))
     float_margin = float(scoring.get("float_margin", metrics.DEFAULT_FLOAT_MARGIN))
     q = metrics.query_signed_distance(
@@ -135,15 +136,26 @@ def _float_mask(posed, surf, oracle, scoring, metrics):
     )
     near_rest = oracle["vert_ok"] & (oracle["rest_dist"] <= contact_r)
     extra_clear = q["signed_dist"] - oracle["rest_signed"]
-    return near_rest & (extra_clear > float_margin)
+    fmask = near_rest & (extra_clear > float_margin)
+    excess = np.maximum(0.0, extra_clear - float_margin)
+    tri = surf.tris[q["nearest_tri"]]
+    a, b, c = (surf.verts[tri[:, i], None, :] for i in range(3))
+    _, u_b, v_b, w_b = metrics.closest_points_on_triangles(posed.astype(float), a, b, c)
+    normals = metrics.normalize_rows(
+        np.einsum("ij,ijk->ik", np.hstack((u_b, v_b, w_b)), surf.vert_normals[tri])
+    )
+    bad = np.linalg.norm(normals, axis=1) < 0.5
+    normals[bad] = surf.face_normals[q["nearest_tri"][bad]]
+    return fmask, q["signed_dist"], excess, normals
 
 
 def _repair_float_pose(key, start, disk, surf, base, sg, rest, oracle, scoring, probe,
-                       locked, freeze, groups, edges, floor_fn):
-    """Pull only over-pushed float_n vertices toward H9b disk and verify strictly."""
+                       locked, freeze, groups, edges, floor_fn, *, use_normal=False):
+    """Pull only over-pushed float_n vertices inward and verify strictly."""
     m = probe.Metrics
     u, v = edges
-    fmask = _float_mask(start, surf, oracle, scoring, m) & ~locked
+    raw_fmask, sd, excess, normals = _float_diagnostics(start, surf, oracle, scoring, m)
+    fmask = raw_fmask & ~locked
     if not np.any(fmask):
         return None
     for group in groups:
@@ -157,9 +169,7 @@ def _repair_float_pose(key, start, disk, surf, base, sg, rest, oracle, scoring, 
             ring1[group] = True
     ring1 &= ~locked
 
-    def _try(name, mask, frac):
-        delta = start.astype(float) - disk
-        delta[mask] *= (1.0 - frac)
+    def _eval(name, delta):
         cand = (disk + feasibility.constrain(delta, locked, freeze, groups)).astype(disk.dtype)
         cand_delta = cand.astype(float) - disk
         if np.any(cand_delta[locked]) or np.any(cand_delta[freeze, 0]):
@@ -171,25 +181,58 @@ def _repair_float_pose(key, start, disk, surf, base, sg, rest, oracle, scoring, 
                     peak=float(np.linalg.norm(cand_delta, axis=1).max()),
                     failures=issues, group_error=0.)
 
-    # Try minimal float-only pullbacks first, then gentle 1-ring blend if needed.
-    # Also try clamping each float vertex back by just the excess clearance along normal.
-    attempts = []
+    def _try_tether(name, mask, frac):
+        delta = start.astype(float) - disk
+        delta[mask] *= (1.0 - frac)
+        return _eval(name, delta)
+
+    def _try_normal(name, mask, pad, floor_clear=0.05):
+        delta = start.astype(float) - disk
+        # Pull directly along body normal by excess float clearance without crossing below floor_clear.
+        back = np.minimum(excess + pad, np.maximum(0.0, sd - floor_clear))
+        delta[mask] -= back[mask, None] * normals[mask]
+        return _eval(name, delta)
+
     for frac in (0.15, 0.30, 0.50, 0.75, 1.0):
-        res = _try(f"float_tether_{frac:.2f}", fmask, frac)
-        if res is not None:
-            attempts.append(res)
-            if not res["failures"]:
-                return res
+        res = _try_tether(f"float_tether_{frac:.2f}", fmask, frac)
+        if res is not None and not res["failures"]:
+            return res
     for frac in (0.10, 0.25, 0.50):
-        res = _try(f"float_ring1_{frac:.2f}", ring1, frac)
-        if res is not None:
-            attempts.append(res)
+        res = _try_tether(f"float_ring1_{frac:.2f}", ring1, frac)
+        if res is not None and not res["failures"]:
+            return res
+    if use_normal:
+        for pad in (0.005, 0.02, 0.05, 0.10, 0.25, 0.50):
+            res = _try_normal(f"float_normal_{pad:.3f}", fmask, pad, floor_clear=0.05)
+            if res is not None and not res["failures"]:
+                return res
+        for pad in (0.02, 0.08, 0.20):
+            res = _try_normal(f"float_normal_soft_{pad:.3f}", fmask, pad, floor_clear=0.01)
+            if res is not None and not res["failures"]:
+                return res
+        # Iterative exact pullback (up to 3 rounds) for coupled/curved regions.
+        cur = start.copy()
+        for step in range(1, 4):
+            cur_fmask, cur_sd, cur_ex, cur_n = _float_diagnostics(cur, surf, oracle, scoring, m)
+            cur_fmask &= ~locked
+            if not np.any(cur_fmask):
+                break
+            for group in groups:
+                if cur_fmask[group].any():
+                    cur_fmask[group] = True
+            delta = cur.astype(float) - disk
+            back = np.minimum(cur_ex + 0.02, np.maximum(0.0, cur_sd - 0.01))
+            delta[cur_fmask] -= back[cur_fmask, None] * cur_n[cur_fmask]
+            res = _eval(f"float_normal_iter{step}", delta)
+            if res is None:
+                break
+            cur = res["x"]
             if not res["failures"]:
                 return res
     return None
 
 
-def _run_float_repair_pass(feas, winners, state, probe, relax_ctx, floor_fn):
+def _run_float_repair_pass(feas, winners, state, probe, relax_ctx, floor_fn, *, use_normal=False):
     """Apply bounded float_n pullback on poses whose only failure is float_n."""
     sg, _, _, rest, oracle, edges, _, _, locked, freeze, groups, _ = relax_ctx
     cloth, body, scoring = state["cloth"], state["body"], state["scoring"]
@@ -212,7 +255,7 @@ def _run_float_repair_pass(feas, winners, state, probe, relax_ctx, floor_fn):
         )
         hit = _repair_float_pose(
             key, winners[key], disk, surf, row["baseline"], sg, rest, oracle,
-            scoring, probe, locked, freeze, groups, edges, floor_fn,
+            scoring, probe, locked, freeze, groups, edges, floor_fn, use_normal=use_normal,
         )
         if hit is not None:
             name = hit.pop("name")
@@ -225,11 +268,13 @@ def _run_float_repair_pass(feas, winners, state, probe, relax_ctx, floor_fn):
     return repaired
 
 
-def run(state, probe, trial_name, directory):
+def run(state, probe, trial_name, directory, *, target_report=None, source_run=None, manifest=None):
     if trial_name not in TRIALS:
         raise ValueError(f"Unknown P21b trial: {trial_name}")
+    import json
     clause = TRIALS[trial_name]
-    do_float_repair = trial_name == "P21c-zext"
+    do_float_repair = trial_name in ("P21c-zext", "P21d-zext")
+    use_normal = trial_name == "P21d-zext"
     _, relax_ctx, lock_audit = _build_context(state, probe, clause)
     c, cloth = state["capture"], state["cloth"]
     m = probe.Metrics
@@ -248,26 +293,44 @@ def run(state, probe, trial_name, directory):
     out_dir = directory / trial_name
     out_dir.mkdir(parents=True, exist_ok=True)
     log_path = out_dir / "feasibility.log"
-    with log_path.open("w", encoding="utf-8") as log, redirect_stdout(log):
-        feas = feasibility.run(
-            state, probe, out_dir,
-            coupled=True, refine=True, transfer_check=True,
-            assemble=True, finish_winter=True,
-            keep_baseline_within_stretch=MAX_EDGE_STRETCH,
-            context=relax_ctx,
-            floor_fn=floor_fn,
-            stop_on_anchor_fail=not do_float_repair,
-        )
 
-    target_file = out_dir / feas["target_file"]
-    winners = {}
-    if target_file.exists():
-        with np.load(target_file, allow_pickle=False) as saved_targets:
+    if target_report is not None and trial_name == "P21d-zext":
+        evidence = json.loads(target_report.read_bytes())
+        if source_run and evidence["source_run"] != source_run:
+            raise ValueError("Target report is from a different capture")
+        if manifest and evidence["manifest_sha256"] != manifest:
+            raise ValueError("Target report manifest mismatch")
+        src_name = next(k for k in evidence["trials"] if k in ("P21c-zext", "P21b-zext"))
+        src = evidence["trials"][src_name]
+        src_npz = target_report.parent / src["target_file"]
+        with np.load(src_npz, allow_pickle=False) as saved_targets:
             winners = {k: saved_targets[k] for k in saved_targets.files}
+        feas = dict(reason=src["reason"], poses=src["poses"], target_file="assembled_targets.npz")
+        target_file = out_dir / feas["target_file"]
+        np.savez(target_file, **winners)
+        log_path.write_text(f"Reused verified targets from {target_report} ({src_name})\n", encoding="utf-8")
+    else:
+        with log_path.open("w", encoding="utf-8") as log, redirect_stdout(log):
+            feas = feasibility.run(
+                state, probe, out_dir,
+                coupled=True, refine=True, transfer_check=True,
+                assemble=True, finish_winter=True,
+                keep_baseline_within_stretch=MAX_EDGE_STRETCH,
+                context=relax_ctx,
+                floor_fn=floor_fn,
+                stop_on_anchor_fail=not do_float_repair,
+            )
+        target_file = out_dir / feas["target_file"]
+        winners = {}
+        if target_file.exists():
+            with np.load(target_file, allow_pickle=False) as saved_targets:
+                winners = {k: saved_targets[k] for k in saved_targets.files}
 
     float_repaired = []
     if do_float_repair and winners:
-        float_repaired = _run_float_repair_pass(feas, winners, state, probe, relax_ctx, floor_fn)
+        float_repaired = _run_float_repair_pass(
+            feas, winners, state, probe, relax_ctx, floor_fn, use_normal=use_normal,
+        )
         if float_repaired:
             np.savez(target_file, **winners)
         if len(feas["poses"]) == 27 and all(r["modes"]["coupled"]["passed"] for r in feas["poses"].values()):

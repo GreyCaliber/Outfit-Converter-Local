@@ -13,7 +13,7 @@ SLIDER_TRIALS = ("P18a", "P18b", "P18c", "P18d", "P18e", "P18f", "P18g", "P18h",
 SLIDER_PIPELINE = "P18-pipeline"
 P19_TRIALS = ("P19a", "P19b", "P19c", "P19d", "P19e", "P19f", "P19g", "P19h", "P19i")
 RIM_UNLOCK_TRIALS = ("P21a-zext", "P21a-norm")
-FLOOR_GATE_TRIALS = ("P21b-locked", "P21b-zext", "P21c-zext")
+FLOOR_GATE_TRIALS = ("P21b-locked", "P21b-zext", "P21c-zext", "P21d-zext")
 TRIALS = ("control", "P14c", "P14d", "P15a", "P15b", "P15c",
           "P16b", "P16b2", "P16b3", "P16b4", "P16b5", "P16b6", "P16b7", "P17a", "P17b", "P17c", "P17d", "P17e", "P17f", "P17g",
           "P17h", "P17i", *SLIDER_TRIALS, SLIDER_PIPELINE, *P19_TRIALS, *RIM_UNLOCK_TRIALS, *FLOOR_GATE_TRIALS)
@@ -236,7 +236,10 @@ def main():
             import ws5_floor_gate
             report["floor_gate_source"] = cache.digest(ws5_floor_gate.__file__)
             report["feasibility_source"] = cache.digest(ws5_floor_gate.feasibility.__file__)
-            result = ws5_floor_gate.run(state, probe, name, Path(directory))
+            result = ws5_floor_gate.run(
+                state, probe, name, Path(directory),
+                target_report=args.target_report, source_run=args.run, manifest=report["manifest_sha256"],
+            )
             summary_block = ws5_floor_gate.format_compact_table(name, result)
             log_path = Path(directory) / f"{name}_summary.txt"
             log_path.write_text(summary_block + "\n", encoding="utf-8")
