@@ -35,6 +35,8 @@ TRIAL_MODES = {
                  hypothesis="Hold Tier 3 fields at their final H9b values throughout P19g replay so calibration and the stretch limiter see the same Tier 3 context as materialization."),
     "P19i": dict(mode="region_w", first_only=False, exclude_tier3=True, pin_tier3=True,
                  hypothesis="Smoothly blend uniform_w within existing anatomical slider groups (breast/belly/back) with Tier 3 pinned at final H9b values to keep push in-region with zero per-vertex a_mat switching."),
+    "P22b": dict(mode="h9b", first_only=False, isotropic_clip=True,
+                 hypothesis="Keep H9b redistribution identical, replacing axis-wise np.clip(delta_add, -lim, lim) at MorphEngine.py:2744-2746 with isotropic Euclidean norm capping (same lim, zero vector shear)."),
 }
 
 MEASURES = (
@@ -155,11 +157,12 @@ def redistribution_scales(a_mat, w_arr, residual_push, eligible, topo, mode,
     return scales
 
 
-def make_shadow_calibrate(morph, mode, blocked=None):
+def make_shadow_calibrate(morph, mode, blocked=None, isotropic_clip=False):
     """Build a calibrate_stacked_stress_pose replacement matching MorphEngine H9b.
 
     Only the redistribution scale computation differs when mode != 'h9b',
-    and Tier 3 sliders are excluded from eligible when blocked is supplied.
+    Tier 3 sliders are excluded from eligible when blocked is supplied, and
+    low-weight clipping is isotropic when isotropic_clip is True.
     """
     def shadow_calibrate(
         self, armor_verts, armor_normals, armor_tris, topo, binding,
@@ -239,7 +242,11 @@ def make_shadow_calibrate(morph, mode, blocked=None):
                 delta_add = residual_push * scales[:, k : k + 1]
                 if w < 0.50:
                     lim = max(2.5, 2.0 / max(w, 0.20))
-                    delta_add = np.clip(delta_add, -lim, lim)
+                    if isotropic_clip:
+                        norms = np.linalg.norm(delta_add, axis=1, keepdims=True)
+                        delta_add = delta_add * np.minimum(1.0, lim / np.maximum(norms, 1e-12))
+                    else:
+                        delta_add = np.clip(delta_add, -lim, lim)
                 if np.max(np.abs(delta_add)) > 1e-6:
                     if tube_couples is not None:
                         c_in, c_out = tube_couples
@@ -318,10 +325,10 @@ def make_shadow_calibrate(morph, mode, blocked=None):
     return shadow_calibrate
 
 
-def replay_with_mode(converter, morph, engine, sg, fields, editable, stress, *, mode, first_only=False, blocked=None):
+def replay_with_mode(converter, morph, engine, sg, fields, editable, stress, *, mode, first_only=False, blocked=None, isotropic_clip=False):
     """Run Converter stress replay with the requested redistribution mode."""
     original_rounds = converter.run_stress_rounds
-    shadow_fn = make_shadow_calibrate(morph, mode, blocked=blocked)
+    shadow_fn = make_shadow_calibrate(morph, mode, blocked=blocked, isotropic_clip=isotropic_clip)
     calls = 0
 
     def wrapped_rounds(local, *round_args):
@@ -431,12 +438,14 @@ def run(state, probe, trial_name):
     # Run the isolated single-factor redistribution trial.
     exclude_tier3 = bool(cfg.get("exclude_tier3", False))
     pin_tier3 = bool(cfg.get("pin_tier3", False))
+    isotropic_clip = bool(cfg.get("isotropic_clip", False))
     pinned = {s: capture["legacy"][s] for s in editable & blocked} if pin_tier3 else {}
     pre_fields.update(pinned)
     replayed, calls = replay_with_mode(
         converter, morph, capture["engine"], pre_sg, pre_fields, editable - pinned.keys(), capture["stress"],
         mode=cfg["mode"], first_only=cfg["first_only"],
         blocked=blocked if exclude_tier3 else None,
+        isotropic_clip=isotropic_clip,
     )
     if any(not np.array_equal(replayed[s], field) for s, field in pinned.items()):
         raise ValueError("Stress replay changed a pinned Tier 3 field")

@@ -11,7 +11,7 @@ import ws5_replay_cache as cache
 
 SLIDER_TRIALS = ("P18a", "P18b", "P18c", "P18d", "P18e", "P18f", "P18g", "P18h", "P18i", "P18j")
 SLIDER_PIPELINE = "P18-pipeline"
-P19_TRIALS = ("P19a", "P19b", "P19c", "P19d", "P19e", "P19f", "P19g", "P19h", "P19i")
+P19_TRIALS = ("P19a", "P19b", "P19c", "P19d", "P19e", "P19f", "P19g", "P19h", "P19i", "P22b")
 RIM_UNLOCK_TRIALS = ("P21a-zext", "P21a-norm")
 FLOOR_GATE_TRIALS = ("P21b-locked", "P21b-zext", "P21c-zext", "P21d-zext")
 FLOOR_FIT_TRIALS = ("P21e-zext", "P21f-zext")

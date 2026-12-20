@@ -971,3 +971,16 @@ Read-only inspection of the three `calibrate_stacked_stress_pose` spots in `Morp
 
 **Hypothesis `P22a` (single factor, shadow-only via `tools/ws5_stretch_cap.py`):** Replay H9b calibration identically (verified bitwise against `capture["legacy"]`), then apply one final `limit_pose_stretch(..., max_edge_add=4.0)` pass (same `pose_stretch_ratio`, `iters=16`, `min_len=4.5`, `min_dev=2.5`, Tier 3 pinned) to measure whether capping stacked edges at `4.0u` eliminates `stretch_over_4.0` without regressing clearance (`pen_confirmed`, `body_poke`, `spike_verts`, `fold_tris`). Follow-up candidate `P22b`: isotropic norm cap at `MorphEngine.py:2744–2746`.
 
+### `P22a` results — REJECTED (4/4 shapes `less_distortion_more_clip`, retain H9b)
+
+| Shape | Cached Run (`time`) | Touched | `pen_conf` (Δ) | `body_poke` (Δ) | `pen_max` (Δ) | `spike_verts` (Δ) | `fold_tris` (Δ) | `worst_edge` (Δ) | `over_4.0` | `new_raw` / `tucked_worse` |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Cloak-main | `ws5_cached_20261219_225541_019_p38036` (`25.938s`) | `5sl/1c` | `365→365` (`+0`) | `244→247` (`+3`) | `1.077→1.097` (`+0.020`) | `35→11` (`-24`) | `563→513` (`-50`) | `12.366→10.849` (`-1.517`) | `25→24` | `1` / `0` |
+| Gorget | `ws5_cached_20261219_225630_244_p21260` (`22.712s`) | `5sl/1c` | `465→467` (`+2`) | `152→152` (`+0`) | `1.083→1.115` (`+0.032`) | `37→24` (`-13`) | `308→307` (`-1`) | `9.801→9.801` (`+0.000`) | `21→21` | `2` / `0` |
+| Blades T4 | `ws5_cached_20261219_225747_259_p26876` (`54.398s`) | `5sl/1c` | `1249→1251` (`+2`) | `283→283` (`+0`) | `2.258→2.258` (`+0.000`) | `1849→1761` (`-88`) | `8678→8457` (`-221`) | `12.376→11.568` (`-0.808`) | `26→25` | `2` / `0` |
+| Steel | `ws5_cached_20261219_225915_098_p27172` (`30.491s`) | `19sl/5c` | `738→2216` (`+1478`) | `2668→19669` (`+17001`) | `6.605→10.089` (`+3.483`) | `2553→836` (`-1717`) | `3027→2563` (`-464`) | `25.530→20.009` (`-5.521`) | `27→27` | `1684` / `492` |
+
+- **Finding:** Blindly tightening `limit_pose_stretch(max_edge_add=4.0)` after stress cuts spikes/folds on all 4 shapes, **but collapses Steel (`body_poke +17,001`, 27/27 poses regressed, `tucked_worse=492`)** because it shrinks edges inward without body-clearance checks — and leaves `over_4.0` at `24/27`, `21/27`, `25/27`, `27/27` (with Gorget `worst_edge` unchanged at `9.801u`, and `Cloak-main` adding `+37` `stretch_edges`). **Reject `P22a`; retain H9b.**
+- **Next hypothesis (`P22b`):** Replace axis-wise `np.clip(delta_add, -lim, lim)` at `MorphEngine.py:2744–2746` with isotropic Euclidean norm capping (`min(1.0, lim / ||delta_add||)`, same `lim`, zero vector shear) inside `tools/ws5_stress_redistribution.py` (`mode="h9b"`, bitwise H9b parity checked first).
+
+
