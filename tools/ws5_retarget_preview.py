@@ -27,6 +27,38 @@ import ws5_replay_cache as cache
 import ws5_slider_fit as fit
 
 
+def check_candidate(state, selected, context):
+    morph = probe.MorphEngine
+    eligible = set(fit.eligible_fields(state, state["capture"]["guards"]))
+    _, replacements = morph.read_osd(str(selected))
+    names = sorted(replacements)
+    if not names or not set(names) <= eligible:
+        raise ValueError("Candidate OSD sliders must be a nonempty subset of eligible fields")
+    fields = state["cloth"]["fields"]
+    expected = fit.decode_fields(fields, names, state["block_map"], state["cloth"]["xf"], morph, selected)
+    if set(expected) != set(fields) or any(
+        not np.array_equal(expected[k], fields[k]) for k in fields if k not in names
+    ):
+        raise ValueError("Candidate modified non-editable fields")
+
+    locked, freeze, groups = context[8:11]
+    lock_drift = 0.0
+    frozen_x_drift = 0.0
+    group_drift = 0.0
+    for name in names:
+        delta = expected[name].astype(float) - fields[name]
+        lock_drift = max(lock_drift, float(np.abs(delta[locked]).max(initial=0.0)))
+        frozen_x_drift = max(frozen_x_drift, float(np.abs(delta[freeze, 0]).max(initial=0.0)))
+        for group in groups:
+            group_drift = max(group_drift, float(np.abs(delta[group] - delta[group[0]]).max()))
+    if max(lock_drift, frozen_x_drift, group_drift) > fit.ROUNDTRIP_TOL:
+        raise ValueError(
+            f"Candidate changes protected rows or group offsets "
+            f"(lock={lock_drift:.6g}, x={frozen_x_drift:.6g}, group={group_drift:.6g})"
+        )
+    return replacements, expected, (lock_drift, frozen_x_drift, group_drift)
+
+
 def export_retarget_preview(directory, traced, capture, report, scoring, state, selected, label):
     morph, metrics = probe.MorphEngine, probe.Metrics
     old_cloth, old_parts, old_info = audit.load_outfit(
@@ -43,34 +75,11 @@ def export_retarget_preview(directory, traced, capture, report, scoring, state, 
         {k: value["native_judge"] for k, value in report["poses"].items()},
         "Fresh H9b judge scores",
     )
-
-    eligible = set(fit.eligible_fields(state, capture["guards"]))
-    _, replacements = morph.read_osd(str(selected))
-    names = sorted(replacements)
-    if not names or not set(names) <= eligible:
-        raise ValueError("Candidate OSD sliders must be a nonempty subset of eligible fields")
+    context = feasibility.pose_context(state, probe)
+    sg, _, _, rest, oracle = context[:5]
+    replacements, expected, drift = check_candidate(state, selected, context)
+    lock_drift, frozen_x_drift, group_drift = drift
     fields = old_cloth["fields"]
-    expected = fit.decode_fields(fields, names, state["block_map"], old_cloth["xf"], morph, selected)
-    if set(expected) != set(fields) or any(
-        not np.array_equal(expected[k], fields[k]) for k in fields if k not in names
-    ):
-        raise ValueError("Candidate modified non-editable fields")
-
-    sg, _, _, rest, oracle, _, _, _, locked, freeze, groups, _ = feasibility.pose_context(state, probe)
-    lock_drift = 0.0
-    frozen_x_drift = 0.0
-    group_drift = 0.0
-    for name in names:
-        delta = expected[name].astype(float) - fields[name]
-        lock_drift = max(lock_drift, float(np.abs(delta[locked]).max(initial=0.0)))
-        frozen_x_drift = max(frozen_x_drift, float(np.abs(delta[freeze, 0]).max(initial=0.0)))
-        for group in groups:
-            group_drift = max(group_drift, float(np.abs(delta[group] - delta[group[0]]).max()))
-    if max(lock_drift, frozen_x_drift, group_drift) > fit.ROUNDTRIP_TOL:
-        raise ValueError(
-            f"Candidate changes protected rows or group offsets "
-            f"(lock={lock_drift:.6g}, x={frozen_x_drift:.6g}, group={group_drift:.6g})"
-        )
 
     shape = re.sub(r"[^\w.-]+", "_", capture["shape"]).strip("._") or "Shape"
     tag = re.sub(r"[^\w.-]+", "_", label).strip("._") or "retarget"
@@ -185,14 +194,7 @@ def main():
     if zap_check:
         verify_zaps(probe, identity["target"], raw, **zap_check)
     state = cache.restore(raw, probe)
-    guards = state["capture"]["guards"]
-    eligible = set(fit.eligible_fields(state, guards))
-    _, preview_blocks = probe.MorphEngine.read_osd(str(selected))
-    names = sorted(preview_blocks)
-    if not names or not set(names) <= eligible:
-        raise ValueError("OSD sliders must be a nonempty subset of eligible fields")
-    fit.decode_fields(state["cloth"]["fields"], names, state["block_map"], state["cloth"]["xf"],
-                      probe.MorphEngine, selected)
+    check_candidate(state, selected, feasibility.pose_context(state, probe))
 
     original_run = probe.ws5_native_correction.run
     create_run_dir = probe.Bench._create_unique_run_dir

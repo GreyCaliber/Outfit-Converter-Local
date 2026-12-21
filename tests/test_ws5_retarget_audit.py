@@ -52,13 +52,25 @@ class RetargetAuditTests(unittest.TestCase):
         pre = np.full_like(disk, 3.)
         anchors = np.array([[4., 4., 4.], [5., 5., 5.], [0., 0., 0.]])
         state = dict(cloth=dict(fields={"test": disk}, xf=None), completed_pre={"test": disk})
-        context = [None] * 8 + [np.array([True, False, False]), np.array([False, True, False])]
+        context = [None] * 8 + [np.array([True, False, False]), np.array([False, True, False]), []]
         morph = SimpleNamespace(apply_xf_deltas=lambda field, *_args, **_kwargs: field,
                                 sparse_osd_from_dense=lambda field: (np.flatnonzero(field.any(axis=1)),))
         fields, names = supported_pre_stress(state, morph, context, ["test"],
                                              pre_fields={"test": pre}, anchors={"test": anchors})
         self.assertEqual(names, ["test"])
         np.testing.assert_array_equal(fields["test"], [[4., 4., 4.], [5., 3., 3.], [0., 0., 0.]])
+
+    def test_supported_pre_stress_preserves_group_offsets_and_support(self):
+        disk = np.array([[1., 0., 0.], [2., 0., 0.], [3., 0., 0.], [0., 0., 0.]])
+        pre = disk + [[2., 2., 0.], [4., 4., 0.], [1., 1., 0.], [1., 1., 0.]]
+        state = dict(cloth=dict(fields={"test": disk}, xf=None), completed_pre={"test": pre})
+        context = [None] * 8 + [np.zeros(4, bool), np.array([True, False, False, False]),
+                                [np.array([0, 1]), np.array([2, 3])]]
+        morph = SimpleNamespace(apply_xf_deltas=lambda field, *_args, **_kwargs: field,
+                                sparse_osd_from_dense=lambda field: (np.flatnonzero(field.any(axis=1)),))
+        fields, _ = supported_pre_stress(state, morph, context, ["test"])
+        np.testing.assert_array_equal(fields["test"] - disk, [[0., 3., 0.], [0., 3., 0.],
+                                                             [0., 0., 0.], [0., 0., 0.]])
 
     def test_small_seed_step_can_break_disk_travel_and_slider_stretch(self):
         verts = np.array([[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]])

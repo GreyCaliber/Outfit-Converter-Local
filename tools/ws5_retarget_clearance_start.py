@@ -14,7 +14,7 @@ import ws5_feasibility as feasibility
 import ws5_replay_cache as cache
 import ws5_slider_fit as fit
 from ws5_native_endpoint import dense_grid
-from ws5_retarget_audit import audit, supported_pre_stress
+from ws5_retarget_audit import audit, preserve_group_offsets, supported_pre_stress
 from ws5_retarget_contact_feasibility import PoseWitnesses, projected_rows
 from ws5_retarget_feasibility import movement_map
 from ws5_retarget_shared import geometry
@@ -248,7 +248,7 @@ def run(probe, folder, seed, output, refine_from=None, *, limit_recovery_stretch
         local_recovery_step=False, recovery_steps=None, judge_contact_target=False,
         dense_endpoints=False, repair_pose=None, trace_checkpoints=False,
         preserve_faces_at=None, source_start=None, save_checkpoints=False,
-        soft_geometry_at=None):
+        soft_geometry_at=None, project_seed_groups=False):
     started = perf_counter()
     local_refinement = bool(refine_from or repair_pose)
     steps, step_box, edge_margin = (3, .15, .003) if local_refinement else (STEPS, STEP_BOX, EDGE_MARGIN)
@@ -292,6 +292,23 @@ def run(probe, folder, seed, output, refine_from=None, *, limit_recovery_stretch
     if any(np.any(fields[n][locked] != anchors[n][locked])
            or np.any(fields[n][freeze, 0] != anchors[n][freeze, 0]) for n in names):
         raise ValueError("Seed changes protected coordinates")
+    if project_seed_groups:
+        delta = np.stack([fields[n] - disk[n] for n in names])
+        for n, move in zip(names, delta):
+            support = np.any(disk[n] != 0., axis=1)
+            if np.any(move[~support]):
+                raise ValueError(f"Seed changes sparse support in {n}")
+            preserve_group_offsets(move, support, locked, freeze, groups)
+        projected = output.with_name("projected_seed.osd")
+        fields = fit.serialize(disk, delta, names, state["block_map"], cloth["xf"], morph, projected)
+        seed = projected
+    def group_drift(solution):
+        return max((float(np.abs((solution[n][g] - anchors[n][g])
+                                 - (solution[n][g[0]] - anchors[n][g[0]])).max())
+                    for n in names for g in groups), default=0.)
+
+    if group_drift(fields) > fit.ROUNDTRIP_TOL:
+        raise ValueError("Seed changes protected group offsets")
     def poses(solution):
         return np.asarray([sg.verts + stack(solution, p["weights"], sg.verts)
                            for p in schedule], dtype=float)
@@ -548,9 +565,13 @@ def run(probe, folder, seed, output, refine_from=None, *, limit_recovery_stretch
         artifact = output.with_name("contact_repair.osd" if repair_pose else
                                     "auto_diagnostic.osd" if automatic else "p18j_diagnostic.osd")
         decoded = serialize(x, artifact)
+        coupling_error = group_drift(decoded)
+        if coupling_error > fit.ROUNDTRIP_TOL:
+            raise ValueError(f"Decoded fit changes protected group offsets ({coupling_error:.6g}u)")
         posed = poses(decoded)
         scores = judge(posed)
         report.update(artifact=artifact.name, selected_iteration=chosen["iteration"],
+                      group_drift=coupling_error,
                       travel=dict(zip(("peak", "rms"), peak_and_rms(posed - start))),
                       locked_drift=max(float(np.abs(decoded[n][locked] - fields[n][locked]).max(initial=0.))
                                        for n in names),
@@ -623,11 +644,15 @@ if __name__ == "__main__":
     parser.add_argument("--repair-pose", help="Repair confirmed contact near one pose on a decoded seed OSD")
     parser.add_argument("--trace-checkpoints", action="store_true",
                         help="Export and score each OSD checkpoint and fork one extra constrained recovery update")
+    parser.add_argument("--project-seed-groups", action="store_true",
+                        help="Project an archived contact-repair seed onto supported group translations")
     parser.add_argument("--preserve-faces-at", type=int,
                         help="Limit edge-vector changes on newly damaged faces at one recovery update")
     args = parser.parse_args()
     if args.repair_pose and (args.seed is None or args.refine_from):
         parser.error("--repair-pose requires a seed OSD and cannot be combined with --refine-from")
+    if args.project_seed_groups and not args.repair_pose:
+        parser.error("--project-seed-groups requires --repair-pose")
     if args.seed is None and args.refine_from:
         parser.error("--refine-from requires an explicit seed OSD")
     if args.limit_recovery_stretch and args.seed is not None:
@@ -646,4 +671,5 @@ if __name__ == "__main__":
         limit_recovery_stretch=args.limit_recovery_stretch, local_recovery_step=args.local_recovery_step,
         recovery_steps=args.recovery_steps, judge_contact_target=args.judge_contact_target,
         dense_endpoints=args.dense_endpoints, repair_pose=args.repair_pose,
-        trace_checkpoints=args.trace_checkpoints, preserve_faces_at=args.preserve_faces_at)
+        trace_checkpoints=args.trace_checkpoints, preserve_faces_at=args.preserve_faces_at,
+        project_seed_groups=args.project_seed_groups)

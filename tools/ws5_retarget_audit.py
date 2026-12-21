@@ -14,9 +14,21 @@ from ws5_retarget_shared import geometry
 from ws5_spike_relax import midpoints
 
 
+def preserve_group_offsets(delta, support, locked, freeze, groups):
+    """Project a field's displacement onto supported coupled translations."""
+    for group in groups:
+        if locked[group].any() or not support[group].all():
+            delta[group] = 0.
+            continue
+        shift = delta[group].mean(axis=0)
+        if freeze[group].any():
+            shift[0] = 0.
+        delta[group] = shift
+
+
 def supported_pre_stress(state, morph, context, names, *, pre_fields=None, anchors=None):
     """Reconstruct the Step 1 reference and identify encodable disk fields."""
-    locked, freeze = context[8:10]
+    locked, freeze, groups = context[8:11]
     cloth = state["cloth"]
     disk = cloth["fields"]
     pre = state["completed_pre"] if pre_fields is None else pre_fields
@@ -35,7 +47,12 @@ def supported_pre_stress(state, morph, context, names, *, pre_fields=None, ancho
         field = pre[name].copy()
         field[locked] = anchors[name][locked]
         field[freeze, 0] = anchors[name][freeze, 0]
-        field[~np.any(disk[name] != 0, axis=1)] = 0.
+        support = np.any(disk[name] != 0, axis=1)
+        field[~support] = 0.
+        delta = field - anchors[name]
+        preserve_group_offsets(delta, support, locked, freeze, groups)
+        for group in groups:
+            field[group] = anchors[name][group] + delta[group]
         if has_payload(field):
             supported[name] = field
 

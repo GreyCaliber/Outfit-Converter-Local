@@ -525,9 +525,26 @@ The other 201 triangle occurrences have at least one vertex inside the recovery 
 
 Prioritize an owner-run visual review of the seedless Gorget clearance control before investing in a broader geometry solver. Compare matched views against H9b and P18j at Full Winter and Full Plus. Check individual `BreastsSmall@1` and an intermediate Winter view for panel proportion, rivets, tips and any visible fold or smear. This export runs fresh native capture, so the owner runs it from a compatible workspace.
 
+The original seedless OSD inherited 0.623700u of unequal movement from supported pre-stress on the `DoubleMelon` group containing vertices 532, 719 and 1315. The native exporter correctly rejected it. Supported pre-stress now projects coupled increments onto shared translations before recovery. The preview validates the decoded file before starting native capture and repeats the check at export.
+
+For a bounded repair of the old diagnostic, project its existing group increments and run the local `BustierXL@1` contact repair. Projection alone introduced contact in four Winter poses. The repaired variant decodes with zero contact on 87 poses, 3.999902u stretch, 0.000000238u group drift, zero locked and frozen-X drift, and original sparse support. It has 16 new spike occurrences versus H9b and remains a visual diagnostic.
+
 ```powershell
 $root = '.dv_bench/runs'
-python -X utf8 tools/ws5_retarget_preview.py "$root/ws5_probe_20261220_004511_939_p34188" "$root/ws5_retarget_auto/plus_contact/contact_repair.osd" --label gorget_seedless --verify-zaps
+$capture = "$root/ws5_probe_20261220_004511_939_p34188"
+$trial = "$root/ws5_retarget_auto/gorget_coupled/projected_repair"
+python -X utf8 tools/ws5_retarget_clearance_start.py $capture "$root/ws5_retarget_auto/plus_contact/contact_repair.osd" --project-seed-groups --repair-pose BustierXL@1 --output "$trial/gorget.json"
+```
+
+The fresh coupled replay is the preferred preview. Run the eight-update path with the corrected seed, then repeat the Plus repair. The resulting decoded OSD has zero contact across 87 poses, 3.999902u peak stretch, 0.000000238u group drift, zero new support and exact fixed fields. It has nine new spikes, 2,173 new folds and 5,505 new smears versus H9b. H9b peak travel is 8.011u.
+
+```powershell
+$root = '.dv_bench/runs'
+$capture = "$root/ws5_probe_20261220_004511_939_p34188"
+$trial = "$root/ws5_retarget_auto/gorget_coupled"
+python -X utf8 tools/ws5_retarget_clearance_start.py $capture --limit-recovery-stretch --local-recovery-step --recovery-steps 8 --judge-contact-target --dense-endpoints --output "$trial/gorget.json"
+python -X utf8 tools/ws5_retarget_clearance_start.py $capture "$trial/auto_diagnostic.osd" --repair-pose PlusOnBaphomet@1 --output "$trial/plus/gorget.json"
+python -X utf8 tools/ws5_retarget_preview.py $capture "$trial/plus/contact_repair.osd" --label gorget_seedless_coupled --verify-zaps
 ```
 
 If the visible defects warrant a solver change, replace the edge-vector preservation box with local-rotation ARAP and rest-relative hinge bending from the verified energy helpers. Use the shared slider parameterization throughout recovery. Keep the exact stretch envelope and require nonlinear forward and reverse witness checks before accepting a step, including clear samples near the moving patch. Use the seedless clearance control as the Gorget comparison and keep Cloak-main's locked residual separate from the movable contact target. The two small Plus stretch overruns are an optional sanity check.
