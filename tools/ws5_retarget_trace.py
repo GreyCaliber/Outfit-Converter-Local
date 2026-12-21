@@ -17,6 +17,7 @@ from ws5_spike_relax import midpoints
 def compare(stages, samples, metrics, rest, tris, edges, valid):
     labels = list(stages)
     recovery_index = max(i for i, label in enumerate(labels) if label.startswith("update_"))
+    final_index = max(i for i, label in enumerate(labels) if label != "extra_recovery")
     transitions = {label: {} for label in stages if label != "h9b"}
     origins = {}
     for sample, posed in samples:
@@ -49,7 +50,7 @@ def compare(stages, samples, metrics, rest, tris, edges, valid):
             if label != "extra_recovery":
                 previous_index = i
         origins[sample] = {}
-        for kind, mask in frames[-1].items():
+        for kind, mask in frames[final_index].items():
             histories = {}
             for idx in np.flatnonzero(mask & ~baseline[kind]):
                 histories[int(idx)] = [
@@ -59,7 +60,7 @@ def compare(stages, samples, metrics, rest, tris, edges, valid):
     return dict(transitions=transitions, final_histories=origins)
 
 
-def run(capture, trace, output):
+def run(capture, trace, output, *, report_name="gorget.json", anchors=None):
     probe = ws5_cached.load_probe()
     identity, raw = cache.read_bundle(capture / "replay_cache")
     state = cache.restore(raw, probe)
@@ -69,21 +70,24 @@ def run(capture, trace, output):
     valid = m.tri_areas(rest, tris) > m.TRI_MIN_AREA
     disk = state["cloth"]["fields"]
     guards = state["capture"]["guards"]
-    control = json.loads((trace / "gorget.json").read_bytes())
-    repair_report = json.loads((trace / "plus/gorget.json").read_bytes())
-    if any(r["capture"] != identity["run"] for r in (control, repair_report)):
+    control = json.loads((trace / report_name).read_bytes())
+    if control["capture"] != identity["run"]:
         raise ValueError("Checkpoint reports use a different capture")
     paths = sorted((trace / "checkpoints").glob("update_*.osd"))
     paths += sorted((trace / "checkpoints").glob("shape_*.osd"))
     selected = trace / control["artifact"]
-    if (not paths or paths[-1].read_bytes() != selected.read_bytes()
-            or Path(repair_report["seed"]).resolve() != selected.resolve()):
-        raise ValueError("The Plus repair must start from the last main-path checkpoint")
+    if not paths or paths[-1].read_bytes() != selected.read_bytes():
+        raise ValueError("Selected OSD differs from the last main-path checkpoint")
     extra = trace / "checkpoints/extra_recovery.osd"
     if extra.is_file():
         paths.append(extra)
-    repair = trace / "plus" / repair_report["artifact"]
-    paths.append(repair)
+    repair_path = trace / "plus" / report_name
+    if repair_path.is_file():
+        repair_report = json.loads(repair_path.read_bytes())
+        if (repair_report["capture"] != identity["run"]
+                or Path(repair_report["seed"]).resolve() != selected.resolve()):
+            raise ValueError("The Plus repair must start from the last main-path checkpoint")
+        paths.append(repair_path.with_name(repair_report["artifact"]))
     names = list(morph.read_osd(str(paths[0]))[1])
     if not set(names) <= set(fit.eligible_fields(state, guards)):
         raise ValueError("Ineligible checkpoint fields")
@@ -91,20 +95,27 @@ def run(capture, trace, output):
     for path in paths:
         fields[path.stem] = fit.decode_fields(disk, names, state["block_map"],
                                               state["cloth"]["xf"], morph, path)
+    protection_base = disk
+    if anchors is not None:
+        anchor_names = list(morph.read_osd(str(anchors))[1])
+        if not set(anchor_names) <= set(fit.eligible_fields(state, guards)):
+            raise ValueError("Ineligible anchor fields")
+        protection_base = fit.decode_fields(disk, anchor_names, state["block_map"],
+                                            state["cloth"]["xf"], morph, anchors)
 
     panel = [*guards, *midpoints(guards), *midpoints(guards, (.25, .75))]
     poses = ((p["pose_key"], [(sg.verts + morph.stack_weighted_deltas(
         f, p["weights"], sg.verts)).astype(float) for f in fields.values()]) for p in panel)
     sliders = ((name, [sg.verts + f[name] for f in fields.values()]) for name in names)
-    report = dict(capture=identity["run"],
+    report = dict(capture=identity["run"], protection_reference=str(anchors) if anchors else "h9b",
                   poses=compare(fields, poses, m, rest, tris, edges, valid),
                   sliders=compare(fields, sliders, m, rest, tris, edges, valid))
     report["protection"] = {
         label: dict(
             fixed_fields_exact=all(np.array_equal(f[n], disk[n]) for n in disk if n not in names),
-            locked_drift=max(float(np.abs(f[n][locked] - disk[n][locked]).max(initial=0.))
+            locked_drift=max(float(np.abs(f[n][locked] - protection_base[n][locked]).max(initial=0.))
                              for n in names),
-            frozen_x_drift=max(float(np.abs(f[n][freeze, 0] - disk[n][freeze, 0]).max(initial=0.))
+            frozen_x_drift=max(float(np.abs(f[n][freeze, 0] - protection_base[n][freeze, 0]).max(initial=0.))
                                for n in names),
             new_support_rows=sum(int((np.any(f[n] != 0, axis=1)
                                       & ~np.any(disk[n] != 0, axis=1)).sum()) for n in names))
@@ -125,5 +136,7 @@ if __name__ == "__main__":
     parser.add_argument("capture", type=Path)
     parser.add_argument("trace", type=Path)
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--report-name", default="gorget.json")
+    parser.add_argument("--anchors", type=Path)
     args = parser.parse_args()
-    run(args.capture, args.trace, args.output)
+    run(args.capture, args.trace, args.output, report_name=args.report_name, anchors=args.anchors)

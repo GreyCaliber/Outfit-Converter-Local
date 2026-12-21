@@ -12,7 +12,7 @@ Keep H9b as the per-shape production fallback. The automated Gorget fit establis
 
 1. **Locate the first avoidable Gorget geometry loss.** Replay the eight-update path in its own directory. Score decoded supported pre-stress, recovery checkpoints, the shape step and the local Plus correction against H9b and their immediate predecessor. Track defect identities by pose and triangle or vertex across the 87 poses and 42 individual sliders. Include nonlinear contact, stretch, protected drift and support. First reproduce the clearance control. Identify whether a material share of the final defects was already present at the start or first appeared in a repeatable update.
 2. **Test one change at the identified stage.** If recovery introduces the defects, test a geometry guard on that update using the same support, starting fit and iteration budget. If the defects predate recovery, target the starting fit instead. Advance only a decoded candidate that retains the control's clearance and 4u ceiling, reduces H9b-relative defect counts, introduces no new defect identities or individual-slider regressions versus the control, and preserves all locks and fixed fields. Record travel from both references. A failed trial closes that intervention. Further blend fractions on the same patch have low priority.
-3. **Test transfer on Cloak-main.** Reproduce its 12-update baseline in a shape-specific folder before using the OSD. The two historical extended-recovery reports refer to the same sibling filename. Group residual witnesses by pose, connected component and locked rest-bleed floor, then test the Gorget change only if the same failure mechanism appears. Require zero fixable contact and reverse poke, no new non-floor triangle hits, peak stretch at most 4u and the same geometry comparisons. Preserve the independent Judge and report raw and floor-separated counts.
+3. **Cloak-main transfer screen complete.** The dedicated replay matched the archived OSD. Fully locked neck geometry accounts for most residual contact, so the Gorget intervention does not transfer to the main blocker. Prioritize a read-only comparison of the entrenched neck witnesses with the archived native preview to decide whether a source fit or a targeted review of the extremity protection is warranted. See [Cloak-main residual localization](#cloak-main-residual-contact-localization).
 4. **Decide on validation and fallback.** The H9b and supported pre-stress reference positions are 9.056u apart on Gorget and 8.851u on Cloak-main at specific vertices. Two simultaneous 3u peak allowances cannot overlap there. Keep both travel reports and the existing production gate. An owner decision on a replacement travel reference and limits is needed before promotion. A candidate passing cached geometry proceeds to deterministic export checks, owner-run native validation and matched Outfit Studio views, then P20 controls and the pack sweep. Retain H9b plus Outfit Studio triage for shapes that fail. Armor stays on its separate authored-source investigation.
 
 ### What the Gorget replay must distinguish
@@ -382,6 +382,140 @@ $trial = "$runRoot/ws5_retarget_auto/geometry_patch"
 python -X utf8 tools/ws5_retarget_geometry_repair.py $capture "$control/contact_repair.osd" "$control/gorget.json" --recurring-patch --edge-margin 0.00005 --output "$trial/gorget.json"
 python -X utf8 tools/ws5_retarget_geometry_repair.py $capture "$control/contact_repair.osd" "$control/gorget.json" --recurring-patch --blend-from "$trial/diagnostic_2.osd" --output "$trial/half/gorget.json"
 ```
+
+#### Cloak-main residual contact localization
+
+Reproduce the 12-update path in a dedicated directory. Localize confirmed vertices, edge midpoints, triangle centroids, adaptive face samples and reverse pokes on the decoded mesh. A penetrating triangle is counted as floor-only when its entire hit comes from a locked `rest_tri_bleed` vertex. Report remaining triangle IDs even when their vertices are locked or outside the recovery patch. Require matching raw witness counts per pose before interpreting the locations.
+
+```powershell
+$env:OPENBLAS_NUM_THREADS = '1'
+$root = '.dv_bench/runs'
+$capture = "$root/ws5_probe_20261220_004318_654_p10968"
+$trial = "$root/ws5_retarget_auto/cloak_residual"
+python -X utf8 tools/ws5_retarget_clearance_start.py $capture --limit-recovery-stretch --local-recovery-step --recovery-steps 12 --judge-contact-target --dense-endpoints --output "$trial/cloak_main.json"
+python -X utf8 tools/ws5_retarget_residual.py $capture "$trial/cloak_main.json" --output "$trial/residual.json"
+```
+
+The dedicated OSD matched the archived OSD byte for byte. The localizer matched Judge counts on all 87 poses. The fit still has 4.001243u peak stretch and 61 reverse pokes. Fixed fields, locks and sparse support were preserved.
+
+| Decoded contact occurrences | 27 guards | All 87 poses |
+| --- | ---: | ---: |
+| Confirmed vertices attributable to the locked rest-bleed floor | 38 | 124 |
+| Other confirmed vertices | 75 | 227 |
+| Of the other confirmed vertices, fully locked | 60 | 191 |
+| Penetrating triangles attributable only to floor vertices | 78 | 258 |
+| Other penetrating triangles | 341 | 1,026 |
+| Of the other penetrating triangles, fully locked | 260 | 825 |
+| Reverse body pokes | 20 | 61 |
+
+The 825 fully locked triangle occurrences span 17 faces outside the recovery patch. Most witness regions fall at the neck. Vertex 1060 appears in 87 poses and 1518 in 86, with the `z_extremity` blocked-push reason on both. The earlier P16b6 pose targets already identified both IDs at Full Plus and Full Winter. Every observed reverse poke maps to one of three fully locked faces, 1202, 373 and 2548. Those associations stay distinct from the existing rest-bleed floor. The 201 other triangle occurrences with at least one unlocked vertex need separate feasibility checks.
+
+The stretch miss is localized to `PlusOnBaphomet@1`. Edges 588–1270 and 633–1096 exceed the 4u envelope by approximately 0.000051u and 0.001243u. Both edges are editable in the recovery patch. Shortening those edges would leave the persistent neck contact in place. Keep the existing locks and H9b fallback. Review the exact neck witnesses against the archived Cloak-main native preview and source poses before deciding whether a source fit or an owner-approved protection review is warranted.
+
+#### Trace the recurring Cloak-main neck witnesses
+
+Use the same 27 guard weights for the current capture and P21f archive. Verify matching cloth coordinates and topology, posed body geometry, H9b pose coordinates and the archived P21f OSD hash before comparing IDs. Trace vertices 833, 1060 and 1518 and faces 373, 1202 and 2548 through the unchanged source mesh under posed body load, authored plus fixed fields, conform output, completed pre-stress, each saved stress stage, H9b, the seedless replay and P21f. The authored-plus-fixed snapshot isolates the fields captured at conform input. The archived screenshots establish visible context but do not map to individual triangle IDs.
+
+```powershell
+$env:OPENBLAS_NUM_THREADS = '1'
+$root = '.dv_bench/runs'
+python -X utf8 tools/ws5_retarget_neck_trace.py $root --output "$root/ws5_retarget_auto/cloak_residual/neck_trace_verified.json"
+```
+
+The two captures matched on cloth topology and positions, posed body geometry, guard weights and H9b pose coordinates. On the 27 guards, vertex 1060 was confirmed in all 27 authored-plus-fixed poses and 1518 in 26. Those counts held through conform, completed pre-stress, stress, H9b and the seedless replay. The unchanged source mesh against the posed body already showed contact at vertex 1060 in 25 guards and at 1518 in 26. Authored input changed depth and pose coverage. Conform reduced hits at vertex 833 from 13 to six. This points to source collar fit as the first place to intervene.
+
+| Focused witness occurrences across 27 guards | Authored plus fixed | Completed pre-stress | H9b and seedless | P21f |
+| --- | ---: | ---: | ---: | ---: |
+| Confirmed vertex 1060 | 27 | 27 | 27 | 1 |
+| Confirmed vertex 1518 | 26 | 26 | 26 | 1 |
+| Confirmed vertex 833 | 13 | 6 | 6 | 0 |
+| Reverse-poke pairs on faces 373, 1202 and 2548 | 49 | 28 | 20 | 0 |
+
+Both remaining P21f vertex hits were on pinned `BustierXL@0`. Face 373 still flagged on nine guards. The archived Plus image shows the large chest arch cleared and a small opening at the collar. The Winter image still shows a thin neckline rim. The screenshots cannot assign those features to a face ID. P21f is evidence that the targeted contact can be moved, and its archived fit remains over 4u in 19 guards.
+
+#### Cloak-main authored collar refit
+
+Project the P21f pose motion onto existing authored slider rows within the traced neck patch and two tapered rings. Keep the P21f pin at `BustierXL@0`, preserve coupled source motion and X constraints, and cap each fitted slider displacement at 0.25u per vertex. Use the Z-extremity eligibility split only to select authored coordinates that carry no other hard lock. Reconform with the original binding, then replay the original stress and pose-limit passes. Score the decoded diagnostic OSD against H9b on all 87 poses and the individual sliders.
+
+```powershell
+$env:OPENBLAS_NUM_THREADS = '1'
+$root = '.dv_bench/runs'
+$capture = "$root/ws5_probe_20261220_004318_654_p10968"
+$preview = "$root/ws5_cached_20261219_215059_442_p25684/P21f-zext/p21f_witness_4.osd"
+python -X utf8 tools/ws5_source_collar.py $capture $preview --output "$root/ws5_retarget_auto/cloak_source_collar/screen.json"
+```
+
+**Cached result.** The refit changed 25 authored fields at 68 vertices and added no source or output support rows. The control matched the captured stress output before the edited replay. Across 87 decoded poses, the three traced vertices fell from 190 to five confirmed occurrences, the three traced faces fell from 118 to 34 penetrating occurrences, and all 61 tracked reverse pokes cleared. The traced vertices cleared at Full Bustier, Full Winter and Full Plus. The five remaining occurrences are at the pinned guard, Tier 3 BVore guard and two low-Bustier samples.
+
+Total confirmed vertices fell from 1,102 to 916, penetrating triangles from 3,514 to 2,908 and body poke from 721 to 660. None of those three counts increased in any pose. No new spike, fold, crush or smear IDs or individual-slider regressions appeared. The penetration-depth 99th percentile rose in 22 poses by at most 0.000786u. Peak H9b travel was 0.494394u. Peak stretch remained 12.365590u. This supports the source correction as a collar-specific input to the next cached screen. To test the joint target, run the stretch-constrained clearance recovery with the modified pre-stress fields and the corresponding source-derived lock anchors, then compare against the dedicated Cloak-main control. Keep H9b selected pending the full gate and native review.
+
+#### Stretch recovery with the Cloak-main source refit
+
+Start recovery from the captured completed pre-stress fields plus the measured authored reconform differences. Use the decoded source-refit OSD for fully locked and frozen-X coordinates, with the same protection masks and original sparse support. Run the same 12 updates, dense endpoints and shape step as the dedicated Cloak-main control. Keep H9b as the independent comparison and verify the locked coordinates against the source-refit anchors when localizing contact.
+
+```powershell
+$env:OPENBLAS_NUM_THREADS = '1'
+$root = '.dv_bench/runs'
+$capture = "$root/ws5_probe_20261220_004318_654_p10968"
+$preview = "$root/ws5_cached_20261219_215059_442_p25684/P21f-zext/p21f_witness_4.osd"
+$trial = "$root/ws5_retarget_auto/cloak_source_recovery"
+python -X utf8 tools/ws5_source_collar.py $capture $preview --output "$trial/source_anchor.json" --recovery-output "$trial/cloak_main.json"
+python -X utf8 tools/ws5_retarget_residual.py $capture "$trial/cloak_main.json" --anchors "$trial/source_anchor.osd" --output "$trial/residual.json"
+```
+
+**Paired cached result.** The rebuilt anchor OSD matched the earlier source canary byte for byte. Judge counts and localized witness counts matched across all 87 decoded poses.
+
+| Measure | Original recovery | Source refit with recovery |
+| --- | ---: | ---: |
+| Confirmed vertex occurrences | 351 | 165 |
+| Penetrating triangle occurrences | 1,284 | 678 |
+| Reverse body poke | 61 | 0 |
+| Confirmed occurrences on the three traced neck vertices | 190 | 5 |
+| Triangle occurrences beyond the locked vertex floor | 1,026 | 333 |
+| Peak stretch | 4.001243u | 4.001243u |
+
+No readout for contact counts, maximum penetration, stretch or the tracked geometry counts worsened in any pose relative to the original recovery. The same geometry IDs remain flagged, including 4,511 new folds, 3,726 new smears and 780 new crushes versus H9b. The same four individual sliders regress versus H9b. The two editable edges at `PlusOnBaphomet@1` still exceed the ceiling by 0.000051u and 0.001243u. Locked and frozen coordinates stayed exact against the refitted anchors, and no support rows were added.
+
+The source correction survives recovery. The combined candidate fails the full contact, stretch, geometry and travel gates. Keep the source-refitted anchor for the next cached comparison. The recovery geometry remains the larger blocker. An edge-only correction can verify the stretch limit independently. Keep H9b in production.
+
+#### Attribute the Cloak-main recovery defects
+
+Replay the same source-refitted control and export the starting fit, each recovery update and the final shape step before scoring. Require byte equality of the final OSD with the existing combined replay. Compare each decoded checkpoint with H9b and its immediate predecessor across 87 poses and the individual sliders. Keep the source-refitted anchor as the protection reference.
+
+```powershell
+$env:OPENBLAS_NUM_THREADS = '1'
+$root = '.dv_bench/runs'
+$capture = "$root/ws5_probe_20261220_004318_654_p10968"
+$preview = "$root/ws5_cached_20261219_215059_442_p25684/P21f-zext/p21f_witness_4.osd"
+$trial = "$root/ws5_retarget_auto/cloak_source_trace"
+python -X utf8 tools/ws5_source_collar.py $capture $preview --output "$trial/source_anchor.json" --recovery-output "$trial/cloak_main.json" --trace-recovery
+python -X utf8 tools/ws5_retarget_trace.py $capture $trial --report-name cloak_main.json --anchors "$trial/source_anchor.osd" --output "$trial/defect_trace.json"
+```
+
+The final OSD reproduced the paired source-refit recovery byte for byte. All checkpoints kept fixed fields, sparse support and fully locked coordinates exact. Maximum frozen-X round-trip drift was 0.000007643u, within the existing 0.00002u tolerance.
+
+Of the final 4,511 H9b-relative new fold occurrences, 114 first appeared in the starting fit, 4,395 during recovery and two in the shape step. The shape step removed 25 folds relative to its immediate predecessor while adding those two. Updates 1–5 account for 2,175 first appearances. Updates 3 and 4 are the strongest early contributors with 507 and 521. The distribution rules out assigning the bulk of the damage to a single update.
+
+**Test update eight first.** It has the most final fold occurrences that appeared or reappeared at that update and remained through the final fit (598). It also first introduced 947 of the final 3,726 new smears and 254 of the final 780 new crushes. Screen one soft geometry-preservation term there with matched support and settings. Require preserved clearance and no new fold, smear, crush, spike or individual-slider regression versus the combined control. Compare the complete decoded run before considering similar changes on the earlier updates. Seven of the 11 final new individual-slider smear occurrences were present in the starting fit and need their own attribution.
+
+#### Soft geometry preservation at Cloak-main update eight
+
+At update eight, identify initially clean face occurrences that develop a fold, crush or smear in the ordinary proposal. Assign one slack per face to cover the largest component of relative edge motion beyond 10% of its shortest starting edge, with a 0.0025u minimum allowance. Price the slack so the ordinary proposal's measured overage costs one quarter of its linear objective gain. Keep the exact stretch envelope and shared support. Apply the same recovery and final shape step after the guarded update and compare decoded defect identities against the source-refitted control.
+
+```powershell
+$env:OPENBLAS_NUM_THREADS = '1'
+$root = '.dv_bench/runs'
+$capture = "$root/ws5_probe_20261220_004318_654_p10968"
+$preview = "$root/ws5_cached_20261219_215059_442_p25684/P21f-zext/p21f_witness_4.osd"
+$trial = "$root/ws5_retarget_auto/cloak_soft_update_08"
+python -X utf8 tools/ws5_source_collar.py $capture $preview --output "$trial/source_anchor.json" --recovery-output "$trial/cloak_main.json" --soft-geometry-at 8
+python -X utf8 tools/ws5_retarget_audit.py $capture "$root/ws5_retarget_auto/cloak_source_recovery/auto_diagnostic.osd" "$trial/auto_diagnostic.osd" --seed-label recovery_control --output "$trial/compare.json"
+python -X utf8 tools/ws5_retarget_residual.py $capture "$trial/cloak_main.json" --anchors "$trial/source_anchor.osd" --output "$trial/residual.json"
+```
+
+**Cached verdict: no-go.** The penalty applied to 2,319 pose-face occurrences. The decoded fit reached 3.999902u, compared with 4.001243u in the source-refitted recovery control. Confirmed contact rose from 165 to 403, penetrating triangles from 678 to 2,116 and body poke from zero to 82 across the same 87 poses. The locked non-floor vertex and triangle counts were unchanged. The five confirmed occurrences on the three traced collar vertices were also unchanged, so the contact regression came from the movable portion of the fit.
+
+New folds versus H9b rose from 4,511 to 4,694, new smears from 3,726 to 4,707 and crushes from 780 to 882. Against the direct recovery control the trial introduced 1,779 fold, 2,947 smear and 531 crush occurrences at new locations and regressed three individual sliders. Fixed fields and protected coordinates remained exact, with no new support. H9b peak travel reached 8.368u. Reject this penalty and retain the source-refitted recovery control. A small repair of its two over-limit Plus edges would test the 4u ceiling without changing the recovery trajectory. Broader geometry work needs direct nonlinear contact checks alongside the geometry objective.
 
 ### 6. Verify the exported result
 

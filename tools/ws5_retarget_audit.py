@@ -14,12 +14,14 @@ from ws5_retarget_shared import geometry
 from ws5_spike_relax import midpoints
 
 
-def supported_pre_stress(state, morph, context, names):
+def supported_pre_stress(state, morph, context, names, *, pre_fields=None, anchors=None):
     """Reconstruct the Step 1 reference and identify encodable disk fields."""
     locked, freeze = context[8:10]
     cloth = state["cloth"]
-    disk, pre = cloth["fields"], state["completed_pre"]
-    supported = dict(disk)
+    disk = cloth["fields"]
+    pre = state["completed_pre"] if pre_fields is None else pre_fields
+    anchors = disk if anchors is None else anchors
+    supported = dict(anchors)
 
     def has_payload(field):
         local = morph.apply_xf_deltas(field, cloth["xf"], invert=True)
@@ -31,8 +33,8 @@ def supported_pre_stress(state, morph, context, names):
             continue
         encodable.append(name)
         field = pre[name].copy()
-        field[locked] = disk[name][locked]
-        field[freeze, 0] = disk[name][freeze, 0]
+        field[locked] = anchors[name][locked]
+        field[freeze, 0] = anchors[name][freeze, 0]
         field[~np.any(disk[name] != 0, axis=1)] = 0.
         if has_payload(field):
             supported[name] = field
@@ -125,7 +127,8 @@ if __name__ == "__main__":
     parser.add_argument("seed", type=Path)
     parser.add_argument("artifacts", type=Path, nargs="+")
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--seed-label", default="p18j", choices=("p18j", "clearance_control"))
+    parser.add_argument("--seed-label", default="p18j",
+                        choices=("p18j", "clearance_control", "recovery_control"))
     args = parser.parse_args()
     started = perf_counter()
     probe = ws5_cached.load_probe()

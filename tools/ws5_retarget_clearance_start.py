@@ -134,7 +134,7 @@ def face_preservation_rows(metrics, rest, current, proposed, tris, u, v, valid, 
 
 
 def stretch_limited_step(basis, posed, u, v, cap, contact, gaps, step_box, *,
-                         local_roots=None, preservation=None):
+                         local_roots=None, preservation=None, soft_reference=None):
     """Recover clearance inside the initial per-edge length envelope."""
     active = gaps > 0.
     gradient = (contact[active] @ basis).T @ gaps[active]
@@ -163,16 +163,42 @@ def stretch_limited_step(basis, posed, u, v, cap, contact, gaps, step_box, *,
     gradient /= max(1., np.abs(gradient).max(initial=0.))
     initial = relevant & (permitted - lengths < .10)
     matrix, rhs = planes(posed, initial)
-    if preservation is not None:
+    objective, bounds = gradient, (-.06, .06)
+    soft = soft_reference is not None
+    if soft:
+        rows, limits = preservation
+        limits = np.maximum(limits, .0025)
+        rows = rows.multiply(1. / limits[:, None]).tocsr()
+        count = len(limits) // 9
+
+        def excess_motion(step):
+            return float(np.maximum(np.abs(rows @ step).reshape(-1, 9).max(axis=1) - 1., 0.).sum())
+
+        reference_excess = excess_motion(soft_reference)
+        weight = .25 * max(0., -float(gradient @ soft_reference)) / max(1., reference_excess)
+        slack = csr_matrix((-np.ones(len(limits)),
+                            (np.arange(len(limits)), np.repeat(np.arange(count), 9))),
+                           shape=(len(limits), count))
+        shape_rows = vstack((hstack((rows, slack)), hstack((-rows, slack))), format="csr")
+        objective = np.r_[gradient, np.full(count, weight)]
+        bounds = [(-.06, .06)] * len(gradient) + [(0., None)] * count
+    elif preservation is not None:
         rows, limits = preservation
         matrix = vstack((matrix, rows, -rows), format="csr")
         rhs = np.r_[rhs, limits, limits]
     for attempt in range(3):
-        result = linprog(gradient, A_ub=matrix, b_ub=rhs, bounds=(-.06, .06),
-                         method="highs", options={"time_limit": 22.})
+        if soft:
+            lp_rows = vstack((hstack((matrix, csr_matrix((matrix.shape[0], count)))), shape_rows),
+                             format="csr")
+            lp_rhs = np.r_[rhs, np.ones(2 * len(limits))]
+        else:
+            lp_rows, lp_rhs = matrix, rhs
+        result = linprog(objective, A_ub=lp_rows, b_ub=lp_rhs, bounds=bounds,
+                         method="highs", options={"time_limit": 40. if soft else 22.})
         if not result.success:
             return None, dict(lp_status=int(result.status), lp_message=result.message)
-        displacement = (basis @ result.x).reshape(posed.shape)
+        coefficients = result.x[:len(gradient)]
+        displacement = (basis @ coefficients).reshape(posed.shape)
         peak, _ = peak_and_rms(displacement)
         factor = min(1., step_box / max(peak, 1e-12))
         for _ in range(6):
@@ -183,19 +209,25 @@ def stretch_limited_step(basis, posed, u, v, cap, contact, gaps, step_box, *,
                 if local_roots is not None:
                     roots, column_roots = local_roots
                     scales = expand_local_step(posed, displacement, u, v, permitted, roots,
-                                               column_roots, result.x, gradient, factor, step_box)
-                    local_step = result.x * scales
+                                               column_roots, coefficients, gradient, factor, step_box)
+                    local_step = coefficients * scales
                     local_pose = posed + (basis @ local_step).reshape(posed.shape)
                     local_lengths = np.linalg.norm(local_pose[:, u] - local_pose[:, v], axis=-1)
                     growth = float((local_lengths - permitted).max())
-                    preserves_faces = (preservation is None
-                                       or np.all(np.abs(rows @ local_step) <= limits + 1e-7))
+                    if soft:
+                        base_step = coefficients * factor
+                        preserves_faces = (gradient @ (local_step - base_step)
+                                           + weight * (excess_motion(local_step) - excess_motion(base_step))
+                                           <= 1e-7)
+                    else:
+                        preserves_faces = (preservation is None
+                                           or np.all(np.abs(rows @ local_step) <= limits + 1e-7))
                     if growth <= 2e-6 and preserves_faces:
                         return local_step, dict(lp_status=0, scale=factor,
                                                 groups_extended=int(len(np.unique(column_roots[scales > factor + 1e-9]))),
                                                 peak_local_scale=float(scales.max(initial=factor)),
                                                 peak_edge_growth=growth)
-                return result.x * factor, dict(lp_status=0, scale=factor,
+                return coefficients * factor, dict(lp_status=0, scale=factor,
                                                 peak_edge_growth=float((trial_lengths - permitted).max()))
             if attempt == 0:
                 extra, intervals = planes(trial, bad)
@@ -215,7 +247,8 @@ def stretch_limited_step(basis, posed, u, v, cap, contact, gaps, step_box, *,
 def run(probe, folder, seed, output, refine_from=None, *, limit_recovery_stretch=False,
         local_recovery_step=False, recovery_steps=None, judge_contact_target=False,
         dense_endpoints=False, repair_pose=None, trace_checkpoints=False,
-        preserve_faces_at=None):
+        preserve_faces_at=None, source_start=None, save_checkpoints=False,
+        soft_geometry_at=None):
     started = perf_counter()
     local_refinement = bool(refine_from or repair_pose)
     steps, step_box, edge_margin = (3, .15, .003) if local_refinement else (STEPS, STEP_BOX, EDGE_MARGIN)
@@ -239,15 +272,25 @@ def run(probe, folder, seed, output, refine_from=None, *, limit_recovery_stretch
         recovery_steps = (4 if limit_recovery_stretch else 8) if automatic else 0
     steps = recovery_steps + 1 if automatic else steps
     eligible = fit.eligible_fields(state, guards)
+    anchors = disk
     if automatic:
-        fields, names = supported_pre_stress(state, morph, context, eligible)
+        if source_start is None:
+            fields, names = supported_pre_stress(state, morph, context, eligible)
+        else:
+            pre_fields, anchors = source_start
+            if set(anchors) != set(disk) or any(
+                    np.any(np.any(anchors[n] != 0., axis=1) & ~np.any(disk[n] != 0., axis=1))
+                    or (n not in eligible and not np.array_equal(anchors[n], disk[n])) for n in disk):
+                raise ValueError("Source anchors must preserve fixed fields and existing support")
+            fields, names = supported_pre_stress(state, morph, context, eligible,
+                                                pre_fields=pre_fields, anchors=anchors)
     else:
         names = list(morph.read_osd(str(seed))[1])
         if not set(names) <= set(eligible):
             raise ValueError("Ineligible seed field")
         fields = fit.decode_fields(disk, names, state["block_map"], cloth["xf"], morph, seed)
-    if any(np.any(fields[n][locked] != disk[n][locked])
-           or np.any(fields[n][freeze, 0] != disk[n][freeze, 0]) for n in names):
+    if any(np.any(fields[n][locked] != anchors[n][locked])
+           or np.any(fields[n][freeze, 0] != anchors[n][freeze, 0]) for n in names):
         raise ValueError("Seed changes protected coordinates")
     def poses(solution):
         return np.asarray([sg.verts + stack(solution, p["weights"], sg.verts)
@@ -353,6 +396,8 @@ def run(probe, folder, seed, output, refine_from=None, *, limit_recovery_stretch
                                 local_recovery_step=local_recovery_step, judge_contact_target=judge_contact_target,
                                 dense_endpoints=dense_endpoints,
                                 contact_eps=contexts[0].eps), trials=[])
+    if source_start is not None:
+        report["seed"] = "source_refit_supported_pre_stress"
 
     def serialize(coefficients, artifact):
         delta = np.zeros((len(names), len(rest), 3))
@@ -364,8 +409,9 @@ def run(probe, folder, seed, output, refine_from=None, *, limit_recovery_stretch
         folder = output.parent / "checkpoints"
         folder.mkdir(exist_ok=True)
         decoded = serialize(coefficients, folder / f"{label}.osd")
-        scores = dict(zip((p["pose_key"] for p in schedule), judge(poses(decoded))))
-        (folder / f"{label}.json").write_text(json.dumps(scores, allow_nan=False), encoding="utf-8")
+        if trace_checkpoints:
+            scores = dict(zip((p["pose_key"] for p in schedule), judge(poses(decoded))))
+            (folder / f"{label}.json").write_text(json.dumps(scores, allow_nan=False), encoding="utf-8")
 
     # Global pose coordinate indices keep every constraint tied to the same fields.
     options = []
@@ -399,7 +445,7 @@ def run(probe, folder, seed, output, refine_from=None, *, limit_recovery_stretch
                    peak=travel[0], rms=travel[1],
                    poses=dict(zip((p["pose_key"] for p in schedule), violations)))
         report["trials"].append(row)
-        if trace_checkpoints:
+        if trace_checkpoints or save_checkpoints:
             checkpoint(f"update_{i:02d}" if i <= recovery_steps else f"shape_{i:02d}", x)
         if i and (not automatic or i >= recovery_steps):
             options.append((x.copy(), row))
@@ -412,7 +458,7 @@ def run(probe, folder, seed, output, refine_from=None, *, limit_recovery_stretch
             if limit_recovery_stretch:
                 trial, info = stretch_limited_step(
                     basis, current, u, v, cap, contact, gaps, step_box, local_roots=local_roots)
-                if trial is not None and i + 1 == preserve_faces_at:
+                if trial is not None and i + 1 in (preserve_faces_at, soft_geometry_at):
                     proposed = current + (basis @ trial).reshape(current.shape)
                     face_rows, face_limits, face_count = face_preservation_rows(
                         m, rest, current, proposed, tris, u, v, valid, basis)
@@ -421,7 +467,8 @@ def run(probe, folder, seed, output, refine_from=None, *, limit_recovery_stretch
                     if face_count:
                         trial, info = stretch_limited_step(
                             basis, current, u, v, cap, contact, gaps, step_box,
-                            local_roots=local_roots, preservation=(face_rows, face_limits))
+                            local_roots=local_roots, preservation=(face_rows, face_limits),
+                            soft_reference=trial if i + 1 == soft_geometry_at else None)
                 row["stretch_step"] = info
                 if trial is None:
                     recovery_steps = i

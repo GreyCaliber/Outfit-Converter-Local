@@ -9,7 +9,7 @@ from scipy.sparse import csr_matrix, eye
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import ws5_cached
-from ws5_retarget_audit import audit
+from ws5_retarget_audit import audit, supported_pre_stress
 from ws5_retarget_clearance_start import expand_local_step, face_preservation_rows, stretch_limited_step
 from ws5_retarget_geometry_repair import geometry_rows, normals
 from ws5_retarget_trace import compare
@@ -31,11 +31,34 @@ class RetargetTraceTests(unittest.TestCase):
         self.assertEqual(report["final_histories"]["pose"]["smear"][0],
                          ["update_00", "shape_09", "contact_repair"])
 
+    def test_trace_without_contact_repair_uses_main_path_final(self):
+        metrics = SimpleNamespace(SMEAR_ANISO=3., CRUSH_MIN_SCALE=.25,
+                                  deformation_scales=lambda *_: (np.ones(2), np.ones(2)))
+        labels = ["h9b", "update_00", "shape_01", "extra_recovery"]
+        frames = [[0, 0], [0, 0], [1, 0], [0, 1]]
+        with patch("ws5_retarget_trace.geometry",
+                   side_effect=lambda _, __, verts, *args: {"smear": np.array(verts, dtype=bool)}):
+            report = compare(labels, [("pose", frames)], metrics, None, None, (), None)
+        self.assertEqual(report["final_histories"]["pose"]["smear"], {0: ["shape_01"]})
+
 
 class RetargetAuditTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.probe = ws5_cached.load_probe()
+
+    def test_source_start_uses_refitted_anchors_and_original_sparse_support(self):
+        disk = np.array([[1., 1., 1.], [2., 2., 2.], [0., 0., 0.]])
+        pre = np.full_like(disk, 3.)
+        anchors = np.array([[4., 4., 4.], [5., 5., 5.], [0., 0., 0.]])
+        state = dict(cloth=dict(fields={"test": disk}, xf=None), completed_pre={"test": disk})
+        context = [None] * 8 + [np.array([True, False, False]), np.array([False, True, False])]
+        morph = SimpleNamespace(apply_xf_deltas=lambda field, *_args, **_kwargs: field,
+                                sparse_osd_from_dense=lambda field: (np.flatnonzero(field.any(axis=1)),))
+        fields, names = supported_pre_stress(state, morph, context, ["test"],
+                                             pre_fields={"test": pre}, anchors={"test": anchors})
+        self.assertEqual(names, ["test"])
+        np.testing.assert_array_equal(fields["test"], [[4., 4., 4.], [5., 3., 3.], [0., 0., 0.]])
 
     def test_small_seed_step_can_break_disk_travel_and_slider_stretch(self):
         verts = np.array([[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]])
@@ -98,6 +121,22 @@ class RetargetAuditTests(unittest.TestCase):
             preservation=(rows, limits / 20.))
         self.assertIsNotNone(step, info)
         self.assertTrue(np.all(np.abs(rows @ step) <= limits / 20. + 1e-7))
+
+    def test_soft_face_penalty_trades_differential_motion_for_clearance(self):
+        pose = np.array([[[0., 0., 0.], [1., 0., 0.]]])
+        basis = eye(6, format="csr")
+        # The strong contact asks for Y translation. The weaker contact
+        # stretches the edge along X and competes with face preservation.
+        contact = csr_matrix(([-1., -1.], ([0, 1], [1, 3])), shape=(2, 6))
+        rows = csr_matrix(([-1., 1.], ([0, 0], [0, 3])), shape=(9, 6))
+        limits = np.full(9, .003)
+        reference = np.array([0., .06, 0., .01, 0., 0.])
+        step, info = stretch_limited_step(
+            basis, pose, np.array([0]), np.array([1]), np.array([4.]), contact,
+            np.array([100., 1.]), .6, preservation=(rows, limits), soft_reference=reference)
+        self.assertIsNotNone(step, info)
+        self.assertAlmostEqual(step[1], .06)
+        self.assertLessEqual(np.abs(rows @ step).max(), .003 + 1e-7)
 
     def test_fold_next_to_posed_sliver_has_no_dihedral_row(self):
         m = self.probe.Metrics

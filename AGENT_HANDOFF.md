@@ -142,7 +142,10 @@ Copy-Item "D:\Modlists\Tools\Outfit Converter\.dv_bench\runs\ws5_probe_20261218_
 
 1. **Gorget stage trace complete.** Both control exports reproduced byte for byte. Recovery updates six and seven first introduced 1,880 of the final 2,852 H9b-relative fold occurrences. The update-nine fork reproduced a decoded contact regression. See the [stage attribution](docs/WS5_RETARGETING_PLAN.md#decoded-gorget-stage-attribution).
 2. **Gorget update-seven preservation rejected.** It removed the four new spikes and cut new folds versus H9b, but measurable contact returned and geometry moved to new locations. See [the paired result](docs/WS5_RETARGETING_PLAN.md#preserve-clean-faces-during-recovery-update-seven).
-3. Reproduce Cloak-main in its own output directory and localize the residual contact. See the [decision gates](docs/WS5_RETARGETING_PLAN.md#current-decision-and-next-experiments).
+3. **Cloak-main neck trace complete.** Vertices 1060 and 1518 already penetrate at conform input. P21f clears the tracked vertices on the unpinned guards and removes the tracked reverse-poke pairs. Prefer a source-level collar canary if further work is warranted. See [the matched trace](docs/WS5_RETARGETING_PLAN.md#trace-the-recurring-cloak-main-neck-witnesses).
+4. **Cloak-main source refit with recovery tested.** The source correction retains zero body poke and reduces confirmed contact to 165 over 87 poses. The 4.001243u miss and geometry regressions reproduce the recovery control. Keep the source-refitted anchor for the next cached comparison. See [the combined result](docs/WS5_RETARGETING_PLAN.md#stretch-recovery-with-the-cloak-main-source-refit).
+5. **Cloak-main stage trace complete.** Recovery first introduced 4,395 of 4,511 final new folds. Update eight contributes the most lasting fold introductions and the most surviving smear and crush additions. Use it for the next bounded geometry-preservation test. See [stage attribution](docs/WS5_RETARGETING_PLAN.md#attribute-the-cloak-main-recovery-defects).
+6. **Cloak-main update-eight soft penalty rejected.** It reached 3.999902u but added 82 body pokes and more geometry defects. The source-refitted recovery control remains the cached benchmark. See [the paired result](docs/WS5_RETARGETING_PLAN.md#soft-geometry-preservation-at-cloak-main-update-eight).
 
 ### Closed experiments and prior decisions
 
