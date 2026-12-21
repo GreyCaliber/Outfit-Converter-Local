@@ -538,6 +538,10 @@ python -X utf8 tools/ws5_retarget_clearance_start.py $capture "$root/ws5_retarge
 
 The fresh coupled replay is the preferred preview. Run the eight-update path with the corrected seed, then repeat the Plus repair. The resulting decoded OSD has zero contact across 87 poses, 3.999902u peak stretch, 0.000000238u group drift, zero new support and exact fixed fields. It has nine new spikes, 2,173 new folds and 5,505 new smears versus H9b. H9b peak travel is 8.011u.
 
+The native preview reported three spike occurrences on 27 guards. Decoding the same OSD on the cached mesh reproduced the counts and identified vertex 532 at `BustierXL@0.9` and vertices 532 and 1931 at `BustierXL@1`. Vertex 532 is the lowest active garment vertex at both poses. Its edge to 1317 lengthens from 0.299u at rest to 3.741u at Full Winter. For the same pose the edge is 0.896u in H9b and 1.413u in P18j and the buffered preview, where 532 is not a spike. This is the strongest match for the lower-left needle reported in the Winter screenshot. Vertex 1931 forms a separate nearby witness. The screenshot cannot uniquely identify either vertex by itself.
+
+At Full Winter the 532–1317 edge already measures 3.745u in the corrected supported pre-stress seed. The older uncoupled clearance fit has a 0.636u edge there. The prior update-eight attribution applies to a different artifact and does not explain the new 532 witness. Keep the seam group 532/719/1315 coupled. A bounded follow-up should target the coupled seed or first recovery state with local-rotation shape and hinge terms, testing both witness groups, adjacent trim, and neighbor defects. Keep the existing endpoint and intermediate clearance and 4u stretch checks. Inspect outer trim silhouette separately from texture banding.
+
 ```powershell
 $root = '.dv_bench/runs'
 $capture = "$root/ws5_probe_20261220_004511_939_p34188"
@@ -550,6 +554,36 @@ python -X utf8 tools/ws5_retarget_preview.py $capture "$trial/plus/contact_repai
 If the visible defects warrant a solver change, replace the edge-vector preservation box with local-rotation ARAP and rest-relative hinge bending from the verified energy helpers. Use the shared slider parameterization throughout recovery. Keep the exact stretch envelope and require nonlinear forward and reverse witness checks before accepting a step, including clear samples near the moving patch. Use the seedless clearance control as the Gorget comparison and keep Cloak-main's locked residual separate from the movable contact target. The two small Plus stretch overruns are an optional sanity check.
 
 The source-refit replay currently adds the reconform difference to completed pre-stress. The per-field rerun applies the single-slider limiter, while the merged completed pre-stress field is not re-limited. Recheck that handoff before widening the source edit. The paired audit's original pre-stress travel field still uses the captured reference. Measure travel from the refitted start separately when evaluating recovery drift.
+
+#### Gorget rotation-invariant trim screens
+
+Use the coupled seedless clearance fit as the reference. Fit the 532–1317 and 1931–871 neighborhoods separately and together in existing shared slider coordinates. Include neighbors across the patch edges in the ARAP and rest-dihedral terms. Compare an energy proposal and a tangent-constrained proposal, then screen each decoded step on all 87 poses and individual sliders. Reject candidates with forward or reverse contact, stretch above 4u, new geometry identities, or individual-slider regressions.
+
+Both full-strength shape proposals and contact/stretch tangent proposals failed the decoded gates. A 1/8 step on the 532 neighborhood cleared all nine cached spike occurrences (including the three native guard occurrences) with zero contact and 3.999902u stretch, but added two folds and seven smears. The 1931 neighborhood alone cleared only one spike and added more geometry defects. Solving both tips at once likewise added more defects.
+
+The feedback from the decoded checks localized most new smear to face 3825 at low Winter and Plus. Control-relative shape terms at the affected intermediate poses removed those smears. The remaining fold pair was 1674/3825 at `BustierXL@0.525`. The hinge was already 153.36 degrees in the control. A shape-and-bend step reduced it to 153.16 degrees while vertex 1897's displacement deviation crossed from 0.749287u to 0.751233u, above the Judge's 0.75u fold-localization threshold. Pinning the intermediate pose produced a strict cached pass at 1/16, but cleared 532 only at `BustierXL@0.825` and shortened the Full Winter edge by just 0.041u.
+
+Restoring the 532 group to its H9b fields in the starting fit enlarged the Full Winter edge to 7.267u and raised new spikes from nine to 19 after recovery. The neighboring fields need to move together. Close this single-group rollback.
+
+Adding a local deviation guard at vertex 1897 and increasing the two intermediate face preservation weights to 36 produced two strict decoded passes. The quarter step shortened the Full Winter 532–1317 edge from 3.741u to 2.815u and cleared all nine cached spikes, 34 folds and 40 smears relative to the coupled clearance control. Both 1/4 and 1/8 retained 3.999902u and zero contact on all 87 poses with zero new geometry IDs or individual-slider regressions. The quarter OSD has zero locked/X drift and 0.000000238u group drift in the preview preflight. Peak H9b travel remains 8.011u. Use this as a visual shadow candidate and keep H9b selected for production.
+
+```powershell
+$env:OPENBLAS_NUM_THREADS = '1'
+$root = '.dv_bench/runs'
+$capture = "$root/ws5_probe_20261220_004511_939_p34188"
+$control = "$root/ws5_retarget_auto/gorget_coupled/plus/contact_repair.osd"
+$trial = "$root/ws5_retarget_auto/gorget_trim_stiffer"
+python -X utf8 tools/ws5_gorget_trim.py $capture $control --case tip_532 --protect-face 3825 --protect-face 1674 --protect-pose BustierXL@0.125 --protect-pose PlusOnBaphomet@0.125 --protect-pose BustierXL@0.525 --deviation-guard BustierXL@0.525 1897 --protection-stiffness 36 --fractions .25 .125 --output "$trial/screen.json"
+```
+
+Five of 50 decoded trials met the paired gate. The 5/16 step is the preferred visual candidate and reproduced byte for byte. It shortened the Full Winter edge to 2.585u, cleared all nine spike occurrences and removed 34 folds and 49 smears relative to the coupled control. It kept zero contact, 3.999902u peak stretch, exact protected axes, shared group offsets within 0.000000238u and no new support. There are still 2,139 new folds and 5,503 new smears versus H9b, and peak travel remains 8.011u. At 3/8 one new fold appears on face 3272 at `PlusOnBaphomet@0.85`. The half step also introduces a spike at group member 1315. Stop at the strongest passing step tested and verify the affected trim in an owner-run native shadow.
+
+```powershell
+$root = '.dv_bench/runs'
+$capture = "$root/ws5_probe_20261220_004511_939_p34188"
+$trial = "$root/ws5_retarget_auto/gorget_trim_extent"
+python -X utf8 tools/ws5_retarget_preview.py $capture "$trial/tip_532_0.3125.osd" --label gorget_seedless_trim --verify-zaps
+```
 
 ### 6. Verify the exported result
 
