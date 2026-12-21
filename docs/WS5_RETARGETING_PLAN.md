@@ -2,7 +2,7 @@
 
 ## Current decision and next experiments
 
-Keep H9b in production. Use the native `gorget_seedless_trim` as the seedless benchmark. Owner screenshots show a residual pointed Winter tip despite zero measured spikes. See [Experiment A and the approved travel reference](#active-clearance-control-and-approved-travel-reference) for the latest decision.
+Keep H9b in production. Use the native `gorget_seedless_trim` as the seedless benchmark. Owner screenshots show a residual pointed Winter tip despite zero measured spikes. See [Experiment A and the approved travel reference](#active-clearance-control-and-approved-travel-reference) for the latest decision. *(Token tip: jump to that heading/tail rather than reading this full file.)*
 
 ### Earlier checkpoints
 
@@ -640,7 +640,7 @@ For downstream H9b corrections retain 3u peak and 0.75u RMS against disk. Automa
 | Peak / RMS travel from supported start | 4.800 / 0.905u | 4.317 / 0.929u |
 | Peak / RMS travel from H9b | 7.603 / 1.024u | 8.011 / 1.049u |
 
-Only `PlusOnBaphomet@1` exceeded 4u and had contact. Five individual sliders regressed relative to H9b. Fixed fields, locked rows and X pins stayed exact, group drift was 2.38e-7u and support did not grow. Do not round the peak down or proceed to the ARAP recovery arm.
+Only `PlusOnBaphomet@1` exceeded 4u and had contact. Five individual sliders regressed relative to H9b. Fixed fields, locked rows and X pins stayed exact, group drift was 2.38e-7u and support did not grow. Do not round the peak down or proceed to the ARAP recovery arm. *(Implementation notes: `checked_step`'s `growth <= 2e-6` per-step allowance against `np.maximum(length, cap)` can accumulate across steps; `ws5_retarget_clearance_start.py` now passes `replacement_start=fields if automatic else None` to `audit(...)` so future automatic runs emit `pending_canary_calibration` / `passed: None` as specified above.)*
 
 **Resume with Experiment B only.** Use `.dv_bench/runs/ws5_retarget_auto/gorget_trim_extent/tip_532_0.3125.osd` (SHA-256 `da6736bea730052cf45012fab95056be21356fcf68eb5634130b21bfe2559eef`) and the capture above. Reproduce the trim control first. Implement a single constrained surface restoration on recurring defects, with rest ARAP and hinge bending, preservation of clean adjacent faces relative to the trim, shared supported coefficients and exact nonlinear rejection. Reuse `tools/ws5_gorget_trim.py` for energy and serialization patterns and `tools/ws5_retarget_geometry_repair.py` for patch ranking. The trim's `screen.json` is not a clearance-start report. Validate the actual input and score it rather than substituting an unrelated report.
 

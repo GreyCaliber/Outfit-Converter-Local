@@ -222,7 +222,7 @@ def run(capture, control, output, *, constrained=False, case=None, fractions=(1.
         step = project(opt.x)
         step *= min(1., .06 / max(1e-12, np.abs(step).max(initial=0.)))
         result.update(variables=len(index), objective_before=objective(zero)[0],
-                      objective_after=objective(opt.x)[0], optimizer=str(opt.message))
+                      objective_after=objective(step)[0], optimizer=str(opt.message))
         for fraction in fractions:
             delta = np.zeros((len(names), len(rest), 3))
             for value, (vertices, axis, slider) in zip(step * fraction, index):

@@ -1567,12 +1567,6 @@ python -X utf8 tools/ws5_cached.py ws5_probe_20261220_004511_939_p34188 --verify
 
 Run `ws5_cached_20261220_045944_926_p21280` verified control replay bytes and all 27 guard scores. Only vertex 130 had a correction to restore on edge 130–869. The reloaded OSD passed all 27 standard poses, 20 midpoints, 40 quarter points and the individual slider checks. No raw or local-sample clearance regressions. It removed the spike at vertex 1500 in BustierXL 0.775 with no new spikes. Standard-panel peak stretch fell from 9.80057u to 9.77464u. Maximum correction was 0.26662u. P46 took 93.556s and peaked at 697,200,640 bytes. H9b remains selected because the candidate still exceeds the 4u limit in 21 standard poses. These are cached comparisons.
 
-
-
-
-
-
-
 ### Gorget shared slider fit
 
 The Step 5 cached screen used the Gorget capture `ws5_probe_20261220_004511_939_p34188` and the Step 1 shared OSD. The hypothesis was that joint recovery in existing shared slider rows could preserve near-4u stretch and recover H9b clearance. All 27 archived H9b guard scores reproduced. The decoded result retained 4 spike occurrences against 120 in H9b across 87 poses, but reached 4.0347u peak stretch with 1,553 reverse pokes against 457 in H9b. The screen rejected the result across the guard and interpolation panels. See the [retargeting plan](WS5_RETARGETING_PLAN.md#reproduce-the-bounded-gorget-screen) for the command and report location.
@@ -1620,3 +1614,19 @@ A shared fit on the remaining Plus contact patch cleared all confirmed penetrati
 ### Geometry repair on the generated Gorget fit
 
 The bounded recurring-triangle repair without P18j reduced geometry defects in a 50% decoded blend while keeping clearance and stretch. Individual-slider geometry and H9b travel remained outside the gates. See [the experiment and commands](WS5_RETARGETING_PLAN.md#repair-recurring-geometry-defects-on-the-generated-gorget-fit).
+
+### Gorget stage trace and update-seven face guard (rejected)
+
+Decoded attribution placed `2,711/2,852` H9b-relative new folds in recovery (`1,880` from updates 6–7) and all `4` spikes in update 8. Adding non-rotation-invariant per-axis face preservation at update 7 removed the 4 spikes and cut new folds to `2,238`, but returned penetrating triangles in 3 poses and introduced `3,652` new smear occurrences vs the clearance control. Rejected. See [stage attribution](WS5_RETARGETING_PLAN.md#decoded-gorget-stage-attribution) and [update-seven results](WS5_RETARGETING_PLAN.md#preserve-clean-faces-during-recovery-update-seven).
+
+### Cloak-main residual localization, source collar refit, and update-eight penalty (rejected)
+
+Dedicated 12-update replay reproduced `351` conf / `1,284` pen tris / `61` poke / `4.001243u` and traced recurring neck hits (`1060`, `1518`) to the authored collar. Applying `ws5_source_collar.py` (`25` authored fields, `68` verts, `0` new support rows) with 12-update recovery reached `165` conf / `678` pen tris / `0` poke / `4.001243u` (`132` fully locked + `12` unsupported non-floor pen tris remain). Adding a non-rotation-invariant soft penalty at update 8 reached `3.999902u` but regressed body poke (`0 → 82`), pen tris (`678 → 2,116`), folds, smears, and crushes. Rejected. See [Cloak-main residual and collar sections](WS5_RETARGETING_PLAN.md#cloak-main-residual-contact-localization).
+
+### Coupled seedless Gorget and rotation-invariant trim benchmark
+
+Native export rejected the uncoupled seedless Gorget due to `0.623700u` `DoubleMelon` group drift. `preserve_group_offsets` fixed drift to `2.38e-7u` (`gorget_seedless_coupled`, preview `ws5_probe_20261221_011053_925_p23980`, `3` native / `9` cached spikes). A bounded `5/16` rotation-invariant ARAP + bending trim (`ws5_gorget_trim.py`, `tip_532_0.3125.osd`, preview `ws5_probe_20261221_021549_434_p14032`) cleared all spikes and contact at `3.999902u` (`2,139/5,503/310` new folds/smears/crushes vs H9b). Owner screenshots confirm no collar clipping, with a remaining visible Winter lower-left tip (`2.585u`) and outer-flap rippling. Current seedless benchmark. See [trim screens](WS5_RETARGETING_PLAN.md#gorget-rotation-invariant-trim-screens).
+
+### Nonlinear acceptance, ARAP recovery, and Experiment A active-clearance control (closed)
+
+Across 87 cached Gorget poses, nonlinear acceptance alone stalled at `1,875` conf / `4,837` pen tris / `465` poke / `4.458145u`; adding ARAP + bending recovery reached `801 / 2,034 / 194` / `4.302742u` with `7,750` new smears. Experiment A (`gorget_active_clearance`, no ARAP) took 8 full updates (`body_poke 1,826 → 0`, `757s`) and ended at `0` conf / `2` pen tris (`0.001475u`) / `0` poke / `4.000038971u` at `PlusOnBaphomet@1` with `10` new spikes vs H9b and `5` slider regressions. Experiment A is closed; Experiment B (one constrained surface restoration from `gorget_seedless_trim`) is next. See [Experiment A and travel policy](WS5_RETARGETING_PLAN.md#active-clearance-control-and-approved-travel-reference).

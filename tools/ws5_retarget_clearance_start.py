@@ -747,7 +747,8 @@ def run(probe, folder, seed, output, refine_from=None, *, limit_recovery_stretch
             report["individual_sliders"][name] = {
                 k: np.flatnonzero(mask & ~masks[0][k]).tolist() for k, mask in masks[1].items()}
         report.update(audit(probe, state, sg, schedule, names, fields, decoded,
-                            seed_label="pre_stress" if automatic else "repair_seed" if repair_pose else "p18j"))
+                            seed_label="pre_stress" if automatic else "repair_seed" if repair_pose else "p18j",
+                            replacement_start=fields if automatic else None))
         if automatic and recovery is not None:
             report["shape_travel_from_recovery"] = dict(zip(("peak", "rms"), peak_and_rms(posed - recovery)))
     report["clearance_stretch_pass"] = bool(report["panels"]) and all(

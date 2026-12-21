@@ -141,6 +141,25 @@ class RetargetAuditTests(unittest.TestCase):
         self.assertEqual(result["h9b_travel"]["failed_poses"], ["guard"])
         self.assertTrue(result["h9b_geometry"]["slider_regressions"]["test"]["stretch_regression"])
 
+    def test_replacement_audit_fails_closed_with_legacy_exceedances(self):
+        verts = np.array([[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]])
+        sg = SimpleNamespace(verts=verts, tris=np.array([[0, 1, 2]]))
+        panel = [dict(weights={"test": 1.}, pose_key="guard")]
+        disk = {"test": np.zeros_like(verts)}
+        state = dict(cloth=dict(fields=disk), capture=dict(guards=panel))
+        seed = {"test": np.zeros_like(verts)}
+        candidate = {"test": np.zeros_like(verts)}
+        candidate["test"][1, 0] = 3.2
+        with patch("ws5_retarget_audit.fit.eligible_fields", return_value=["test"]):
+            result = audit(self.probe, state, sg, panel, ["test"], seed, candidate,
+                           seed_label="pre_stress", replacement_start=seed)
+        self.assertEqual(result["travel_policy"]["reference"], "supported_pre_stress")
+        self.assertEqual(result["travel_policy"]["status"], "pending_canary_calibration")
+        self.assertIsNone(result["travel_policy"]["passed"])
+        self.assertFalse(result["reference_checks_pass"])
+        self.assertNotIn("failed_poses", result["pre_stress_travel"])
+        self.assertEqual(result["pre_stress_travel"]["legacy_limit_exceedances"], ["guard"])
+
     def test_contact_step_respects_existing_and_new_stretch_limits(self):
         contact = csr_matrix([[0., 0., 0., -1., 0., 0.]])
         for length in (3.98, 4.2):
