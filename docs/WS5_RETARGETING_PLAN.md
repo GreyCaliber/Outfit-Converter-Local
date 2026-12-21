@@ -517,6 +517,23 @@ python -X utf8 tools/ws5_retarget_residual.py $capture "$trial/cloak_main.json" 
 
 New folds versus H9b rose from 4,511 to 4,694, new smears from 3,726 to 4,707 and crushes from 780 to 882. Against the direct recovery control the trial introduced 1,779 fold, 2,947 smear and 531 crush occurrences at new locations and regressed three individual sliders. Fixed fields and protected coordinates remained exact, with no new support. H9b peak travel reached 8.368u. Reject this penalty and retain the source-refitted recovery control. A small repair of its two over-limit Plus edges would test the 4u ceiling without changing the recovery trajectory. Broader geometry work needs direct nonlinear contact checks alongside the geometry objective.
 
+#### Decide whether to expand the recovery solver
+
+On the source-refitted Cloak-main control, 132 of the 333 non-floor-only penetrating triangle occurrences are fully locked. These occurrences span ten faces. Face 54 alone accounts for 87, one in every pose. It has two rest-bleed-locked corners and an independent sample hit at all four checked endpoints, including Full Plus where none of its corners is confirmed. It cannot be credited entirely to the existing vertex floor.
+
+The other 201 triangle occurrences have at least one vertex inside the recovery patch and occur in 11 poses. The decoded shared-slider map has active support for at least one corner in 189 of them, leaving 12 additional occurrences with no pose-active degree of freedom. Active support establishes room to move, while joint clearance still needs a feasibility check. Zero non-floor contact is unreachable with this fixed anchor and support. A larger recovery patch or more iterations cannot clear face 54.
+
+Prioritize an owner-run visual review of the seedless Gorget clearance control before investing in a broader geometry solver. Compare matched views against H9b and P18j at Full Winter and Full Plus. Check individual `BreastsSmall@1` and an intermediate Winter view for panel proportion, rivets, tips and any visible fold or smear. This export runs fresh native capture, so the owner runs it from a compatible workspace.
+
+```powershell
+$root = '.dv_bench/runs'
+python -X utf8 tools/ws5_retarget_preview.py "$root/ws5_probe_20261220_004511_939_p34188" "$root/ws5_retarget_auto/plus_contact/contact_repair.osd" --label gorget_seedless --verify-zaps
+```
+
+If the visible defects warrant a solver change, replace the edge-vector preservation box with local-rotation ARAP and rest-relative hinge bending from the verified energy helpers. Use the shared slider parameterization throughout recovery. Keep the exact stretch envelope and require nonlinear forward and reverse witness checks before accepting a step, including clear samples near the moving patch. Use the seedless clearance control as the Gorget comparison and keep Cloak-main's locked residual separate from the movable contact target. The two small Plus stretch overruns are an optional sanity check.
+
+The source-refit replay currently adds the reconform difference to completed pre-stress. The per-field rerun applies the single-slider limiter, while the merged completed pre-stress field is not re-limited. Recheck that handoff before widening the source edit. The paired audit's original pre-stress travel field still uses the captured reference. Measure travel from the refitted start separately when evaluating recovery drift.
+
 ### 6. Verify the exported result
 
 Check decoded OSD on 27 guards, 20 midpoints, 40 quarter-points and individual changed sliders. Test determinism twice, protected fields, peak and RMS travel, 4u stretch and the full existing relative gates. Reject failed shapes independently. Runtime target is at most 2× H9b, with a 1.5 GB soft target per worker.

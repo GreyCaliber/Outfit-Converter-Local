@@ -146,6 +146,7 @@ Copy-Item "D:\Modlists\Tools\Outfit Converter\.dv_bench\runs\ws5_probe_20261218_
 4. **Cloak-main source refit with recovery tested.** The source correction retains zero body poke and reduces confirmed contact to 165 over 87 poses. The 4.001243u miss and geometry regressions reproduce the recovery control. Keep the source-refitted anchor for the next cached comparison. See [the combined result](docs/WS5_RETARGETING_PLAN.md#stretch-recovery-with-the-cloak-main-source-refit).
 5. **Cloak-main stage trace complete.** Recovery first introduced 4,395 of 4,511 final new folds. Update eight contributes the most lasting fold introductions and the most surviving smear and crush additions. Use it for the next bounded geometry-preservation test. See [stage attribution](docs/WS5_RETARGETING_PLAN.md#attribute-the-cloak-main-recovery-defects).
 6. **Cloak-main update-eight soft penalty rejected.** It reached 3.999902u but added 82 body pokes and more geometry defects. The source-refitted recovery control remains the cached benchmark. See [the paired result](docs/WS5_RETARGETING_PLAN.md#soft-geometry-preservation-at-cloak-main-update-eight).
+7. **Residual support checked.** Of 333 non-floor-only Cloak-main triangle occurrences, 144 have no active corner in the current shared-slider map. Prioritize the owner-run seedless Gorget visual review before sizing a rotation-invariant recovery experiment. See [the decision and preview command](docs/WS5_RETARGETING_PLAN.md#decide-whether-to-expand-the-recovery-solver).
 
 ### Closed experiments and prior decisions
 
