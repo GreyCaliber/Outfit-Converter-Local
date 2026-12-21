@@ -140,9 +140,9 @@ Copy-Item "D:\Modlists\Tools\Outfit Converter\.dv_bench\runs\ws5_probe_20261218_
 
 ## 7. Next queue
 
-1. Replay the seedless Gorget clearance control and trace new geometry defect identities through each recovery stage.
-2. Test one change where those defects first appear, with clearance, stretch and individual-slider guards.
-3. Reproduce Cloak-main in its own output directory and test transfer against its residual contact. See the [decision gates](docs/WS5_RETARGETING_PLAN.md#current-decision-and-next-experiments).
+1. **Gorget stage trace complete.** Both control exports reproduced byte for byte. Recovery updates six and seven first introduced 1,880 of the final 2,852 H9b-relative fold occurrences. The update-nine fork reproduced a decoded contact regression. See the [stage attribution](docs/WS5_RETARGETING_PLAN.md#decoded-gorget-stage-attribution).
+2. **Gorget update-seven preservation rejected.** It removed the four new spikes and cut new folds versus H9b, but measurable contact returned and geometry moved to new locations. See [the paired result](docs/WS5_RETARGETING_PLAN.md#preserve-clean-faces-during-recovery-update-seven).
+3. Reproduce Cloak-main in its own output directory and localize the residual contact. See the [decision gates](docs/WS5_RETARGETING_PLAN.md#current-decision-and-next-experiments).
 
 ### Closed experiments and prior decisions
 

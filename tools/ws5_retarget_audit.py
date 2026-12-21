@@ -125,6 +125,7 @@ if __name__ == "__main__":
     parser.add_argument("seed", type=Path)
     parser.add_argument("artifacts", type=Path, nargs="+")
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--seed-label", default="p18j", choices=("p18j", "clearance_control"))
     args = parser.parse_args()
     started = perf_counter()
     probe = ws5_cached.load_probe()
@@ -140,11 +141,12 @@ if __name__ == "__main__":
                                  state["cloth"]["xf"], probe.MorphEngine, path)
     seed = decode(args.seed)
     reports = {}
-    solutions = {"h9b": state["cloth"]["fields"], "p18j": seed}
+    solutions = {"h9b": state["cloth"]["fields"], args.seed_label: seed}
     args.output.parent.mkdir(parents=True, exist_ok=True)
     for artifact in args.artifacts:
         solutions[str(artifact)] = decode(artifact)
-        result = audit(probe, state, sg, panel, names, seed, solutions[str(artifact)])
+        result = audit(probe, state, sg, panel, names, seed, solutions[str(artifact)],
+                       seed_label=args.seed_label)
         reports[str(artifact)] = result
         travel = result["h9b_travel"]
         print(f"{artifact.name}  H9b peak {travel['peak']:.5f}u  RMS {travel['rms']:.5f}u  "

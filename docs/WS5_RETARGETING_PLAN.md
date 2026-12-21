@@ -15,6 +15,60 @@ Keep H9b as the per-shape production fallback. The automated Gorget fit establis
 3. **Test transfer on Cloak-main.** Reproduce its 12-update baseline in a shape-specific folder before using the OSD. The two historical extended-recovery reports refer to the same sibling filename. Group residual witnesses by pose, connected component and locked rest-bleed floor, then test the Gorget change only if the same failure mechanism appears. Require zero fixable contact and reverse poke, no new non-floor triangle hits, peak stretch at most 4u and the same geometry comparisons. Preserve the independent Judge and report raw and floor-separated counts.
 4. **Decide on validation and fallback.** The H9b and supported pre-stress reference positions are 9.056u apart on Gorget and 8.851u on Cloak-main at specific vertices. Two simultaneous 3u peak allowances cannot overlap there. Keep both travel reports and the existing production gate. An owner decision on a replacement travel reference and limits is needed before promotion. A candidate passing cached geometry proceeds to deterministic export checks, owner-run native validation and matched Outfit Studio views, then P20 controls and the pack sweep. Retain H9b plus Outfit Studio triage for shapes that fail. Armor stays on its separate authored-source investigation.
 
+### What the Gorget replay must distinguish
+
+Use the eight-update clearance control as the main path. Save and decode supported pre-stress, each recovery update from 1 through 8, the shape LP output, and the local Plus repair. Fork once from the same update-eight state to score recovery update nine in isolation. The recorded 108 → 3,986 jump counts working contact witnesses. Score both decoded endpoints with Judge 1.4 to determine whether confirmed penetration, penetrating triangles or reverse poke also jump. The automatic shape LP has a 0.6u per-coordinate step box and a small coefficient penalty, with no face-distortion or bending term.
+
+For each final defect, report its presence at the start, first appearance, and any disappearance or recurrence. For each transition report introduced, cleared and retained identities alongside net change. For new smear or crush IDs, record the metric value on either side of the Judge threshold and the worst affected pose. Keep individual-slider results separate, especially `BreastsTogether`. Threshold margins help prioritize a follow-up while the existing acceptance gate stays in force.
+
+```powershell
+$env:OPENBLAS_NUM_THREADS = '1'
+$root = '.dv_bench/runs'
+$capture = "$root/ws5_probe_20261220_004511_939_p34188"
+$trial = "$root/ws5_retarget_auto/stage_trace"
+python -X utf8 tools/ws5_retarget_clearance_start.py $capture --limit-recovery-stretch --local-recovery-step --recovery-steps 8 --judge-contact-target --dense-endpoints --trace-checkpoints --output "$trial/gorget.json"
+python -X utf8 tools/ws5_retarget_clearance_start.py $capture "$trial/auto_diagnostic.osd" --repair-pose PlusOnBaphomet@1 --output "$trial/plus/gorget.json"
+python -X utf8 tools/ws5_retarget_trace.py $capture $trial --output "$trial/defect_trace.json"
+```
+
+If the recurring-patch repair is revisited, test one hypothesis. Its shape rows cover existing H9b-relative defects inside the patch, leaving clean neighboring faces without explicit distortion preservation. Map the 915 new smear occurrences to the edited faces and their neighbors first. If they concentrate there, add preservation rows for clean at-risk neighbors and compare with the same unguarded patch at matched settings. Count collateral defects after OSD decoding. Before automating cross-run blends, verify capture and eligible slider identity. For a residual-contact patch, distinguish the initial overhang-unfiltered patch selection from the filtered solve witnesses when reporting patch size.
+
+#### Decoded Gorget stage attribution
+
+The shape-step OSD and local Plus repair each reproduced their archived bytes. The repaired control again has zero confirmed penetration, penetrating triangles and body poke across 87 poses at 3.999902u. The trace covers those poses and 42 individual sliders. Every decoded checkpoint retained fixed fields and sparse support, with zero locked drift. The supported pre-stress round trip had less than 0.00000005u frozen-X drift, within the existing tolerance.
+
+Of the final 2,852 H9b-relative fold occurrences, 141 first appeared in supported pre-stress and 2,711 first appeared during recovery. Updates six and seven account for 1,880 folds and 2,669 of the final 5,767 smear occurrences. The shape LP first introduced three surviving smears and no surviving H9b-relative folds. Four final spike occurrences first appear in update eight. On individual sliders, 14 of 24 surviving new smear occurrences and the only surviving new crush were already present at the start.
+
+Update seven is the first geometry intervention to test. It reduced body poke from 260 to zero and peak stretch from 4.285557u to 4.000005u. It simultaneously introduced 1,493 fold and 2,282 smear occurrences relative to update six, including severe deformation on triangle 82 at `BustierXL@0.375`. Test a preservation term on the clean, at-risk faces touched during that update, with all other stage settings held fixed. Replay the remaining stages and compare against the decoded clearance control. Keep the separate individual-slider attribution for any follow-up on the starting fit.
+
+The update-nine fork lowered stretch from 4.000003u to 3.970987u while increasing decoded confirmed penetrations from 71 to 1,015, penetrating triangles from 368 to 4,235, and body pokes from three to 184. The edge envelope alone misses this regression. The fork was excluded from the clearance control. Per-pose results are under `.dv_bench/runs/ws5_retarget_auto/stage_trace/`.
+
+#### Preserve clean faces during recovery update seven
+
+Generate the ordinary seventh-step proposal and use Judge geometry masks to select pose-face occurrences that were clean before the step and developed a fold, smear or crush. Re-solve that update with per-axis relative motion bounds on the three edge vectors of each selected face. Each bound is 10% of the shortest edge length before the update. Uniform face translation is allowed. Local expansion is retained only if it also satisfies the new bounds. Reuse the remaining recovery, shape and Plus repair settings.
+
+```powershell
+$env:OPENBLAS_NUM_THREADS = '1'
+$root = '.dv_bench/runs'
+$capture = "$root/ws5_probe_20261220_004511_939_p34188"
+$trial = "$root/ws5_retarget_auto/preserve_update_07"
+$control = "$root/ws5_retarget_auto/stage_trace/plus/contact_repair.osd"
+python -X utf8 tools/ws5_retarget_clearance_start.py $capture --limit-recovery-stretch --local-recovery-step --recovery-steps 8 --judge-contact-target --dense-endpoints --preserve-faces-at 7 --output "$trial/gorget.json"
+python -X utf8 tools/ws5_retarget_clearance_start.py $capture "$trial/auto_diagnostic.osd" --repair-pose PlusOnBaphomet@1 --output "$trial/plus/gorget.json"
+python -X utf8 tools/ws5_retarget_audit.py $capture $control "$trial/auto_diagnostic.osd" "$trial/plus/contact_repair.osd" --seed-label clearance_control --output "$trial/compare.json"
+```
+
+**Cached verdict: no-go.** The bound covered 2,950 pose-face occurrences. The guarded update left 1,270 working contact witnesses, versus 190 in the control. The remaining steps and local Plus repair decoded at 3.994356u with zero body poke. Plus@1 cleared, but `BustierXL@1` retained one confirmed vertex and six penetrating triangles, and Plus@0.775 and Plus@0.8 retained two penetrating triangles each.
+
+| New occurrences versus H9b | Clearance control | Guarded and Plus-repaired |
+| --- | ---: | ---: |
+| Spikes | 4 | 0 |
+| Folds | 2,852 | 2,238 |
+| Smears | 5,767 | 6,050 |
+| Crushes | 348 | 329 |
+
+Against the immediate clearance control, the guarded fit introduced 1,157 folds, 3,652 smears and 246 crushes at new pose-face locations. Four individual sliders regressed. Fixed fields, locks and sparse support were preserved. H9b travel reached 7.836u peak and 1.055u RMS. Close this single-update hard edge-vector guard. Reproduce Cloak-main's separate baseline and localize its residual clearance before choosing another solver intervention. Keep H9b for production.
+
 ## What sets the limit
 
 I checked all 27 guards in each of the six archived `f77997c4f6dc` captures at `fc83f87`. The calculation reproduced the saved worst-edge scores before stress and on disk within 0.00001u. The pre-stress column is the maximum over the entire panel. Earlier Winter-only and single-edge traces answer a different question.

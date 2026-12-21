@@ -112,7 +112,29 @@ def expand_local_step(posed, displacement, u, v, permitted, roots, column_roots,
     return scale[column_roots]
 
 
-def stretch_limited_step(basis, posed, u, v, cap, contact, gaps, step_box, *, local_roots=None):
+def face_preservation_rows(metrics, rest, current, proposed, tris, u, v, valid, basis):
+    """Limit relative edge-vector motion on faces damaged by the unguarded proposal."""
+    pose_ids, face_ids = [], []
+    for i, (before, after) in enumerate(zip(current, proposed)):
+        old, new = [geometry(metrics, rest, pose, tris, u, v, valid)
+                    for pose in (before, after)]
+        kinds = ("fold", "smear", "crush")
+        clean = ~np.logical_or.reduce([old[k] for k in kinds])
+        damaged = np.logical_or.reduce([new[k] for k in kinds])
+        faces = np.flatnonzero(valid & clean & damaged)
+        pose_ids.extend([i] * len(faces))
+        face_ids.extend(faces.tolist())
+    corners = tris[face_ids]
+    points = current[np.asarray(pose_ids, dtype=int)[:, None], corners]
+    lengths = np.linalg.norm(points - np.roll(points, 1, axis=1), axis=2)
+    bounds = .10 * lengths.min(axis=1)
+    ids = np.arange(current.size).reshape(current.shape)[np.asarray(pose_ids, dtype=int)[:, None], corners]
+    rows = basis[ids.reshape(-1)] - basis[np.roll(ids, 1, axis=1).reshape(-1)]
+    return rows, np.repeat(bounds, 9), len(face_ids)
+
+
+def stretch_limited_step(basis, posed, u, v, cap, contact, gaps, step_box, *,
+                         local_roots=None, preservation=None):
     """Recover clearance inside the initial per-edge length envelope."""
     active = gaps > 0.
     gradient = (contact[active] @ basis).T @ gaps[active]
@@ -141,6 +163,10 @@ def stretch_limited_step(basis, posed, u, v, cap, contact, gaps, step_box, *, lo
     gradient /= max(1., np.abs(gradient).max(initial=0.))
     initial = relevant & (permitted - lengths < .10)
     matrix, rhs = planes(posed, initial)
+    if preservation is not None:
+        rows, limits = preservation
+        matrix = vstack((matrix, rows, -rows), format="csr")
+        rhs = np.r_[rhs, limits, limits]
     for attempt in range(3):
         result = linprog(gradient, A_ub=matrix, b_ub=rhs, bounds=(-.06, .06),
                          method="highs", options={"time_limit": 22.})
@@ -162,7 +188,9 @@ def stretch_limited_step(basis, posed, u, v, cap, contact, gaps, step_box, *, lo
                     local_pose = posed + (basis @ local_step).reshape(posed.shape)
                     local_lengths = np.linalg.norm(local_pose[:, u] - local_pose[:, v], axis=-1)
                     growth = float((local_lengths - permitted).max())
-                    if growth <= 2e-6:
+                    preserves_faces = (preservation is None
+                                       or np.all(np.abs(rows @ local_step) <= limits + 1e-7))
+                    if growth <= 2e-6 and preserves_faces:
                         return local_step, dict(lp_status=0, scale=factor,
                                                 groups_extended=int(len(np.unique(column_roots[scales > factor + 1e-9]))),
                                                 peak_local_scale=float(scales.max(initial=factor)),
@@ -186,7 +214,8 @@ def stretch_limited_step(basis, posed, u, v, cap, contact, gaps, step_box, *, lo
 
 def run(probe, folder, seed, output, refine_from=None, *, limit_recovery_stretch=False,
         local_recovery_step=False, recovery_steps=None, judge_contact_target=False,
-        dense_endpoints=False, repair_pose=None):
+        dense_endpoints=False, repair_pose=None, trace_checkpoints=False,
+        preserve_faces_at=None):
     started = perf_counter()
     local_refinement = bool(refine_from or repair_pose)
     steps, step_box, edge_margin = (3, .15, .003) if local_refinement else (STEPS, STEP_BOX, EDGE_MARGIN)
@@ -324,6 +353,20 @@ def run(probe, folder, seed, output, refine_from=None, *, limit_recovery_stretch
                                 local_recovery_step=local_recovery_step, judge_contact_target=judge_contact_target,
                                 dense_endpoints=dense_endpoints,
                                 contact_eps=contexts[0].eps), trials=[])
+
+    def serialize(coefficients, artifact):
+        delta = np.zeros((len(names), len(rest), 3))
+        for value, (vertices, axis, slider) in zip(coefficients, index):
+            delta[slider, vertices, axis] = value
+        return fit.serialize(fields, delta, names, state["block_map"], cloth["xf"], morph, artifact)
+
+    def checkpoint(label, coefficients):
+        folder = output.parent / "checkpoints"
+        folder.mkdir(exist_ok=True)
+        decoded = serialize(coefficients, folder / f"{label}.osd")
+        scores = dict(zip((p["pose_key"] for p in schedule), judge(poses(decoded))))
+        (folder / f"{label}.json").write_text(json.dumps(scores, allow_nan=False), encoding="utf-8")
+
     # Global pose coordinate indices keep every constraint tied to the same fields.
     options = []
     recovery = None
@@ -356,6 +399,8 @@ def run(probe, folder, seed, output, refine_from=None, *, limit_recovery_stretch
                    peak=travel[0], rms=travel[1],
                    poses=dict(zip((p["pose_key"] for p in schedule), violations)))
         report["trials"].append(row)
+        if trace_checkpoints:
+            checkpoint(f"update_{i:02d}" if i <= recovery_steps else f"shape_{i:02d}", x)
         if i and (not automatic or i >= recovery_steps):
             options.append((x.copy(), row))
         if i >= steps or (max_edge <= 0 and contact_hits == 0):
@@ -367,6 +412,16 @@ def run(probe, folder, seed, output, refine_from=None, *, limit_recovery_stretch
             if limit_recovery_stretch:
                 trial, info = stretch_limited_step(
                     basis, current, u, v, cap, contact, gaps, step_box, local_roots=local_roots)
+                if trial is not None and i + 1 == preserve_faces_at:
+                    proposed = current + (basis @ trial).reshape(current.shape)
+                    face_rows, face_limits, face_count = face_preservation_rows(
+                        m, rest, current, proposed, tris, u, v, valid, basis)
+                    row["unguarded_stretch_step"] = info
+                    row["preserved_pose_faces"] = face_count
+                    if face_count:
+                        trial, info = stretch_limited_step(
+                            basis, current, u, v, cap, contact, gaps, step_box,
+                            local_roots=local_roots, preservation=(face_rows, face_limits))
                 row["stretch_step"] = info
                 if trial is None:
                     recovery_steps = i
@@ -399,6 +454,14 @@ def run(probe, folder, seed, output, refine_from=None, *, limit_recovery_stretch
             recovery_scores = judge(recovery)
             report["recovery"] = dict(travel=dict(zip(("peak", "rms"), peak_and_rms(recovery - start))),
                                       scores=dict(zip((p["pose_key"] for p in schedule), recovery_scores)))
+            if trace_checkpoints and limit_recovery_stretch:
+                contact = block_diag(contact_blocks, format="csr")
+                extra, info = stretch_limited_step(
+                    basis, current, u, v, cap, contact, np.concatenate(contact_gaps),
+                    step_box, local_roots=local_roots)
+                report["extra_recovery_branch"] = info
+                if extra is not None:
+                    checkpoint("extra_recovery", x + extra)
         edge_cuts.append(block_diag(edge_blocks, format="csr"))
         edge_rhs.append(np.asarray(edge_gaps) - edge_cuts[-1] @ (basis @ x))
         edge = vstack(edge_cuts, format="csr")
@@ -435,12 +498,9 @@ def run(probe, folder, seed, output, refine_from=None, *, limit_recovery_stretch
         x, chosen = selected[0]
         report["selected_phase"] = (
             "shape" if not automatic or chosen["iteration"] > recovery_steps else "clearance_recovery")
-        delta = np.zeros((len(names), len(rest), 3))
-        for value, (vertices, axis, slider) in zip(x, index):
-            delta[slider, vertices, axis] = value
         artifact = output.with_name("contact_repair.osd" if repair_pose else
                                     "auto_diagnostic.osd" if automatic else "p18j_diagnostic.osd")
-        decoded = fit.serialize(fields, delta, names, state["block_map"], cloth["xf"], morph, artifact)
+        decoded = serialize(x, artifact)
         posed = poses(decoded)
         scores = judge(posed)
         report.update(artifact=artifact.name, selected_iteration=chosen["iteration"],
@@ -514,6 +574,10 @@ if __name__ == "__main__":
     parser.add_argument("--dense-endpoints", action="store_true",
                         help="Sample interior triangles at the BustierXL and PlusOnBaphomet endpoints")
     parser.add_argument("--repair-pose", help="Repair confirmed contact near one pose on a decoded seed OSD")
+    parser.add_argument("--trace-checkpoints", action="store_true",
+                        help="Export and score each OSD checkpoint and fork one extra constrained recovery update")
+    parser.add_argument("--preserve-faces-at", type=int,
+                        help="Limit edge-vector changes on newly damaged faces at one recovery update")
     args = parser.parse_args()
     if args.repair_pose and (args.seed is None or args.refine_from):
         parser.error("--repair-pose requires a seed OSD and cannot be combined with --refine-from")
@@ -525,10 +589,14 @@ if __name__ == "__main__":
         parser.error("--local-recovery-step requires --limit-recovery-stretch")
     if args.recovery_steps is not None and args.recovery_steps < 1:
         parser.error("--recovery-steps must be positive")
+    if args.preserve_faces_at is not None and (
+            not args.limit_recovery_stretch or not 1 <= args.preserve_faces_at <= (args.recovery_steps or 4)):
+        parser.error("--preserve-faces-at requires a stretch-constrained recovery update")
     if args.seed is not None and (args.recovery_steps is not None or args.judge_contact_target or args.dense_endpoints):
         parser.error("Recovery controls require automatic seed selection")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     run(ws5_cached.load_probe(), args.capture, args.seed, args.output, args.refine_from,
         limit_recovery_stretch=args.limit_recovery_stretch, local_recovery_step=args.local_recovery_step,
         recovery_steps=args.recovery_steps, judge_contact_target=args.judge_contact_target,
-        dense_endpoints=args.dense_endpoints, repair_pose=args.repair_pose)
+        dense_endpoints=args.dense_endpoints, repair_pose=args.repair_pose,
+        trace_checkpoints=args.trace_checkpoints, preserve_faces_at=args.preserve_faces_at)

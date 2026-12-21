@@ -10,8 +10,26 @@ from scipy.sparse import csr_matrix, eye
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import ws5_cached
 from ws5_retarget_audit import audit
-from ws5_retarget_clearance_start import expand_local_step, stretch_limited_step
+from ws5_retarget_clearance_start import expand_local_step, face_preservation_rows, stretch_limited_step
 from ws5_retarget_geometry_repair import geometry_rows, normals
+from ws5_retarget_trace import compare
+
+
+class RetargetTraceTests(unittest.TestCase):
+    def test_extra_recovery_does_not_become_contact_repair_parent(self):
+        metrics = SimpleNamespace(SMEAR_ANISO=3., CRUSH_MIN_SCALE=.25,
+                                  deformation_scales=lambda *_: (np.ones(2), np.ones(2)))
+        labels = ["h9b", "update_00", "update_08", "shape_09", "extra_recovery", "contact_repair"]
+        frames = [[0, 0], [1, 0], [0, 0], [1, 0], [0, 1], [1, 0]]
+        with patch("ws5_retarget_trace.geometry",
+                   side_effect=lambda _, __, verts, *args: {"smear": np.array(verts, dtype=bool)}):
+            report = compare(labels, [("pose", frames)], metrics, None, None, (), None)
+        rows = report["transitions"]
+        self.assertEqual(rows["extra_recovery"]["pose"]["smear"]["introduced"], [1])
+        self.assertEqual(rows["extra_recovery"]["pose"]["smear"]["cleared"], [])
+        self.assertEqual(rows["contact_repair"]["pose"]["smear"]["retained"], [0])
+        self.assertEqual(report["final_histories"]["pose"]["smear"][0],
+                         ["update_00", "shape_09", "contact_repair"])
 
 
 class RetargetAuditTests(unittest.TestCase):
@@ -59,6 +77,27 @@ class RetargetAuditTests(unittest.TestCase):
             roots, np.array([1, 2]), np.ones(2), -np.ones(2), 0., .6)
         self.assertLessEqual(scale[0], 2e-6)
         self.assertAlmostEqual(scale[1], .6)
+
+    def test_face_preservation_allows_translation_and_bounds_differential_motion(self):
+        metrics = self.probe.Metrics
+        rest = np.array([[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]])
+        tris = np.array([[0, 1, 2]])
+        u, v = metrics.unique_edges(tris)
+        proposed = rest.copy()
+        proposed[2, 1] = .05
+        basis = eye(rest.size, format="csr")
+        rows, limits, count = face_preservation_rows(
+            metrics, rest, rest[None], proposed[None], tris, u, v, np.array([True]), basis)
+        self.assertEqual(count, 1)
+        np.testing.assert_array_equal(rows @ np.tile([1., 2., 3.], 3), 0.)
+        self.assertTrue(np.any(np.abs(rows @ (proposed - rest).ravel()) > limits))
+        # A tight cap exercises the preservation constraint inside the recovery solve.
+        contact = csr_matrix(([-1.], ([0], [7])), shape=(1, 9))
+        step, info = stretch_limited_step(
+            basis, rest[None], u, v, np.full(len(u), 4.), contact, np.array([1.]), .6,
+            preservation=(rows, limits / 20.))
+        self.assertIsNotNone(step, info)
+        self.assertTrue(np.all(np.abs(rows @ step) <= limits / 20. + 1e-7))
 
     def test_fold_next_to_posed_sliver_has_no_dihedral_row(self):
         m = self.probe.Metrics
