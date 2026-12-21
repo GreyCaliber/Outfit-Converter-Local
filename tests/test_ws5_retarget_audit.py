@@ -10,7 +10,9 @@ from scipy.sparse import csr_matrix, eye
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import ws5_cached
 from ws5_retarget_audit import audit, supported_pre_stress
-from ws5_retarget_clearance_start import expand_local_step, face_preservation_rows, stretch_limited_step
+from ws5_retarget_clearance_start import (
+    expand_local_step, face_preservation_rows, recovery_contact_ok, stretch_limited_step,
+)
 from ws5_retarget_geometry_repair import geometry_rows, normals
 from ws5_retarget_trace import compare
 
@@ -46,6 +48,15 @@ class RetargetAuditTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.probe = ws5_cached.load_probe()
+
+    def test_recovery_contact_acceptance_preserves_clean_poses_and_checks_each_measure(self):
+        clean = dict(pen_confirmed=0, pen_tris=0, body_poke=0, pen_max=0.)
+        before = [dict(pen_confirmed=3, pen_tris=8, body_poke=2, pen_max=.03), clean]
+        better = dict(pen_confirmed=1, pen_tris=3, body_poke=1, pen_max=.02)
+        self.assertTrue(recovery_contact_ok(before, [better, clean]))
+        self.assertFalse(recovery_contact_ok(before, [clean, better]))
+        self.assertFalse(recovery_contact_ok(before, [{**better, "body_poke": 3}, clean]))
+        self.assertFalse(recovery_contact_ok(before, [{**better, "pen_max": .04}, clean]))
 
     def test_source_start_uses_refitted_anchors_and_original_sparse_support(self):
         disk = np.array([[1., 1., 1.], [2., 2., 2.], [0., 0., 0.]])

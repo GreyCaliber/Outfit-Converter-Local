@@ -585,6 +585,35 @@ $trial = "$root/ws5_retarget_auto/gorget_trim_extent"
 python -X utf8 tools/ws5_retarget_preview.py $capture "$trial/tip_532_0.3125.osd" --label gorget_seedless_trim --verify-zaps
 ```
 
+#### Rotation-invariant recovery and travel policy
+
+Keep the native `gorget_seedless_trim` export and H9b as visual and production references. Native scoring of the trim recorded zero spikes and contact in 27 guards with 3.999902u stretch. The Full Winter screenshot still shows a pointed lower-left tip and some rippling. Avoid sizing the broader solver around the spike count alone.
+
+The first integrated Gorget screen adds local-rotation ARAP and rest-dihedral gradients to each shared recovery update. The shape gradient has one quarter of the normalized linear recovery objective's scale, with hinge weight 0.20 relative to ARAP. Trial step sizes are checked against the nonlinear edge envelope and actual Judge forward and reverse contact on the full 87-pose panel. A trial keeps previously clear poses clear, cannot grow any panel-wide contact count or maximum depth, and is rejected if it grows an edge outside the envelope. The final shape step uses the same acceptance checks. The decoded output is evaluated independently. Replay on the source-refitted Cloak-main after the Gorget comparison supports extending the method.
+
+```powershell
+$env:OPENBLAS_NUM_THREADS = '1'
+$root = '.dv_bench/runs'
+python -X utf8 tools/ws5_retarget_clearance_start.py "$root/ws5_probe_20261220_004511_939_p34188" --limit-recovery-stretch --local-recovery-step --recovery-steps 8 --judge-contact-target --dense-endpoints --rotation-recovery --output "$root/ws5_retarget_auto/gorget_rotation_recovery/gorget.json"
+python -X utf8 tools/ws5_retarget_clearance_start.py "$root/ws5_probe_20261220_004511_939_p34188" --limit-recovery-stretch --local-recovery-step --recovery-steps 8 --judge-contact-target --dense-endpoints --recovery-contact-check --output "$root/ws5_retarget_auto/gorget_nonlinear_control/gorget.json"
+```
+
+Both arms completed eight recovery updates and the shape step. Each trial used the same starting fields, support, contact tolerance and backtracking ladder. The ARAP arm accepted seven half-strength recovery updates after its quarter-strength first update. The acceptance-only control accepted five steps at quarter strength or below. Its recurring blockers on larger trials were low-Plus poses around 0.075–0.175 that started clear.
+
+| Decoded measure across 87 poses | Nonlinear acceptance only | ARAP and bending with nonlinear acceptance | Native trim benchmark OSD, cached score |
+| --- | ---: | ---: | ---: |
+| Confirmed vertex occurrences | 1,875 | 801 | 0 |
+| Penetrating triangle occurrences | 4,837 | 2,034 | 0 |
+| Reverse body-poke occurrences | 465 | 194 | 0 |
+| Peak stretch | 4.458145u | 4.302742u | 3.999902u |
+| New folds / smears / crushes versus H9b | 442 / 1,710 / 227 | 1,018 / 7,750 / 883 | 2,139 / 5,503 / 310 |
+
+The energy arm moved farther toward clearance and incurred substantially more distortion than the acceptance-only arm. Neither reached the benchmark. Keep the trim benchmark and defer transfer to Cloak-main. The next bounded solver test should include clearance tangent constraints for the currently clear poses in the step solve, refresh the constraints when a trial finds new contact, and retain exact nonlinear rejection. Compare geometry at matched clearance and stretch.
+
+**Proposed owner decision.** Retain 3u peak and 0.75u RMS relative to H9b for downstream patchers. For replacement recovery, designate the exact supported pre-stress start, including approved source-refit anchors, as the movement reference. Keep H9b peak/RMS available for comparison. Set replacement limits on a paired canary sweep with existing lock, clearance, 4u, geometry and visual gates. The old limits are not inherited automatically. For perspective, the trim moves 4.317u peak and 0.929u RMS from supported pre-stress, versus 8.011u peak and 1.049u RMS from H9b. The combined Cloak-main recovery moves 5.397u and 0.964u from its source-refitted start. These are candidate measurements and do not authorize replacement thresholds or promotion.
+
+Recomputing against the current coupled supported start gives maximum H9b reference separations of 9.058309u at Gorget vertex 1500 and 8.851097u at Cloak-main vertex 925, both at `BustierXL@1`. Two equal peak limits would need at least 4.529155u and 4.425549u respectively before a pose could lie in both envelopes. These are geometry-only lower bounds and do not imply either cap would yield clearance and stretch feasibility.
+
 ### 6. Verify the exported result
 
 Check decoded OSD on 27 guards, 20 midpoints, 40 quarter-points and individual changed sliders. Test determinism twice, protected fields, peak and RMS travel, 4u stretch and the full existing relative gates. Reject failed shapes independently. Runtime target is at most 2× H9b, with a 1.5 GB soft target per worker.
