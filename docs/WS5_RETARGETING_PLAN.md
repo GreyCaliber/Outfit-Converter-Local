@@ -2,7 +2,9 @@
 
 ## Current decision and next experiments
 
-Keep H9b as the per-shape production fallback. The automated Gorget fit establishes that existing sparse sliders can jointly clear the sampled body and meet the 4u stretch limit without P18j. The open question is how much garment detail the clearance recovery itself costs. Only the earlier P18j-seeded buffered preview has owner visual evidence for the shorter Winter panel.
+Keep H9b in production. Use the native `gorget_seedless_trim` as the seedless benchmark. Owner screenshots show a residual pointed Winter tip despite zero measured spikes. See [Experiment A and the approved travel reference](#active-clearance-control-and-approved-travel-reference) for the latest decision.
+
+### Earlier checkpoints
 
 | Cached checkpoint | Clearance and stretch on 87 decoded poses | What blocks advancement |
 | --- | --- | --- |
@@ -13,7 +15,7 @@ Keep H9b as the per-shape production fallback. The automated Gorget fit establis
 1. **Locate the first avoidable Gorget geometry loss.** Replay the eight-update path in its own directory. Score decoded supported pre-stress, recovery checkpoints, the shape step and the local Plus correction against H9b and their immediate predecessor. Track defect identities by pose and triangle or vertex across the 87 poses and 42 individual sliders. Include nonlinear contact, stretch, protected drift and support. First reproduce the clearance control. Identify whether a material share of the final defects was already present at the start or first appeared in a repeatable update.
 2. **Test one change at the identified stage.** If recovery introduces the defects, test a geometry guard on that update using the same support, starting fit and iteration budget. If the defects predate recovery, target the starting fit instead. Advance only a decoded candidate that retains the control's clearance and 4u ceiling, reduces H9b-relative defect counts, introduces no new defect identities or individual-slider regressions versus the control, and preserves all locks and fixed fields. Record travel from both references. A failed trial closes that intervention. Further blend fractions on the same patch have low priority.
 3. **Cloak-main transfer screen complete.** The dedicated replay matched the archived OSD. Fully locked neck geometry accounts for most residual contact, so the Gorget intervention does not transfer to the main blocker. Prioritize a read-only comparison of the entrenched neck witnesses with the archived native preview to decide whether a source fit or a targeted review of the extremity protection is warranted. See [Cloak-main residual localization](#cloak-main-residual-contact-localization).
-4. **Decide on validation and fallback.** The H9b and supported pre-stress reference positions are 9.056u apart on Gorget and 8.851u on Cloak-main at specific vertices. Two simultaneous 3u peak allowances cannot overlap there. Keep both travel reports and the existing production gate. An owner decision on a replacement travel reference and limits is needed before promotion. A candidate passing cached geometry proceeds to deterministic export checks, owner-run native validation and matched Outfit Studio views, then P20 controls and the pack sweep. Retain H9b plus Outfit Studio triage for shapes that fail. Armor stays on its separate authored-source investigation.
+4. **Decide on validation and fallback.** The H9b and supported pre-stress reference positions are 9.056u apart on Gorget and 8.851u on Cloak-main at specific vertices. Two simultaneous 3u peak allowances cannot overlap there. The owner has approved separate references. Numerical replacement limits still need calibration. A candidate passing cached geometry proceeds to deterministic export checks, owner-run native validation and matched Outfit Studio views, then P20 controls and the pack sweep. Retain H9b plus Outfit Studio triage for shapes that fail. Armor stays on its separate authored-source investigation.
 
 ### What the Gorget replay must distinguish
 
@@ -610,9 +612,47 @@ Both arms completed eight recovery updates and the shape step. Each trial used t
 
 The energy arm moved farther toward clearance and incurred substantially more distortion than the acceptance-only arm. Neither reached the benchmark. Keep the trim benchmark and defer transfer to Cloak-main. The next bounded solver test should include clearance tangent constraints for the currently clear poses in the step solve, refresh the constraints when a trial finds new contact, and retain exact nonlinear rejection. Compare geometry at matched clearance and stretch.
 
-**Proposed owner decision.** Retain 3u peak and 0.75u RMS relative to H9b for downstream patchers. For replacement recovery, designate the exact supported pre-stress start, including approved source-refit anchors, as the movement reference. Keep H9b peak/RMS available for comparison. Set replacement limits on a paired canary sweep with existing lock, clearance, 4u, geometry and visual gates. The old limits are not inherited automatically. For perspective, the trim moves 4.317u peak and 0.929u RMS from supported pre-stress, versus 8.011u peak and 1.049u RMS from H9b. The combined Cloak-main recovery moves 5.397u and 0.964u from its source-refitted start. These are candidate measurements and do not authorize replacement thresholds or promotion.
+**Approved reference split.** Retain 3u peak and 0.75u RMS relative to H9b for downstream patchers. For replacement recovery, designate the exact supported pre-stress start, including approved source-refit anchors, as the movement reference. Keep H9b peak/RMS available for comparison. Set replacement limits on a paired canary sweep with existing lock, clearance, 4u, geometry and visual gates. The old limits are not inherited automatically. For perspective, the trim moves 4.317u peak and 0.929u RMS from supported pre-stress, versus 8.011u peak and 1.049u RMS from H9b. The combined Cloak-main recovery moves 5.397u and 0.964u from its source-refitted start. These are candidate measurements and do not authorize replacement thresholds or promotion.
 
 Recomputing against the current coupled supported start gives maximum H9b reference separations of 9.058309u at Gorget vertex 1500 and 8.851097u at Cloak-main vertex 925, both at `BustierXL@1`. Two equal peak limits would need at least 4.529155u and 4.425549u respectively before a pose could lie in both envelopes. These are geometry-only lower bounds and do not imply either cap would yield clearance and stretch feasibility.
+
+#### Active clearance control and approved travel reference
+
+Experiment A uses the exact Gorget capture and eight-update schedule above. Run the control without rotation energy. Each update constrains previously clear poses with forward and reverse contact tangents within 0.10u. The linear bound reserves 0.0001u where available and permits zero motion. Coupled group expansion consumes the same remaining clearance. If the full move contaminates a clear pose, rebuild the affected planes at that trial, translate them to the current coefficient origin and re-solve once. Keep nonlinear acceptance and global backtracking for any remaining violations. Already-penetrating poses retain aggregate count and maximum depth guards. A change in which dirty pose carries a contact is possible. Adaptive Judge samples remain authoritative.
+
+```powershell
+$env:OPENBLAS_NUM_THREADS = '1'
+$root = '.dv_bench/runs'
+$capture = "$root/ws5_probe_20261220_004511_939_p34188"
+$auto = "$root/ws5_retarget_auto"
+python -X utf8 tools/ws5_retarget_clearance_start.py $capture --limit-recovery-stretch --local-recovery-step --recovery-steps 8 --judge-contact-target --dense-endpoints --active-clearance --output "$auto/gorget_active_clearance_repeat/gorget.json"
+```
+
+For downstream H9b corrections retain 3u peak and 0.75u RMS against disk. Automatic replacement reports use the actual coupled supported pre-stress start including any approved source anchors. The H9b comparison remains visible. A null `travel_policy.passed` means limits await paired canary calibration. Joint acceptance stays closed. The standalone audit's `--replacement` reconstructs the original capture's supported start only. For source refits use the in-run report. The other reference's historical 3u and 0.75u exceedances are diagnostics.
+
+**Control verdict, 2026-12-21.** Stop Experiment A. Read `.dv_bench/runs/ws5_retarget_auto/gorget_active_clearance/gorget.json` and the sibling `auto_diagnostic.osd`. The eight updates took full steps after six plane refreshes. Accepted body pokes went from 1,826 to 1,124, 582, 320, 173, 67, 14, 4 and 0. The final shape step also took full scale. Its nonlinear check still had two penetrating triangles at Plus before serialization, down to 0.001475u maximum penetration. Its zero LP slack did not certify clearance. Total runtime was 757s.
+
+| 87 decoded poses | Active clearance | Seedless trim |
+| --- | ---: | ---: |
+| Confirmed vertices / penetrating triangles / reverse pokes | 0 / 2 / 0 | 0 / 0 / 0 |
+| Worst stretch | 4.000038971u | 3.999902u |
+| New spikes / folds / smears / crushes vs H9b | 10 / 1,738 / 4,425 / 291 | 0 / 2,139 / 5,503 / 310 |
+| Peak / RMS travel from supported start | 4.800 / 0.905u | 4.317 / 0.929u |
+| Peak / RMS travel from H9b | 7.603 / 1.024u | 8.011 / 1.049u |
+
+Only `PlusOnBaphomet@1` exceeded 4u and had contact. Five individual sliders regressed relative to H9b. Fixed fields, locked rows and X pins stayed exact, group drift was 2.38e-7u and support did not grow. Do not round the peak down or proceed to the ARAP recovery arm.
+
+**Resume with Experiment B only.** Use `.dv_bench/runs/ws5_retarget_auto/gorget_trim_extent/tip_532_0.3125.osd` (SHA-256 `da6736bea730052cf45012fab95056be21356fcf68eb5634130b21bfe2559eef`) and the capture above. Reproduce the trim control first. Implement a single constrained surface restoration on recurring defects, with rest ARAP and hinge bending, preservation of clean adjacent faces relative to the trim, shared supported coefficients and exact nonlinear rejection. Reuse `tools/ws5_gorget_trim.py` for energy and serialization patterns and `tools/ws5_retarget_geometry_repair.py` for patch ranking. The trim's `screen.json` is not a clearance-start report. Validate the actual input and score it rather than substituting an unrelated report.
+
+Require zero contact and spikes, peak ≤4u, fewer H9b-relative defects, no new defect identities or individual slider regressions versus the trim, exact fixed fields and unchanged protections. Audit an exported candidate with the following command after setting `$candidate` to the new OSD path.
+
+```powershell
+$trim = "$auto/gorget_trim_extent/tip_532_0.3125.osd"
+Get-FileHash -Algorithm SHA256 -LiteralPath $trim
+python -X utf8 tools/ws5_retarget_audit.py $capture $trim $candidate --replacement --seed-label clearance_control --output "$auto/gorget_restoration/audit.json"
+```
+
+If B succeeds, request owner native and Winter/Plus visual review. If it fails, stop for rewrite versus H9b fallback. Defer Cloak-main transfer and keep its 132 locked and 12 unsupported triangle occurrences separate.
 
 ### 6. Verify the exported result
 

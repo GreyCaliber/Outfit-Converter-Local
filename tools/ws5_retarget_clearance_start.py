@@ -16,7 +16,7 @@ import ws5_slider_fit as fit
 from ws5_native_endpoint import dense_grid
 from ws5_retarget_audit import audit, preserve_group_offsets, supported_pre_stress
 from ws5_retarget_contact_feasibility import PoseWitnesses, projected_rows
-from ws5_retarget_energy import GarmentEnergy
+from ws5_retarget_energy import DegenerateGeometry, GarmentEnergy
 from ws5_retarget_feasibility import movement_map
 from ws5_retarget_shared import geometry
 from ws5_spike_relax import midpoints
@@ -73,7 +73,7 @@ def direction(basis, contact, contact_gap, edges, edge_gap, x, strict_contacts, 
 
 
 def expand_local_step(posed, displacement, u, v, permitted, roots, column_roots,
-                      direction, gradient, factor, step_box):
+                      direction, gradient, factor, step_box, clearance=None):
     """Increase each coupled group's step as far as its incident edges permit."""
     # Every coefficient in a coupled group receives the same scale in every pose.
     scale = np.full(len(roots), factor)
@@ -83,6 +83,12 @@ def expand_local_step(posed, displacement, u, v, permitted, roots, column_roots,
     np.maximum.at(group_peak, roots, peak)
     benefit = np.bincount(column_roots, -direction * gradient, minlength=len(roots))
     ceiling = np.minimum(1., step_box / np.maximum(group_peak, 1e-12))
+    if clearance is not None:
+        rows, rhs = clearance
+        grouped = csr_matrix((direction, (np.arange(len(direction)), column_roots)),
+                             shape=(len(direction), len(roots)))
+        slopes = (rows @ grouped).tocsc()
+        remaining = rhs - rows @ (direction * factor)
     order = np.argsort(-benefit, kind="stable")
     edge_roots_u, edge_roots_v = roots[u], roots[v]
     for _ in range(2):
@@ -106,6 +112,13 @@ def expand_local_step(posed, displacement, u, v, permitted, roots, column_roots,
                     discriminant = np.maximum(bb[moves]**2 - aa[moves] * cc[moves], 0.)
                     reach = (-bb[moves] + np.sqrt(discriminant)) / aa[moves]
                     delta = min(delta, max(0., float(reach.min())))
+            if clearance is not None:
+                segment = slice(slopes.indptr[root], slopes.indptr[root + 1])
+                idx, rates = slopes.indices[segment], slopes.data[segment]
+                positive = rates > 1e-12
+                if positive.any():
+                    delta = min(delta, max(0., float((remaining[idx[positive]] / rates[positive]).min())))
+                remaining[idx] -= delta * rates
             if delta > 0.:
                 members = roots == root
                 current[:, members] += delta * displacement[:, members]
@@ -135,7 +148,7 @@ def face_preservation_rows(metrics, rest, current, proposed, tris, u, v, valid, 
 
 
 def stretch_limited_step(basis, posed, u, v, cap, contact, gaps, step_box, *,
-                         local_roots=None, preservation=None, soft_reference=None, shape_gradient=None):
+                         local_roots=None, preservation=None, soft_reference=None, shape_gradient=None, clearance=None):
     """Recover clearance inside the initial per-edge length envelope."""
     active = gaps > 0.
     gradient = (contact[active] @ basis).T @ gaps[active]
@@ -166,6 +179,9 @@ def stretch_limited_step(basis, posed, u, v, cap, contact, gaps, step_box, *,
         gradient += .25 * shape_gradient / max(1e-12, np.abs(shape_gradient).max(initial=0.))
     initial = relevant & (permitted - lengths < .10)
     matrix, rhs = planes(posed, initial)
+    if clearance is not None:
+        matrix = vstack((matrix, clearance[0]), format="csr")
+        rhs = np.r_[rhs, clearance[1]]
     objective, bounds = gradient, (-.06, .06)
     soft = soft_reference is not None
     if soft:
@@ -212,7 +228,7 @@ def stretch_limited_step(basis, posed, u, v, cap, contact, gaps, step_box, *,
                 if local_roots is not None:
                     roots, column_roots = local_roots
                     scales = expand_local_step(posed, displacement, u, v, permitted, roots,
-                                               column_roots, coefficients, gradient, factor, step_box)
+                                               column_roots, coefficients, gradient, factor, step_box, clearance)
                     local_step = coefficients * scales
                     local_pose = posed + (basis @ local_step).reshape(posed.shape)
                     local_lengths = np.linalg.norm(local_pose[:, u] - local_pose[:, v], axis=-1)
@@ -225,7 +241,8 @@ def stretch_limited_step(basis, posed, u, v, cap, contact, gaps, step_box, *,
                     else:
                         preserves_faces = (preservation is None
                                            or np.all(np.abs(rows @ local_step) <= limits + 1e-7))
-                    if growth <= 2e-6 and preserves_faces:
+                    if (growth <= 2e-6 and preserves_faces and (clearance is None or
+                            np.all(clearance[0] @ local_step <= clearance[1] + 2e-7))):
                         return local_step, dict(lp_status=0, scale=factor,
                                                 groups_extended=int(len(np.unique(column_roots[scales > factor + 1e-9]))),
                                                 peak_local_scale=float(scales.max(initial=factor)),
@@ -259,7 +276,33 @@ def recovery_contact_ok(before, after):
             and max(b["pen_max"] for b in after) <= max(a["pen_max"] for a in before) + 1e-5)
 
 
-def recovery_shape_gradient(energy, posed, basis):
+def clearance_planes(contexts, panel, basis, scores, ids, *, offset=None, only=None):
+    """Rebase near-contact planes at the LP origin and retain a feasible zero step."""
+    blocks, limits = [], []
+    for i, (ctx, posed, score) in enumerate(zip(contexts, panel, scores)):
+        if any(score[k] for k in RECOVERY_CONTACT_KEYS) or (only is not None and i not in only):
+            continue
+        rows, gaps, _, _ = ctx.build(posed, ids, posed, guard_margin=.10)
+        block = vstack(rows[:2], format="csr") @ basis[i*posed.size:(i+1)*posed.size]
+        block.eliminate_zeros()
+        use = np.diff(block.indptr) > 0
+        block = block[use]
+        rhs = -np.concatenate(gaps[:2])[use]
+        if offset is not None:
+            rhs += block @ offset
+        blocks.append(block)
+        limits.append(np.maximum(0., rhs - .0001))
+    if not blocks:
+        return csr_matrix((0, basis.shape[1])), np.empty(0)
+    return vstack(blocks, format="csr"), np.concatenate(limits)
+
+
+def recovery_shape_gradient(m, rest, faces, posed, basis):
+    # Use one consistent hinge graph across this update's poses.
+    valid = np.logical_and.reduce([m.tri_areas(p, faces) > 1e-4 for p in posed])
+    if not valid.any():
+        raise DegenerateGeometry("No usable faces for recovery")
+    energy = GarmentEnergy(rest, faces[valid])
     gradient = np.empty_like(posed)
     for i, pose in enumerate(posed):
         _, shape = energy.shape(pose)
@@ -273,7 +316,7 @@ def run(probe, folder, seed, output, refine_from=None, *, limit_recovery_stretch
         dense_endpoints=False, repair_pose=None, trace_checkpoints=False,
         preserve_faces_at=None, source_start=None, save_checkpoints=False,
         soft_geometry_at=None, project_seed_groups=False, rotation_recovery=False,
-        recovery_contact_check=False):
+        recovery_contact_check=False, active_clearance=False):
     started = perf_counter()
     local_refinement = bool(refine_from or repair_pose)
     steps, step_box, edge_margin = (3, .15, .003) if local_refinement else (STEPS, STEP_BOX, EDGE_MARGIN)
@@ -416,6 +459,8 @@ def run(probe, folder, seed, output, refine_from=None, *, limit_recovery_stretch
                 ctx.target.fill(.003)
             else:
                 ctx.target = np.minimum(q["signed_dist"], -.5 * ctx.eps)
+        if active_clearance:
+            ctx.reverse_margin = .10
         contexts.append(ctx)
     def judge(panel):
         return [probe.judge_snapshot(sg, posed.astype(sg.verts.dtype), ctx.surface, rest_surface,
@@ -423,17 +468,16 @@ def run(probe, folder, seed, output, refine_from=None, *, limit_recovery_stretch
                 for posed, ctx, p in zip(panel, contexts, schedule)]
 
     ref_scores = judge(start)
-    recovery_energy = (GarmentEnergy(rest, tris[valid & patch[tris].any(axis=1)])
-                       if rotation_recovery else None)
-    nonlinear_recovery = rotation_recovery or recovery_contact_check
+    recovery_faces = tris[valid & patch[tris].any(axis=1)]
+    nonlinear_recovery = rotation_recovery or recovery_contact_check or active_clearance
     accepted_scores = ref_scores
 
-    def checked_step(step, before, records):
+    def checked_step(step, before, records, factors=(1., .5, .25, .125, .0625)):
         # The length envelope permits an existing excess but forbids making it worse.
         length = np.linalg.norm(before[:, u] - before[:, v], axis=2)
         envelope = np.maximum(length, cap)
         delta = (basis @ step).reshape(start.shape)
-        for factor in (1., .5, .25, .125, .0625):
+        for factor in factors:
             posed = before + factor * delta
             growth = float((np.linalg.norm(posed[:, u] - posed[:, v], axis=2) - envelope).max())
             record = dict(factor=factor, envelope_growth=growth)
@@ -469,7 +513,7 @@ def run(probe, folder, seed, output, refine_from=None, *, limit_recovery_stretch
     if source_start is not None:
         report["seed"] = "source_refit_supported_pre_stress"
     if nonlinear_recovery:
-        report["settings"].update(nonlinear_recovery=True, rotation_recovery=rotation_recovery)
+        report["settings"].update(nonlinear_recovery=True, rotation_recovery=rotation_recovery, active_clearance=active_clearance)
 
     def serialize(coefficients, artifact):
         delta = np.zeros((len(names), len(rest), 3))
@@ -528,10 +572,24 @@ def run(probe, folder, seed, output, refine_from=None, *, limit_recovery_stretch
             gaps = np.concatenate(contact_gaps)
             active = gaps > 0.
             if limit_recovery_stretch:
-                trial, info = stretch_limited_step(
-                    basis, current, u, v, cap, contact, gaps, step_box, local_roots=local_roots,
-                    shape_gradient=(recovery_shape_gradient(recovery_energy, current, basis)
-                                    if recovery_energy is not None else None))
+                planes = None
+                if active_clearance:
+                    planes = clearance_planes(contexts, current, basis, accepted_scores, pose_ids)
+                    row["clearance_rows"] = len(planes[1])
+                shape_gradient = None
+                if rotation_recovery:
+                    try:
+                        shape_gradient = recovery_shape_gradient(m, rest, recovery_faces, current, basis)
+                    except DegenerateGeometry as exc:
+                        row["rejected_energy"] = str(exc)
+                        break
+
+                def propose():
+                    return stretch_limited_step(
+                        basis, current, u, v, cap, contact, gaps, step_box, local_roots=local_roots,
+                        shape_gradient=shape_gradient, clearance=planes)
+
+                trial, info = propose()
                 if trial is not None and i + 1 in (preserve_faces_at, soft_geometry_at):
                     proposed = current + (basis @ trial).reshape(current.shape)
                     face_rows, face_limits, face_count = face_preservation_rows(
@@ -546,7 +604,29 @@ def run(probe, folder, seed, output, refine_from=None, *, limit_recovery_stretch
                 row["stretch_step"] = info
                 if nonlinear_recovery and trial is not None:
                     row["nonlinear_checks"] = []
-                    trial, accepted_scores = checked_step(trial, current, row["nonlinear_checks"])
+                    checks = row["nonlinear_checks"]
+                    factors = (1., .5, .25, .125, .0625)
+                    if active_clearance:
+                        full, scores = checked_step(trial, current, checks, factors[:1])
+                        factors = factors[1:]
+                        rejected = checks[-1].get("new_contact_poses", [])
+                        if rejected:
+                            hit = {j for j, pose in enumerate(schedule) if pose["pose_key"] in rejected}
+                            sample = current + (basis @ trial).reshape(current.shape)
+                            extra, rhs = clearance_planes(contexts, sample, basis, accepted_scores,
+                                                          pose_ids, offset=trial, only=hit)
+                            row["refreshed_rows"] = len(rhs)
+                            if len(rhs):
+                                planes = (vstack((planes[0], extra), format="csr"), np.r_[planes[1], rhs])
+                                revised, row["refreshed_step"] = propose()
+                                if revised is not None:
+                                    trial = revised
+                                    factors = (1.,) + factors
+                        if full is not None:
+                            accepted_scores = scores
+                            factors = ()
+                    if factors:
+                        trial, accepted_scores = checked_step(trial, current, checks, factors)
                 if trial is None:
                     recovery_steps = i
                     steps = i + 1
@@ -673,11 +753,9 @@ def run(probe, folder, seed, output, refine_from=None, *, limit_recovery_stretch
     report["clearance_stretch_pass"] = bool(report["panels"]) and all(
         not (p["over_4"] or p["contact_poses"]) for p in report["panels"].values())
     report["joint_pass"] = (report["clearance_stretch_pass"] and report["fixed_fields_exact"]
-                            and report["h9b_travel_pass"]
+                            and report["travel_policy"]["passed"] is True
                             and report["locked_drift"] == 0.
-                            and report["frozen_x_drift"] <= 2e-5 and report["new_support_rows"] == 0
-                            and report["travel"]["peak"] <= feasibility.MAX_MOVE
-                            and report["travel"]["rms"] <= feasibility.MAX_RMS)
+                            and report["frozen_x_drift"] <= 2e-5 and report["new_support_rows"] == 0)
     report["geometry_pass"] = (bool(report["poses"])
                                and not any(record["geometry_regressions"] or any(record["new_geometry"].values())
                                            for record in report["poses"].values())
@@ -711,6 +789,8 @@ if __name__ == "__main__":
                         help="Export and score each OSD checkpoint and fork one extra constrained recovery update")
     parser.add_argument("--project-seed-groups", action="store_true",
                         help="Project an archived contact-repair seed onto supported group translations")
+    parser.add_argument("--active-clearance", action="store_true",
+                        help="Protect clear poses in recovery LPs and refresh planes on contact")
     parser.add_argument("--rotation-recovery", action="store_true",
                         help="Add rotation-invariant energy and nonlinear acceptance throughout recovery")
     parser.add_argument("--recovery-contact-check", action="store_true",
@@ -722,7 +802,7 @@ if __name__ == "__main__":
         parser.error("--repair-pose requires a seed OSD and cannot be combined with --refine-from")
     if args.project_seed_groups and not args.repair_pose:
         parser.error("--project-seed-groups requires --repair-pose")
-    if (args.rotation_recovery or args.recovery_contact_check) and (
+    if (args.rotation_recovery or args.recovery_contact_check or args.active_clearance) and (
             not args.limit_recovery_stretch or args.preserve_faces_at is not None):
         parser.error("Nonlinear acceptance requires stretch-constrained recovery without a face-box trial")
     if args.seed is None and args.refine_from:
@@ -745,4 +825,4 @@ if __name__ == "__main__":
         dense_endpoints=args.dense_endpoints, repair_pose=args.repair_pose,
         trace_checkpoints=args.trace_checkpoints, preserve_faces_at=args.preserve_faces_at,
         project_seed_groups=args.project_seed_groups, rotation_recovery=args.rotation_recovery,
-        recovery_contact_check=args.recovery_contact_check)
+        recovery_contact_check=args.recovery_contact_check, active_clearance=args.active_clearance)

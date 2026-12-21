@@ -90,7 +90,16 @@ def pre_stress_travel(state, probe, context, panel, names, solutions):
     return report
 
 
-def audit(probe, state, sg, panel, names, seed, decoded, *, seed_label="p18j"):
+def travel_policy(report, replacement):
+    """Pending replacement limits must never authorize a promotion."""
+    if replacement:
+        return dict(reference="supported_pre_stress", limits=None, passed=None,
+                    status="pending_canary_calibration")
+    return dict(reference="h9b", limits=dict(peak=feasibility.MAX_MOVE, rms=feasibility.MAX_RMS),
+                passed=report["h9b_travel_pass"], status="enforced")
+
+
+def audit(probe, state, sg, panel, names, seed, decoded, *, seed_label="p18j", replacement_start=None):
     disk = state["cloth"]["fields"]
     if not set(names) <= set(fit.eligible_fields(state, state["capture"]["guards"])):
         raise ValueError("Ineligible editable fields")
@@ -102,7 +111,10 @@ def audit(probe, state, sg, panel, names, seed, decoded, *, seed_label="p18j"):
     u, v = m.unique_edges(tris)
     valid = m.tri_areas(rest, tris) > m.TRI_MIN_AREA
     report = dict(fixed_fields_exact=fixed)
-    for label, reference in (("h9b", disk), (seed_label, seed)):
+    references = {"h9b": disk, seed_label: seed}
+    if replacement_start is not None:
+        references["pre_stress"] = replacement_start
+    for label, reference in references.items():
         poses, sliders = {}, {}
         totals = dict(spike=0, fold=0, smear=0, crush=0)
         for p in panel:
@@ -131,10 +143,13 @@ def audit(probe, state, sg, panel, names, seed, decoded, *, seed_label="p18j"):
         report[label + "_travel"] = travel
         report[label + "_geometry"] = dict(poses=poses, new_occurrences=totals, slider_regressions=sliders)
     report["h9b_travel_pass"] = not report["h9b_travel"]["failed_poses"]
-    report["reference_checks_pass"] = bool(fixed and all(
-        not report[label + "_travel"]["failed_poses"]
-        and not any(report[label + "_geometry"]["new_occurrences"].values())
-        and not report[label + "_geometry"]["slider_regressions"] for label in ("h9b", seed_label)))
+    report["travel_policy"] = travel_policy(report, "pre_stress" in references)
+    if "pre_stress" in references:
+        travel = report["pre_stress_travel"]
+        travel["legacy_limit_exceedances"] = travel.pop("failed_poses")
+    report["reference_checks_pass"] = bool(fixed and report["travel_policy"]["passed"] and all(
+        not any(report[label + "_geometry"]["new_occurrences"].values())
+        and not report[label + "_geometry"]["slider_regressions"] for label in references))
     return report
 
 
@@ -144,6 +159,8 @@ if __name__ == "__main__":
     parser.add_argument("seed", type=Path)
     parser.add_argument("artifacts", type=Path, nargs="+")
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--replacement", action="store_true",
+                        help="Also audit replacement travel from the captured supported pre-stress start")
     parser.add_argument("--seed-label", default="p18j",
                         choices=("p18j", "clearance_control", "recovery_control"))
     args = parser.parse_args()
@@ -160,13 +177,15 @@ if __name__ == "__main__":
         return fit.decode_fields(state["cloth"]["fields"], names, state["block_map"],
                                  state["cloth"]["xf"], probe.MorphEngine, path)
     seed = decode(args.seed)
+    if args.replacement:
+        supported, _ = supported_pre_stress(state, probe.MorphEngine, context, fit.eligible_fields(state, guards))
     reports = {}
     solutions = {"h9b": state["cloth"]["fields"], args.seed_label: seed}
     args.output.parent.mkdir(parents=True, exist_ok=True)
     for artifact in args.artifacts:
         solutions[str(artifact)] = decode(artifact)
         result = audit(probe, state, sg, panel, names, seed, solutions[str(artifact)],
-                       seed_label=args.seed_label)
+                       seed_label=args.seed_label, replacement_start=supported if args.replacement else None)
         reports[str(artifact)] = result
         travel = result["h9b_travel"]
         print(f"{artifact.name}  H9b peak {travel['peak']:.5f}u  RMS {travel['rms']:.5f}u  "

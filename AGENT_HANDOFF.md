@@ -1,9 +1,11 @@
 # DV Outfit Converter — Agent Handoff
 
-**Checkpoint:** 2026-12-20 · **Branch:** `ws5/solver-v2-prototype` *(also called `solver` in prior notes)* · **Production:** **H9b** (`ac79f3`, `fp=5f532ce1a946`).
+**Checkpoint:** 2026-12-21 · **Branch:** `ws5/solver-v2-prototype` *(also called `solver` in prior notes)* · **Production:** **H9b** (`ac79f3`, `fp=5f532ce1a946`).
 Read next: [R1–R7 & invariants](Readme.md#4-hard-ground-rules--agent-discipline-r1r7) · [Execution Plan](DV%20Outfit%20Converter%20-%20Agent%20Execution%20Plan.md) · [Full WS5 History](docs/WS5_EXPERIMENT_HISTORY.md) *(all P0–P21f details archived there)*.
 
 ## 1. TL;DR
+
+**Resume here.** [Experiment A is closed. Experiment B is next](docs/WS5_RETARGETING_PLAN.md#active-clearance-control-and-approved-travel-reference). The active-clearance control took all eight full steps but retained two penetrating triangles and 4.000039u at full Plus, with ten new spike occurrences vs H9b. Skip recovery ARAP and further tuning. Run one constrained surface restoration from the verified `gorget_seedless_trim`, then stop for visual review or a rewrite/fallback decision. No B run has started. H9b stays in production. Owner approved separate movement references. Replacement limits await calibration.
 
 **Gorget local geometry repair held clearance and stretch.** A 50% blend cut H9b-relative new folds from 2,852 to 2,313 and smear from 5,767 to 4,993. Decoded contact stayed at zero and peak stretch was 3.999931u. Geometry and travel still fail. See [the experiment](docs/WS5_RETARGETING_PLAN.md#repair-recurring-geometry-defects-on-the-generated-gorget-fit).
 
@@ -149,7 +151,7 @@ Copy-Item "D:\Modlists\Tools\Outfit Converter\.dv_bench\runs\ws5_probe_20261218_
 7. **Residual support checked.** Of 333 non-floor-only Cloak-main triangle occurrences, 144 have no active corner in the current shared-slider map. Prioritize the owner-run seedless Gorget visual review before sizing a rotation-invariant recovery experiment. See [the decision and preview command](docs/WS5_RETARGETING_PLAN.md#decide-whether-to-expand-the-recovery-solver).
 8. **Gorget preview candidate rebuilt.** The native exporter caught a 0.6237u coupling error inherited from supported pre-stress. The corrected seed and local Plus repair hold couplings, zero cached contact and 3.999902u stretch. Use `gorget_coupled/plus/contact_repair.osd` for the owner-run visual preview. See [commands and cached results](docs/WS5_RETARGETING_PLAN.md#decide-whether-to-expand-the-recovery-solver).
 9. **Gorget trim candidate ready for native shadow.** The 5/16 rotation-invariant trim step removed all nine cached spike occurrences without new defects or contact. Full Winter's 532–1317 edge is 2.585u. H9b travel still fails. See [the screen and preview command](docs/WS5_RETARGETING_PLAN.md#gorget-rotation-invariant-trim-screens).
-10. **Native trim benchmark confirmed.** `gorget_seedless_trim` recorded zero contact and spikes across 27 native guards at 3.999902u. The first integrated ARAP plus nonlinear acceptance experiment improved clearance relative to nonlinear acceptance alone, but both failed the cached physical gates. Next test active clearance constraints inside recovery. The proposed travel-reference split still requires an owner decision. See [the paired result and travel proposal](docs/WS5_RETARGETING_PLAN.md#rotation-invariant-recovery-and-travel-policy).
+10. **Native trim benchmark confirmed.** `gorget_seedless_trim` recorded zero contact and spikes across 27 native guards at 3.999902u. The first integrated ARAP plus nonlinear acceptance experiment improved clearance relative to nonlinear acceptance alone, but both failed the cached physical gates. See [the paired result and travel proposal](docs/WS5_RETARGETING_PLAN.md#rotation-invariant-recovery-and-travel-policy).
 
 ### Closed experiments and prior decisions
 

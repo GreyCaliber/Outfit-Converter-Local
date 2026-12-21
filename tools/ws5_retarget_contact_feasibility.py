@@ -82,11 +82,11 @@ class PoseWitnesses:
                                  self.rest_surface.verts, self.oracle, self.scoring,
                                  near_margin=self.reverse_margin)
 
-    def build(self, posed, ids, center):
+    def build(self, posed, ids, center, *, guard_margin=0.):
         m = self.m
         q, inside = self.forward(posed)
         forward_gap = self.target - q["signed_dist"]
-        selected = np.flatnonzero(inside & (forward_gap > -.03))
+        selected = np.flatnonzero(inside & (forward_gap > -max(.03, guard_margin)))
         points = self.samples[selected] @ posed
         near = q["nearest_tri"][selected]
         face = self.surface.tris[near]
@@ -101,7 +101,7 @@ class PoseWitnesses:
 
         body, _, corners, bary, normals, depth, hits = self.reverse(posed)
         reverse_gap = depth - self.reverse_limit[body, None]
-        rb, rt = np.nonzero(hits & (reverse_gap > -TOL))
+        rb, rt = np.nonzero(hits & (reverse_gap > -max(TOL, guard_margin)))
         corner_ids = ids[corners[rb, rt]].reshape(-1, 9)
         reverse = projected_rows(corner_ids, (-bary[rb, rt, :, None] *
                            normals[rb, rt, None]).reshape(-1, 9), posed.size)

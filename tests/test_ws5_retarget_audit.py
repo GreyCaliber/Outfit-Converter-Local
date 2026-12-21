@@ -9,9 +9,9 @@ from scipy.sparse import csr_matrix, eye
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import ws5_cached
-from ws5_retarget_audit import audit, supported_pre_stress
+from ws5_retarget_audit import audit, supported_pre_stress, travel_policy
 from ws5_retarget_clearance_start import (
-    expand_local_step, face_preservation_rows, recovery_contact_ok, stretch_limited_step,
+    clearance_planes, recovery_shape_gradient, expand_local_step, face_preservation_rows, recovery_contact_ok, stretch_limited_step,
 )
 from ws5_retarget_geometry_repair import geometry_rows, normals
 from ws5_retarget_trace import compare
@@ -48,6 +48,45 @@ class RetargetAuditTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.probe = ws5_cached.load_probe()
+
+    def test_travel_reference_is_explicit_and_uncalibrated_fails_closed(self):
+        for passed in (True, False):
+            report = dict(h9b_travel_pass=passed)
+            self.assertEqual(travel_policy(report, False)["passed"], passed)
+            policy = travel_policy(report, True)
+            self.assertEqual(policy["reference"], "supported_pre_stress")
+            self.assertIsNone(policy["passed"])
+            self.assertIsNone(policy["limits"])
+
+    def test_clearance_planes_rebase_and_ignore_dirty_poses(self):
+        clean = dict(pen_confirmed=0, pen_tris=0, body_poke=0)
+        block = csr_matrix([[1., 0., 0.]])
+        ctx = SimpleNamespace(build=lambda *a, **kw: (
+            (block, -block), (np.array([.01]), np.array([-.04])), None, None))
+        rows, rhs = clearance_planes([ctx, ctx], np.zeros((2, 1, 3)), eye(6, format="csr"),
+                                     [dict(clean, body_poke=1), clean], None,
+                                     offset=np.array([0., 0., 0., .03, 0., 0.]))
+        np.testing.assert_allclose(rhs, [.0199, .0099])
+        np.testing.assert_array_equal(rows.toarray()[:, 3], [1., -1.])
+
+    def test_local_expansion_respects_shared_contact_plane(self):
+        posed = np.zeros((1, 2, 3))
+        step = np.zeros_like(posed)
+        step[:, :, 0] = 1.
+        scales = expand_local_step(posed, step, np.array([0]), np.array([1]),
+                                   np.array([[4.]]), np.arange(2), np.arange(2),
+                                   np.ones(2), -np.ones(2), .1, .6,
+                                   (csr_matrix([[1., 1.]]), np.array([.55])))
+        np.testing.assert_allclose(scales, [.45, .1])
+
+    def test_recovery_energy_excludes_collapsed_posed_face(self):
+        rest = np.array([[0., 0., 0.], [1., 0., 0.], [0., 1., 0.], [0., 0., 1.]])
+        posed = rest.copy()
+        posed[3] = posed[0]
+        faces = np.array([[0, 1, 2], [0, 1, 3]])
+        gradient = recovery_shape_gradient(self.probe.Metrics, rest, faces,
+                                           posed[None], eye(12, format="csr"))
+        np.testing.assert_allclose(gradient, 0., atol=1e-10)
 
     def test_recovery_contact_acceptance_preserves_clean_poses_and_checks_each_measure(self):
         clean = dict(pen_confirmed=0, pen_tris=0, body_poke=0, pen_max=0.)
