@@ -184,9 +184,15 @@ def stretch_limited_step(basis, posed, u, v, cap, contact, gaps, step_box, *, lo
     return None, dict(lp_status=0, exact_envelope_rejected=True)
 
 
-def run(probe, folder, seed, output, refine_from=None, *, limit_recovery_stretch=False, local_recovery_step=False):
+def run(probe, folder, seed, output, refine_from=None, *, limit_recovery_stretch=False,
+        local_recovery_step=False, recovery_steps=None, judge_contact_target=False,
+        dense_endpoints=False, repair_pose=None):
     started = perf_counter()
-    steps, step_box, edge_margin = (3, .15, .003) if refine_from else (STEPS, STEP_BOX, EDGE_MARGIN)
+    local_refinement = bool(refine_from or repair_pose)
+    steps, step_box, edge_margin = (3, .15, .003) if local_refinement else (STEPS, STEP_BOX, EDGE_MARGIN)
+    if repair_pose:
+        step_box = .025
+        edge_margin = .00005
     identity, raw = cache.read_bundle(folder / "replay_cache")
     state = cache.restore(raw, probe)
     cloth, body, scoring = state["cloth"], state["body"], state["scoring"]
@@ -200,7 +206,8 @@ def run(probe, folder, seed, output, refine_from=None, *, limit_recovery_stretch
     panels = dict(guards=guards, midpoints=midpoints(guards), quarterpoints=midpoints(guards, (.25, .75)))
     schedule = sum(panels.values(), [])
     automatic = seed is None
-    recovery_steps = (4 if limit_recovery_stretch else 8) if automatic else 0
+    if recovery_steps is None:
+        recovery_steps = (4 if limit_recovery_stretch else 8) if automatic else 0
     steps = recovery_steps + 1 if automatic else steps
     eligible = fit.eligible_fields(state, guards)
     if automatic:
@@ -223,6 +230,22 @@ def run(probe, folder, seed, output, refine_from=None, *, limit_recovery_stretch
     edge_gap = np.linalg.norm(start[:, u] - start[:, v], axis=-1) - cap
     failed_edges = (edge_gap > 0.).any(axis=0)
     patch = patch_mask(u, v, failed_edges, locked, groups)
+    if repair_pose:
+        match = next(((i, p["weights"]) for i, p in enumerate(schedule)
+                      if p["pose_key"] == repair_pose), None)
+        if match is None:
+            raise ValueError(f"Unknown contact repair pose: {repair_pose}")
+        i, weights = match
+        surface = m.prepare_body_surface(body.base_verts + stack(
+            body.body_eval_deltas, weights, body.base_verts), body.base_tri_arr)
+        eps = float(scoring.get("eps", m.DEFAULT_VISIBILITY_EPS))
+        hit = m.query_signed_distance(samples @ start[i], surface, eps=eps)["confirmed"]
+        hit &= np.r_[oracle["vert_ok"], oracle["edge_ok"], oracle["tri_ok"]]
+        implicated = np.zeros(len(rest), dtype=bool)
+        implicated[samples[hit].indices] = True
+        patch = patch_mask(u, v, implicated[u] | implicated[v], locked, groups)
+        if not patch.any():
+            raise ValueError(f"No editable confirmed contact near {repair_pose}")
     if automatic:
         # The recovery step may need to move material outside the stretch patch.
         patch = ~locked
@@ -250,7 +273,8 @@ def run(probe, folder, seed, output, refine_from=None, *, limit_recovery_stretch
     for p, posed, warm_pose in zip(schedule, start, current):
         surface = m.prepare_body_surface(body.base_verts + stack(
             body.body_eval_deltas, p["weights"], body.base_verts), body.base_tri_arr)
-        dense = bool(refine_from and p["pose_key"] in ("BustierXL@1", "PlusOnBaphomet@1"))
+        endpoint = p["pose_key"] in ("BustierXL@1", "PlusOnBaphomet@1")
+        dense = (endpoint and (bool(refine_from) or dense_endpoints)) or p["pose_key"] == repair_pose
         pose_samples, pose_z = material, sample_z
         if dense:
             faces = tris[oracle["tri_ok"] & patch[tris].any(axis=1)]
@@ -266,11 +290,18 @@ def run(probe, folder, seed, output, refine_from=None, *, limit_recovery_stretch
         q, _ = ctx.forward(posed)
         ctx.target = np.minimum(q["signed_dist"], .003 if dense else -ctx.eps)
         if automatic:
-            ctx.target.fill(.001)
+            ctx.target.fill(-ctx.eps if judge_contact_target else .001)
             ctx.reverse_limit.fill(ctx.eps)
-        if dense:
+        if refine_from and dense:
             ctx.reverse_margin = .006
             ctx.reverse_limit[ctx.reverse_limit <= ctx.eps] = -.003
+        if repair_pose:
+            # Keep existing exclusions and give the local patch clearance headroom.
+            # Reverse targets retain the original Judge tolerance at every pose.
+            if p["pose_key"] == repair_pose:
+                ctx.target.fill(.003)
+            else:
+                ctx.target = np.minimum(q["signed_dist"], -.5 * ctx.eps)
         contexts.append(ctx)
     def judge(panel):
         return [probe.judge_snapshot(sg, posed.astype(sg.verts.dtype), ctx.surface, rest_surface,
@@ -279,7 +310,7 @@ def run(probe, folder, seed, output, refine_from=None, *, limit_recovery_stretch
 
     ref_scores = judge(start)
     for i, score in enumerate(ref_scores[:len(guards)]):
-        if not automatic and any(score[k] for k in ("pen_confirmed", "pen_tris", "body_poke", "spike_verts")):
+        if not (automatic or repair_pose) and any(score[k] for k in ("pen_confirmed", "pen_tris", "body_poke", "spike_verts")):
             raise ValueError(f"P18j clearance failed to reproduce at {schedule[i]['pose_key']}")
     seed_pokes = sum(score["body_poke"] for score in ref_scores)
     print(f"Seed body pokes {seed_pokes} across {len(schedule)} poses. Editable vertices {patch.sum()}.", flush=True)
@@ -287,10 +318,12 @@ def run(probe, folder, seed, output, refine_from=None, *, limit_recovery_stretch
                   seed_over_limit_edges=np.flatnonzero(failed_edges).tolist(), variables=len(index),
                   seed_support_expansion=sum(int((np.any(fields[n] != 0, axis=1)
                                                   & ~np.any(disk[n] != 0, axis=1)).sum()) for n in names),
-                  warm_start=str(refine_from) if refine_from else None,
+                  repair_pose=repair_pose, warm_start=str(refine_from) if refine_from else None,
                   settings=dict(iterations=steps, recovery_steps=recovery_steps, coordinate_box=BOX, step_box=step_box,
                                 edge_margin=edge_margin, limit_recovery_stretch=limit_recovery_stretch,
-                                local_recovery_step=local_recovery_step), trials=[])
+                                local_recovery_step=local_recovery_step, judge_contact_target=judge_contact_target,
+                                dense_endpoints=dense_endpoints,
+                                contact_eps=contexts[0].eps), trials=[])
     # Global pose coordinate indices keep every constraint tied to the same fields.
     options = []
     recovery = None
@@ -405,7 +438,8 @@ def run(probe, folder, seed, output, refine_from=None, *, limit_recovery_stretch
         delta = np.zeros((len(names), len(rest), 3))
         for value, (vertices, axis, slider) in zip(x, index):
             delta[slider, vertices, axis] = value
-        artifact = output.with_name("auto_diagnostic.osd" if automatic else "p18j_diagnostic.osd")
+        artifact = output.with_name("contact_repair.osd" if repair_pose else
+                                    "auto_diagnostic.osd" if automatic else "p18j_diagnostic.osd")
         decoded = fit.serialize(fields, delta, names, state["block_map"], cloth["xf"], morph, artifact)
         posed = poses(decoded)
         scores = judge(posed)
@@ -440,7 +474,7 @@ def run(probe, folder, seed, output, refine_from=None, *, limit_recovery_stretch
             report["individual_sliders"][name] = {
                 k: np.flatnonzero(mask & ~masks[0][k]).tolist() for k, mask in masks[1].items()}
         report.update(audit(probe, state, sg, schedule, names, fields, decoded,
-                            seed_label="pre_stress" if automatic else "p18j"))
+                            seed_label="pre_stress" if automatic else "repair_seed" if repair_pose else "p18j"))
         if automatic and recovery is not None:
             report["shape_travel_from_recovery"] = dict(zip(("peak", "rms"), peak_and_rms(posed - recovery)))
     report["clearance_stretch_pass"] = bool(report["panels"]) and all(
@@ -454,7 +488,7 @@ def run(probe, folder, seed, output, refine_from=None, *, limit_recovery_stretch
     report["geometry_pass"] = (bool(report["poses"])
                                and not any(record["geometry_regressions"] or any(record["new_geometry"].values())
                                            for record in report["poses"].values())
-                               and not report["pre_stress_geometry" if automatic else "p18j_geometry"]["slider_regressions"]
+                               and not report["pre_stress_geometry" if automatic else "repair_seed_geometry" if repair_pose else "p18j_geometry"]["slider_regressions"]
                                and not report["h9b_geometry"]["slider_regressions"]
                                and not any(report["h9b_geometry"]["new_occurrences"].values()))
     report["seconds"] = perf_counter() - started
@@ -474,13 +508,27 @@ if __name__ == "__main__":
     parser.add_argument("--refine-from", type=Path)
     parser.add_argument("--limit-recovery-stretch", action="store_true")
     parser.add_argument("--local-recovery-step", action="store_true")
+    parser.add_argument("--recovery-steps", type=int)
+    parser.add_argument("--judge-contact-target", action="store_true",
+                        help="Recover to the capture's negative signed-distance tolerance")
+    parser.add_argument("--dense-endpoints", action="store_true",
+                        help="Sample interior triangles at the BustierXL and PlusOnBaphomet endpoints")
+    parser.add_argument("--repair-pose", help="Repair confirmed contact near one pose on a decoded seed OSD")
     args = parser.parse_args()
+    if args.repair_pose and (args.seed is None or args.refine_from):
+        parser.error("--repair-pose requires a seed OSD and cannot be combined with --refine-from")
     if args.seed is None and args.refine_from:
         parser.error("--refine-from requires an explicit seed OSD")
     if args.limit_recovery_stretch and args.seed is not None:
         parser.error("--limit-recovery-stretch requires automatic recovery")
     if args.local_recovery_step and not args.limit_recovery_stretch:
         parser.error("--local-recovery-step requires --limit-recovery-stretch")
+    if args.recovery_steps is not None and args.recovery_steps < 1:
+        parser.error("--recovery-steps must be positive")
+    if args.seed is not None and (args.recovery_steps is not None or args.judge_contact_target or args.dense_endpoints):
+        parser.error("Recovery controls require automatic seed selection")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     run(ws5_cached.load_probe(), args.capture, args.seed, args.output, args.refine_from,
-        limit_recovery_stretch=args.limit_recovery_stretch, local_recovery_step=args.local_recovery_step)
+        limit_recovery_stretch=args.limit_recovery_stretch, local_recovery_step=args.local_recovery_step,
+        recovery_steps=args.recovery_steps, judge_contact_target=args.judge_contact_target,
+        dense_endpoints=args.dense_endpoints, repair_pose=args.repair_pose)

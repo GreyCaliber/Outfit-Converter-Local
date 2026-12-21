@@ -130,7 +130,7 @@ def optimize(basis, hard, gaps, shape, shape_gaps, current):
                    method="highs", options={"time_limit": 24.})
 
 
-def run(probe, folder, p18j, control, control_report, output, *, edge_margin):
+def run(probe, folder, p18j, control, control_report, output, *, edge_margin, recurring_patch=False, blend_from=None, fraction=.5):
     begun = perf_counter()
     identity, raw = cache.read_bundle(folder / "replay_cache")
     state = cache.restore(raw, probe)
@@ -146,7 +146,8 @@ def run(probe, folder, p18j, control, control_report, output, *, edge_margin):
     names = list(morph.read_osd(str(control))[1])
     if not set(names) <= set(fit.eligible_fields(state, state["capture"]["guards"])):
         raise ValueError("Ineligible repair slider")
-    reference = fit.decode_fields(disk, names, state["block_map"], cloth["xf"], morph, p18j)
+    reference = (disk if recurring_patch else
+                 fit.decode_fields(disk, names, state["block_map"], cloth["xf"], morph, p18j))
     fields = fit.decode_fields(disk, names, state["block_map"], cloth["xf"], morph, control)
     guards = state["capture"]["guards"]
     panel = [*guards, *midpoints(guards), *midpoints(guards, (.25, .75))]
@@ -158,7 +159,24 @@ def run(probe, folder, p18j, control, control_report, output, *, edge_margin):
     pair_a, pair_b = m._shared_tri_edge_pairs(tris)
     rest_normals = normals(rest[tris])
     patch = np.zeros(len(rest), dtype=bool)
-    patch[report_control["patch_vertices"]] = True
+    targeted_faces = []
+    if recurring_patch:
+        counts = np.zeros(len(tris), dtype=int)
+        for before, after in zip(base_geometry, start):
+            after_masks = geometry(m, rest, after, tris, u, v, valid)
+            counts += 2 * (after_masks["fold"] & ~before["fold"])
+            counts += after_masks["smear"] & ~before["smear"]
+        targeted_faces = [int(i) for i in np.argsort(-counts, kind="stable")[:24] if counts[i]]
+        patch[tris[targeted_faces]] = True
+        incident = patch[u] | patch[v]
+        patch[np.r_[u[incident], v[incident]]] = True
+        for group in groups:
+            if patch[group].any():
+                patch[group] = True
+        patch &= ~locked
+    else:
+        patch[report_control["patch_vertices"]] = True
+    editable_faces = patch[tris].any(axis=1)
     basis, index = movement_map(schedule, names, fields, locked | ~patch, freeze, groups, True)
     pose_ids = np.arange(start[0].size).reshape(start[0].shape)
     sample_ok = ((samples @ patch.astype(float)) > 0.) & np.r_[oracle["vert_ok"], oracle["edge_ok"], oracle["tri_ok"]]
@@ -192,17 +210,20 @@ def run(probe, folder, p18j, control, control_report, output, *, edge_margin):
         contexts.append(ctx)
 
     report = dict(capture=identity["run"], variables=len(index), edge_margin=edge_margin,
+                  targeted_faces=targeted_faces, patch_vertices=np.flatnonzero(patch).tolist(),
                   trials=[], candidates=[])
     current = np.zeros(len(index))
     candidates = []
     print(f"Screening {len(panel)} stacked poses and {len(names)} individual sliders.", flush=True)
-    for n in range(STEPS + 1):
+    for n in range(STEPS + 1 if blend_from is None else 0):
         posed = start + (basis @ current).reshape(start.shape)
         hard, hard_gaps, shapes, shape_gaps, stats = [], [], [], [], []
         for i, pose in enumerate(posed):
             masks = geometry(m, rest, pose, tris, u, v, valid)
             new = {k: mask & ~base_geometry[i][k] for k, mask in masks.items()}
-            row, gap = geometry_rows(m, rest, pose, seed[i], tris, pose_ids, new,
+            local = (dict(spike=new["spike"] & patch, **{k: new[k] & editable_faces
+                          for k in ("fold", "crush", "smear")}) if recurring_patch else new)
+            row, gap = geometry_rows(m, rest, pose, seed[i], tris, pose_ids, local,
                                      pair_a, pair_b, rest_normals, mean)
             shapes.append(row)
             shape_gaps.append(gap)
@@ -237,10 +258,18 @@ def run(probe, folder, p18j, control, control_report, output, *, edge_margin):
 
     ranked = sorted(candidates, key=lambda x: (x[2] > 5e-5, x[3] > 0, x[4], x[2], x[3]))
     # The two best sampled results get independent decoded Judge scores.
-    for x, iteration, _, _, _ in ranked[:2]:
-        delta = np.zeros((len(names), len(rest), 3))
-        for value, (vertices, axis, slider) in zip(x, index):
-            delta[slider, vertices, axis] = value
+    finalists = [(x, iteration) for x, iteration, _, _, _ in ranked[:2]]
+    if blend_from:
+        endpoint = fit.decode_fields(disk, names, state["block_map"], cloth["xf"], morph, blend_from)
+        report.update(blend_from=str(blend_from), blend_fraction=fraction)
+        finalists = [(None, "blend")]
+    for x, iteration in finalists:
+        if x is None:
+            delta = np.array([fraction * (endpoint[name] - fields[name]) for name in names])
+        else:
+            delta = np.zeros((len(names), len(rest), 3))
+            for value, (vertices, axis, slider) in zip(x, index):
+                delta[slider, vertices, axis] = value
         artifact = output.with_name(f"diagnostic_{iteration}.osd")
         decoded = fit.serialize(fields, delta, names, state["block_map"], cloth["xf"], morph, artifact)
         after = poses(decoded)
@@ -270,7 +299,9 @@ def run(probe, folder, p18j, control, control_report, output, *, edge_margin):
                                   for e in errors for group in groups), default=0.)
         out["new_support"] = sum(int((np.any(decoded[n] != 0, axis=1)
                                        & ~np.any(fields[n] != 0, axis=1)).sum()) for n in names)
-        out.update(audit(probe, state, sg, panel, names, reference, decoded))
+        audit_label = "repair_seed" if recurring_patch else "p18j"
+        out.update(audit(probe, state, sg, panel, names, fields if recurring_patch else reference,
+                         decoded, seed_label=audit_label))
         out["clearance_stretch_pass"] = out["peak_stretch"] <= 4. and out["contacts"] == 0
         out["joint_pass"] = (out["clearance_stretch_pass"] and out["fixed_fields_exact"]
                              and out["h9b_travel_pass"]
@@ -280,7 +311,7 @@ def run(probe, folder, p18j, control, control_report, output, *, edge_margin):
                              and out["seed_travel"][1] <= feasibility.MAX_RMS)
         out["geometry_pass"] = all(
             not any(out[k]["new_occurrences"].values()) and not out[k]["slider_regressions"]
-            for k in ("p18j_geometry", "h9b_geometry"))
+            for k in (audit_label + "_geometry", "h9b_geometry"))
         report["candidates"].append(out)
         print(f"Decoded {iteration}  stretch {out['peak_stretch']:.5f}u  contacts {out['contacts']}  "
               f"H9b travel {out['h9b_travel']['peak']:.4f}u  joint gate {out['joint_pass']}",
@@ -292,14 +323,23 @@ def run(probe, folder, p18j, control, control_report, output, *, edge_margin):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("capture", type=Path)
-    parser.add_argument("p18j", type=Path)
+    parser.add_argument("p18j", type=Path, nargs="?")
     parser.add_argument("control", type=Path)
     parser.add_argument("control_report", type=Path)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--edge-margin", type=float, default=.0025)
+    parser.add_argument("--recurring-patch", action="store_true",
+                        help="Use H9b as the geometry reference and target recurrent defects")
+    parser.add_argument("--blend-from", type=Path, help="Score a blend from the control to this decoded OSD")
+    parser.add_argument("--fraction", type=float, default=.5)
     args = parser.parse_args()
+    if not 0. < args.fraction <= 1.:
+        parser.error("--fraction must be in (0, 1]")
+    if args.recurring_patch == (args.p18j is not None):
+        parser.error("Specify either a P18j reference OSD or --recurring-patch")
     if args.edge_margin < 0.:
         parser.error("--edge-margin must be nonnegative")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     run(ws5_cached.load_probe(), args.capture, args.p18j, args.control, args.control_report, args.output,
-        edge_margin=args.edge_margin)
+        edge_margin=args.edge_margin, recurring_patch=args.recurring_patch,
+        blend_from=args.blend_from, fraction=args.fraction)

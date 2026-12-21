@@ -1,6 +1,19 @@
 # Replacing the garment fitting stage
 
-**Recommendation.** Test a replacement for the part of the converter that decides how a garment deforms. Retain the BodySlide workspace, pristine source loading, pose resolver, mesh topology, protection rules, independent Judge, OSD writer and H9b fallback. Start with an inexpensive feasibility test that can rule out a costly implementation.
+## Current decision and next experiments
+
+Keep H9b as the per-shape production fallback. The automated Gorget fit establishes that existing sparse sliders can jointly clear the sampled body and meet the 4u stretch limit without P18j. The open question is how much garment detail the clearance recovery itself costs. Only the earlier P18j-seeded buffered preview has owner visual evidence for the shorter Winter panel.
+
+| Cached checkpoint | Clearance and stretch on 87 decoded poses | What blocks advancement |
+| --- | --- | --- |
+| Gorget, eight recovery updates plus local Plus repair | Zero confirmed penetration, penetrating triangles and body poke, 3.999902u peak | Four new spike and 2,852 new fold occurrences versus H9b. Use this fit as the clearance control. |
+| Gorget, half-strength geometry repair | Same clearance result, 3.999931u peak | Three new spikes, 2,313 folds, 4,993 smears and 236 crushes versus H9b. Despite lower totals, 915 smear occurrences appear at new locations versus the clearance control, and an additional individual slider regresses. Peak travel from H9b is 7.978u. |
+| Cloak-main, 12 recovery updates | 4.001243u peak, 61 body pokes and 351 confirmed penetrations | The remaining clearance error spans multiple poses. A single endpoint correction has only been demonstrated on Gorget. |
+
+1. **Locate the first avoidable Gorget geometry loss.** Replay the eight-update path in its own directory. Score decoded supported pre-stress, recovery checkpoints, the shape step and the local Plus correction against H9b and their immediate predecessor. Track defect identities by pose and triangle or vertex across the 87 poses and 42 individual sliders. Include nonlinear contact, stretch, protected drift and support. First reproduce the clearance control. Identify whether a material share of the final defects was already present at the start or first appeared in a repeatable update.
+2. **Test one change at the identified stage.** If recovery introduces the defects, test a geometry guard on that update using the same support, starting fit and iteration budget. If the defects predate recovery, target the starting fit instead. Advance only a decoded candidate that retains the control's clearance and 4u ceiling, reduces H9b-relative defect counts, introduces no new defect identities or individual-slider regressions versus the control, and preserves all locks and fixed fields. Record travel from both references. A failed trial closes that intervention. Further blend fractions on the same patch have low priority.
+3. **Test transfer on Cloak-main.** Reproduce its 12-update baseline in a shape-specific folder before using the OSD. The two historical extended-recovery reports refer to the same sibling filename. Group residual witnesses by pose, connected component and locked rest-bleed floor, then test the Gorget change only if the same failure mechanism appears. Require zero fixable contact and reverse poke, no new non-floor triangle hits, peak stretch at most 4u and the same geometry comparisons. Preserve the independent Judge and report raw and floor-separated counts.
+4. **Decide on validation and fallback.** The H9b and supported pre-stress reference positions are 9.056u apart on Gorget and 8.851u on Cloak-main at specific vertices. Two simultaneous 3u peak allowances cannot overlap there. Keep both travel reports and the existing production gate. An owner decision on a replacement travel reference and limits is needed before promotion. A candidate passing cached geometry proceeds to deterministic export checks, owner-run native validation and matched Outfit Studio views, then P20 controls and the pack sweep. Retain H9b plus Outfit Studio triage for shapes that fail. Armor stays on its separate authored-source investigation.
 
 ## What sets the limit
 
@@ -25,9 +38,9 @@ The evidence is from cached geometry. Local reproduction from the converter root
 python -X utf8 .dv_bench/runs/ws5_retarget_plan_fc83f87/inspect_limits.py
 ```
 
-## Make the next decision before building a new solver
+## Original feasibility sequence and results
 
-Run the Gorget feasibility audit and the armor source audit in parallel. Each can resolve a separate design decision using existing captures. Keep one hypothesis per run and report missing source observations explicitly.
+The Gorget feasibility audit and armor source audit used existing captures to answer separate design questions.
 
 The armor audit tracked 220 Blades edges and 85 Steel edges that are protected and over-limit on disk. Across all guards, authored input alone crossed the limit in 875 of 2,067 Blades edge occurrences and 861 of 1,358 Steel occurrences. The authored-plus-fixed snapshot crossed first in 903 and 867 occurrences respectively. `BreastsNewSH` was the largest absolute projected source contribution in 834 and 713 of those occurrences. These results motivate the authored-field arm of Step 3. The generated-entry snapshot uses the conform output as a proxy for the unobserved entry of `BreastsNewSHSymmetry` on both shapes and `Giant belly up` on Steel. Use those rows to guide a follow-up capture. Outfit Studio exposure still needs visual review.
 
@@ -266,6 +279,55 @@ python -X utf8 tools/ws5_retarget_clearance_start.py "$root/ws5_probe_20261220_0
 The exact-checked group steps improved both cached results over the common-step comparator. The decoded Gorget recovery had 267 body pokes and 4.341u peak stretch, versus 620 and 4.603u in the previous screen. Its shape proposal increased contact witnesses from 5,388 to 5,430 and was rejected. Cloak-main's decoded shape proposal had 1,017 body pokes and 4.110u peak stretch, versus 2,829 and 5.378u in the previous screen. It removed fewer contacts than its in-memory witness count suggests. The Cloak-main shape step added nine body-poke occurrences while reducing confirmed garment penetration from 1,355 to 1,342 relative to its recovery fit.
 
 Both decoded outputs kept fixed fields exact, added zero support rows, and had zero locked or frozen-X drift. Both failed clearance, stretch and H9b travel. There were six over-limit poses on Gorget and three on Cloak-main. Peak H9b travel was 8.163u and 9.059u respectively. Cached runtimes were 220 and 265 seconds.
+
+#### Extended local recovery with dense endpoint sampling
+
+This screen allows up to 12 recovery updates, uses the negative captured Judge tolerance as the forward signed-distance target and adds a 0.4u interior sampling grid at `BustierXL@1` and `PlusOnBaphomet@1`. Both captures use 0.001u for their recorded Judge tolerance. The reverse body-poke check, edge-length envelope, editable support and production travel checks use the same settings as the preceding trial.
+
+The two simultaneous 3u peak checks cannot both pass for these captured references. At `BustierXL@1`, H9b is 9.056u from supported pre-stress at Gorget vertex 1500 and 8.851u away at Cloak-main vertex 925. By the triangle inequality, a point within 3u of both positions would require their separation to be at most 6u. This applies independently of clearance, stretch and slider encoding. A replacement budget would require a separate reference and validation decision. The screen retains the current gate.
+
+```powershell
+$env:OPENBLAS_NUM_THREADS = '1'
+$root = '.dv_bench/runs'
+python -X utf8 tools/ws5_retarget_clearance_start.py "$root/ws5_probe_20261220_004511_939_p34188" --limit-recovery-stretch --local-recovery-step --recovery-steps 12 --judge-contact-target --dense-endpoints --output "$root/ws5_retarget_auto/extended_recovery/gorget/gorget.json"
+python -X utf8 tools/ws5_retarget_clearance_start.py "$root/ws5_probe_20261220_004318_654_p10968" --limit-recovery-stretch --local-recovery-step --recovery-steps 12 --judge-contact-target --dense-endpoints --output "$root/ws5_retarget_auto/extended_recovery/cloak_main/cloak_main.json"
+```
+
+The 12-update Gorget result selected the shape proposal and decoded at 4.025454u, with 167 body pokes, 710 confirmed penetrations and zero spikes across 87 poses. The 12-update Cloak-main result decoded at 4.001243u with 61 body pokes, 351 confirmed penetrations and zero spikes. Each result exceeded 4u in one pose. Peak H9b travel was 7.968u and 8.205u respectively. Runtimes were 362 and 471 seconds.
+
+Gorget's working contact count rose from 108 to 3,986 between recovery updates eight and nine while the edge envelope held. A controlled rerun stopped recovery at eight and retained the same shape step, tolerance and dense samples. It decoded at 3.9999u with zero body poke in all 87 poses. `PlusOnBaphomet@1` was the only pose with confirmed contact, with seven penetrating vertices and 41 penetrating triangles. Its maximum confirmed depth was 0.002532u. The result still introduced four spike occurrences and 2,851 new fold occurrences relative to H9b. Peak travel was 7.974u from H9b and 4.202u from supported pre-stress. This run took 289 seconds. All three decoded results kept fixed fields exact with no new sparse rows or protected drift.
+
+```powershell
+python -X utf8 tools/ws5_retarget_clearance_start.py "$root/ws5_probe_20261220_004511_939_p34188" --limit-recovery-stretch --local-recovery-step --recovery-steps 8 --judge-contact-target --dense-endpoints --output "$root/ws5_retarget_auto/extended_recovery/early_stop/gorget.json"
+```
+
+#### Local Plus contact correction on the eight-update Gorget fit
+
+The cached trial finds confirmed material samples in a named pose and expands their support to nearby vertices and coupled groups. It restricts shared-slider edits to that patch and checks the 87-pose panel after decoding. The PlusOnBaphomet@1 run used 260 editable vertices, a 0.025u per-axis trial bound and dense triangle samples in the target pose. One update sufficed. It moved at most 0.007022u from the seed and reduced the seven confirmed vertices and 41 penetrating triangles to zero. Every decoded pose had zero body poke and peak stretch was 3.999902u.
+
+The trial added one fold and three smear occurrences relative to the seed, with no individual-slider geometry regressions against that seed. Compared with H9b, there are still 2,852 new fold occurrences and peak travel is 7.974u. The clearance and stretch checks passed, and the production gates failed. This is a seedless-path geometry benchmark for Gorget. Runtime was 84 seconds.
+
+```powershell
+$env:OPENBLAS_NUM_THREADS = '1'
+$runRoot = '.dv_bench/runs'
+python -X utf8 tools/ws5_retarget_clearance_start.py "$runRoot/ws5_probe_20261220_004511_939_p34188" "$runRoot/ws5_retarget_auto/extended_recovery/early_stop/auto_diagnostic.osd" --repair-pose PlusOnBaphomet@1 --output "$runRoot/ws5_retarget_auto/plus_contact/gorget.json"
+```
+
+#### Repair recurring geometry defects on the generated Gorget fit
+
+Use the decoded local Plus repair as the control and H9b as the geometry reference. Pick the 24 triangles with the most new folds and smears, weighting folds twice, and include their one-ring and shared coupling. The resulting patch has 150 editable vertices. The shared repair considers 87 poses and 42 individual sliders.
+
+Of the two decoded finalists, update two had zero contact and 4.000220u peak stretch. Update three had 3.999992u peak stretch, one confirmed vertex and six penetrating triangles. The same LP with a 0.001u edge margin returned infeasible. Scaling the decoded update-two correction to 50% preserved zero contact and 3.999931u peak stretch. New occurrences versus H9b changed from 2,852 to 2,313 folds, 5,767 to 4,993 smears, 348 to 236 crushes, and four to three spikes. The blend adds a `BreastsTogether` geometry regression and 915 new smear locations against its immediate control. H9b peak travel remains 7.978u. The result is diagnostic and the production gate remains failed.
+
+```powershell
+$env:OPENBLAS_NUM_THREADS = '1'
+$runRoot = '.dv_bench/runs'
+$capture = "$runRoot/ws5_probe_20261220_004511_939_p34188"
+$control = "$runRoot/ws5_retarget_auto/plus_contact"
+$trial = "$runRoot/ws5_retarget_auto/geometry_patch"
+python -X utf8 tools/ws5_retarget_geometry_repair.py $capture "$control/contact_repair.osd" "$control/gorget.json" --recurring-patch --edge-margin 0.00005 --output "$trial/gorget.json"
+python -X utf8 tools/ws5_retarget_geometry_repair.py $capture "$control/contact_repair.osd" "$control/gorget.json" --recurring-patch --blend-from "$trial/diagnostic_2.osd" --output "$trial/half/gorget.json"
+```
 
 ### 6. Verify the exported result
 

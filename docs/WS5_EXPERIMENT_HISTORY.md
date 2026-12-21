@@ -1608,3 +1608,15 @@ Holding an exact length envelope during four recovery updates reversed Gorget's 
 ### Local steps for stretch-constrained clearance recovery
 
 Independent vertices and coupled groups extended their feasible directions within exact incident edge bounds. This improved both decoded candidates relative to the common step but neither passed production checks. See [cached results and commands](WS5_RETARGETING_PLAN.md#local-step-sizes-under-the-stretch-limits).
+
+### Extended local recovery and early checkpoint
+
+Twelve local updates with dense endpoint samples and the cached Judge tolerance lowered decoded body poke on both shapes. An eight-update Gorget recovery followed by the same shape step gave the strongest measured result for clearance and stretch, with zero reverse poke, sub-4u stretch and confirmed penetration confined to PlusOnBaphomet at full load. Geometry and travel still failed. See [the extended recovery tests](WS5_RETARGETING_PLAN.md#extended-local-recovery-with-dense-endpoint-sampling).
+
+### Local Plus contact correction on the eight-update Gorget fit
+
+A shared fit on the remaining Plus contact patch cleared all confirmed penetration with 3.999902u decoded peak stretch over 87 poses. The run used the generated eight-update seed without P18j. Geometry and travel still failed. See [the cached trial and command](WS5_RETARGETING_PLAN.md#local-plus-contact-correction-on-the-eight-update-gorget-fit).
+
+### Geometry repair on the generated Gorget fit
+
+The bounded recurring-triangle repair without P18j reduced geometry defects in a 50% decoded blend while keeping clearance and stretch. Individual-slider geometry and H9b travel remained outside the gates. See [the experiment and commands](WS5_RETARGETING_PLAN.md#repair-recurring-geometry-defects-on-the-generated-gorget-fit).

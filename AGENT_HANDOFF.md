@@ -5,6 +5,12 @@ Read next: [R1–R7 & invariants](Readme.md#4-hard-ground-rules--agent-disciplin
 
 ## 1. TL;DR
 
+**Gorget local geometry repair held clearance and stretch.** A 50% blend cut H9b-relative new folds from 2,852 to 2,313 and smear from 5,767 to 4,993. Decoded contact stayed at zero and peak stretch was 3.999931u. Geometry and travel still fail. See [the experiment](docs/WS5_RETARGETING_PLAN.md#repair-recurring-geometry-defects-on-the-generated-gorget-fit).
+
+**The eight-update Gorget path now passes cached clearance and stretch without P18j.** A local Plus contact correction cleared the seven vertices and 41 triangles with 0.007u additional peak motion. The decoded fit is clear across 87 poses at 3.999902u peak stretch. Geometry and H9b travel still fail. See [the result and command](docs/WS5_RETARGETING_PLAN.md#local-plus-contact-correction-on-the-eight-update-gorget-fit).
+
+**Extended recovery improved both fits.** The 12-update trial reached 4.025u and 167 body pokes on Gorget and 4.001u and 61 body pokes on Cloak-main. Stopping Gorget recovery after eight and running the same shape step yielded 3.9999u and zero body poke across 87 poses, with shallow confirmed penetration in one pose and geometry regressions. Both 3u peak references cannot hold simultaneously. See [the extended recovery tests](docs/WS5_RETARGETING_PLAN.md#extended-local-recovery-with-dense-endpoint-sampling).
+
 **Local recovery steps improved both cached fits.** Gorget decoded at 4.341u and 267 body pokes. Cloak-main decoded at 4.110u and 1,017 body pokes. Both still fail clearance, stretch and H9b travel. See [results and commands](docs/WS5_RETARGETING_PLAN.md#local-step-sizes-under-the-stretch-limits).
 
 **Stretch-constrained clearance recovery tested.** The decoded Gorget fit reduced peak stretch from 5.463u to 4.603u and body pokes from 1,819 to 620. Cloak-main finished at 5.378u and 2,829 body pokes after a tangency retry and shape step. Both still failed clearance, stretch and H9b travel. Keep H9b. See [the follow-up results](docs/WS5_RETARGETING_PLAN.md#preserve-stretch-limits-during-automatic-recovery).
@@ -39,7 +45,7 @@ Read next: [R1–R7 & invariants](Readme.md#4-hard-ground-rules--agent-disciplin
 
 **BustierXL edge screen rejected.** Blades shortened all six targeted edges at 0.7 and 0.9 with zero sampled clearance failures and zero spikes removed. Steel had no common shortening under the clearance planes. Neither advanced to stress replay. See [the cached screen](docs/WS5_EXPERIMENT_HISTORY.md#bustierxl-connected-pre-stress-edge-screen).
 
-**Current phase.** WS5 Stage A2, cached shadow experiments on stress-induced clipping, spikes and stretch. P31 and P32 demonstrated small relative improvements. Cloak-main still exceeds the absolute 4u stretch ceiling in 25 guards, with six poses outside the current downstream movement allowance. This blocks advancement of those candidates.
+**Current checkpoint.** The seedless Gorget fit passes cached clearance and stretch. Geometry regressions and travel block promotion. Cloak-main still has residual contact. The [current decision and next experiments](docs/WS5_RETARGETING_PLAN.md#current-decision-and-next-experiments) give the active controls and rejection criteria.
 
 **End goal.** Demonstrate a constrained solver that lowers clipping and spikes across the pack while preserving the existing geometric protections. Advance a candidate through fresh native validation, Outfit Studio review and P20 cross-outfit and pack testing. The owner then decides whether to adopt globally, adopt by shape class with H9b fallback, or retain H9b. See [adoption gates](#8-adoption-gates-owner-decides).
 
@@ -132,7 +138,13 @@ python -X utf8 -m unittest discover -s tests
 Copy-Item "D:\Modlists\Tools\Outfit Converter\.dv_bench\runs\ws5_probe_20261218_185955_895_p22280\Gorget_P18j_NATIVE_SHADOW" "D:\Modlists\JOJ\mods\[NoDelete] DV Gorget P18j Shadow" -Recurse -Force
 ```
 
-## 7. Next Queue
+## 7. Next queue
+
+1. Replay the seedless Gorget clearance control and trace new geometry defect identities through each recovery stage.
+2. Test one change where those defects first appear, with clearance, stretch and individual-slider guards.
+3. Reproduce Cloak-main in its own output directory and test transfer against its residual contact. See the [decision gates](docs/WS5_RETARGETING_PLAN.md#current-decision-and-next-experiments).
+
+### Closed experiments and prior decisions
 
 1. **`P23` complete on six `f77997` captures.** The worst disk edge met the spike rule under at least one binding estimate in 4,140/4,402 Blades and Steel spike occurrences. The independent vertex trace found that stress introduced 935 disk-retained armor spikes and 69/72 collar spikes. Prioritize pre-stress binding and conform attribution for the armor spike burden. Use the stress-added spike and fold counts to scope any stress redesign. Keep P46 as a regression benchmark. See [P23 results](docs/WS5_EXPERIMENT_HISTORY.md#p23-read-only-binding-motion-discontinuity-audit-astra-1-priority).
    **Pre-stress follow-up.** The same worst edge crossed both the binding-estimate and pre-stress thresholds in 3,398/3,467 persistent armor spike occurrences. At conform input, authored plus fixed fields reproduced 2,476 occurrences and another 797 required both authored and generated fields. Inspect the captured authored slider contributions and prior P13–P17 trials before choosing a correction. See [persistent spike attribution](docs/WS5_EXPERIMENT_HISTORY.md#p23-follow-up-on-persistent-pre-stress-spikes).
