@@ -10,7 +10,7 @@ Links: [R1–R7 & invariants](Readme.md#4-hard-ground-rules--agent-discipline-r1
   - **[Preset-scale / pre-stress vs H9b](docs/WS5_EXPERIMENT_HISTORY.md#preset-scale-and-pre-stress-vs-h9b-screen)** (`preset_scale_20261222_032340_758`): proved H9b's stress pass drives most spike/stretch/fold/smear explosions (`Gorget 100%: 1→37 spk, 5.466→9.801u`; `Cloak-main: 2→35 spk, 6.930→12.366u`; `Cloak-upper: 60→164 fold` for `0` contact gain). At **75%**, `pre` drops to **`0` spikes** on Gorget (`4.065u`), Cloak-main, Cloak-upper (`0` fold), and Nordic S2; Blades T4 drops `1,600→339` spikes.
   - **[Pass A shadow screen](docs/WS5_EXPERIMENT_HISTORY.md#pass-a-shadow-screen)** (`pass_a_20261222_043333_937`): **ruled out Pass A** as the spike creator. `cap_step` (`12→4u`) changed `0` sliders on all 6 shapes; `off` left Gorget/Cloak-main spikes unchanged (`37`/`35`) and broke Nordic S2 (`PenC 2→156`, `PenT 4→236`). Keep Pass A on.
   - **[Pushout smoothing shadow screen](docs/WS5_EXPERIMENT_HISTORY.md#pushout-smoothing-shadow-screen)** (`push_smooth_20261222_045257_749`): **confirmed root cause.** `both` (`no_restore` + `feather_incl`, `MorphEngine.py:2531, 2568`) cut Gorget spikes **`37→12` (`-68%`, peak `9.801→7.933u`, calls `49→23`)**, Cloak-main spikes **`35→4` (`-89%`, peak `12.366→9.044u`, calls `44→24`)**, Cloak-upper folds **`164→87` (`0` contact loss)**, Nordic S2 folds **`120→114` (`0` contact loss)**, Blades T4 folds **`8,678→7,748`**, and Steel spikes **`2,553→2,063` / folds `3,027→2,204`** — modest raw skin-contact tradeoff (`Gorget PenT +183`, `Cloak-main +131`). Keep H9b until owner approves preview/testing.
-- **In progress (owner running):** `tools/ws5_push_smooth_scale_screen.py` scoring `h9b` vs `both` at `100% / 80% / 75%` preset scale. Results pending.
+  - **[Pushout smoothing at 80% / 75% scale](docs/WS5_EXPERIMENT_HISTORY.md#pushout-smoothing-at-80--75-scale)** (`push_smooth_scale_20261222_151656_213`): **decisive win.** `both` + **`75%`** drops **Gorget** `37→0` spk (`308→41` fold, `9.801→5.904u`), **Cloak-main** `35→0` spk (`3→0` float, `563→195` fold, `12.366→6.728u`), **Cloak-upper** `0` spk/fold/crush (`220` PenT), **Nordic S2** clean (`0` spk/poke, `4` PenT), **Blades T4** `1,849→400` spk (`8,678→5,723` fold), **Steel** `2,553→844` spk (and beats `75%` H9b on poke `-30`, fold `-610`, peak `-1.065u`). Even at **`80%`**, Cloak-main hits `0` spikes and Gorget hits `1`. Keep H9b until owner approves preview / adoption check.
 - **Context note:** Owner already uses **Dynamic Clipping Fix SKSE** (Nexus `202893`) for minor skin clipping; baked spikes and H9b overcorrections are the active focus. Keep H9b in production until a shadow arm proves out.
 - **Visibility reminder.** Imperial Light Cloak and Gorget overlap. Check the saved zaps before interpreting screenshots. For isolated Gorget views enable `Zap Cloak` and clear `Zap Gorget`. Reverse for isolated Cloak views. The owner re-enabled the cloak and both zaps were last observed off. Preserve owner choices.
 - **Seedless benchmark (`gorget_seedless_trim`):** `.dv_bench/runs/ws5_retarget_auto/gorget_trim_extent/tip_532_0.3125.osd` (`sha256=da6736bea730052cf45012fab95056be21356fcf68eb5634130b21bfe2559eef`, preview `ws5_probe_20261221_021549_434_p14032`). `0` conf / `0` pen tris / `0` poke / `0` spikes on 27 native guards & 87 cached poses at `3.999902u`; `2,139` folds / `5,503` smears / `310` crushes vs H9b. Visual: collar clipping gone; tip `532–1317` shortened `3.741u → 2.585u`, still visibly pointed in Winter with outer-flap rippling despite `spike=0`.
@@ -39,17 +39,9 @@ Pass `--verify-zaps` on cached runs. Legacy `20261218`/`20261219` capture IDs ar
 
 ## 4. Next Queue & Quick Commands
 
-1. **Finish `ws5_push_smooth_scale_screen.py`** (`h9b` vs `both` at `100% / 80% / 75%` across all 6 captures).
-2. **Next decision after scale table:** either shadow-preview `both` in Outfit Studio (Gorget + Cloak-main) or test `MorphEngine.py:2056, 2780–2783` (low-weight amplification / uncapped spike pullbacks) on top of `both` to clear remaining `100%` spikes.
-3. **Keep H9b frozen** until owner approves a visual preview and adoption gate check. *(Earlier Post-B / `gorget_area_guard` history remains in `docs/WS5_RETARGETING_PLAN.md` & `docs/WS5_EXPERIMENT_HISTORY.md`.)*
-
-```powershell
-$env:OPENBLAS_NUM_THREADS = '1'
-$root = '.dv_bench/runs'
-$out = "$root/push_smooth_scale_$(Get-Date -Format yyyyMMdd_HHmmss_fff)"
-python -X utf8 tools/ws5_push_smooth_scale_screen.py "$root/ws5_probe_20261220_004511_939_p34188" --output "$out/gorget.json"
-python -X utf8 tools/ws5_push_smooth_scale_screen.py "$root/ws5_probe_20261220_004318_654_p10968" --archived-selection --output "$out/cloak_main.json"
-```
+1. **Owner visual review of `both` (`no_restore` + `feather_incl`, `MorphEngine.py:2531, 2568`):** export a shadow preview OSD for Gorget + Cloak-main (and optionally Steel) before touching `MorphEngine.py`.
+2. **Decide preset cap:** `75%` yields `0` spikes on Gorget/Cloak-main/Cloak-upper/S2 (`80%` yields `1`/`0`/`0`/`0`), with `~2×` fewer pushout calls on Gorget/Cloak-main.
+3. **Optional follow-up:** if `100%` support is still wanted, shadow-test `MorphEngine.py:2056, 2780–2783` (low-weight amplification / uncapped spike pullbacks) on top of `both`. Keep H9b frozen until owner approval.
 
 ## 5. Closed / Rejected (Do Not Revisit)
 

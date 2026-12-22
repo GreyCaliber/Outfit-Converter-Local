@@ -2264,9 +2264,32 @@ python -X utf8 tools/ws5_push_smooth_screen.py "$root/ws5_probe_20261220_051916_
 python -X utf8 tools/ws5_push_smooth_screen.py "$root/ws5_probe_20261220_052814_726_p29940" --output "$out/steel.json"
 ```
 
-### Pushout smoothing at 80% / 75% scale (in progress)
+### Pushout smoothing at 80% / 75% scale
 
-Owner is running `tools/ws5_push_smooth_scale_screen.py` comparing `h9b` vs `both` (`no_restore` + `feather_incl`, `MorphEngine.py:2531, 2568`) across uniform pose-weight scales `100%`, `80%`, and `75%` on all six captures. Results pending.
+Verified run `push_smooth_scale_20261222_151656_213` (`tools/ws5_push_smooth_scale_screen.py`, bitwise H9b control parity verified on all six captures). Scores disk `h9b` vs `both` (`no_restore` + `feather_incl`, `MorphEngine.py:2531, 2568`) across uniform pose-weight scales `100%`, `80%`, and `75%`.
+
+| Shape | Scale | Arm | Spk | Poke | PenT | Fold | Smear | Crush | Float | Peak | >4u | Calls (h9b/both) |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Gorget | 100% | h9b / both | 37 / 12 | 152 / 148 | 1069 / 1252 | 308 / 245 | 2400 / 2347 | 59 / 48 | 0 / 0 | 9.801 / 7.933 | 21 / 16 | 49 / 23 (`82.3s`) |
+| Gorget | 80% | h9b / both | 17 / 1 | 54 / 67 | 487 / 606 | 140 / 77 | 1956 / 1851 | 26 / 37 | 4 / 3 | 7.809 / 6.310 | 16 / 11 | — |
+| Gorget | 75% | h9b / both | 11 / **0** | 34 / 46 | 284 / 454 | 119 / **41** | 1808 / **1723** | 18 / 35 | 5 / 4 | 7.311 / **5.904** | 15 / **10** | — |
+| Cloak-main (arch) | 100% | h9b / both | 35 / 4 | 244 / 280 | 1163 / 1294 | 563 / 364 | 3156 / 2664 | 437 / 300 | 3 / 2 | 12.366 / 9.044 | 25 / 21 | 44 / 24 (`86.4s`) |
+| Cloak-main (arch) | 80% | h9b / both | 7 / **0** | 110 / 138 | 795 / 872 | 384 / **225** | 2250 / **1695** | 222 / **134** | 2 / **0** | 9.837 / **7.191** | 21 / **15** | — |
+| Cloak-main (arch) | 75% | h9b / both | 3 / **0** | 67 / 109 | 638 / 764 | 335 / **195** | 1998 / **1457** | 167 / **104** | 2 / **0** | 9.206 / **6.728** | 20 / **14** | — |
+| Cloak-upper | 100% | h9b / both | 0 / 0 | 0 / 0 | 218 / 218 | 164 / 87 | 74 / 66 | 9 / 5 | 0 / 0 | 0.000 / 0.000 | 0 / 0 | 16 / 20 (`13.2s`) |
+| Cloak-upper | 80% | h9b / both | 0 / 0 | 0 / 0 | 220 / 220 | 61 / 13 | 30 / 23 | 2 / 1 | 0 / 0 | 0.000 / 0.000 | 0 / 0 | — |
+| Cloak-upper | 75% | h9b / both | 0 / **0** | 0 / **0** | 220 / **220** | 40 / **0** | 24 / **19** | 1 / **0** | 0 / **0** | 0.000 / **0.000** | 0 / **0** | — |
+| Nordic S2 | 100% | h9b / both | 0 / 0 | 0 / 0 | 4 / 4 | 120 / 114 | 263 / 253 | 85 / 84 | 16 / 16 | 0.000 / 0.000 | 0 / 0 | 22 / 23 (`34.7s`) |
+| Nordic S2 | 80% | h9b / both | 0 / 0 | 0 / 0 | 4 / 4 | 70 / 71 | 232 / 233 | 121 / 120 | 3 / 3 | 0.000 / 0.000 | 0 / 0 | — |
+| Nordic S2 | 75% | h9b / both | 0 / **0** | 0 / **0** | 4 / **4** | 60 / **60** | 225 / 227 | 119 / **118** | 1 / **1** | 0.000 / **0.000** | 0 / **0** | — |
+| Blades T4 | 100% | h9b / both | 1849 / 1843 | 283 / 257 | 4064 / 4320 | 8678 / 7748 | 8591 / 8686 | 411 / 405 | 2278 / 2396 | 12.376 / 11.610 | 26 / 25 | 71 / 81 (`193.9s`) |
+| Blades T4 | 80% | h9b / both | 615 / 614 | 238 / 214 | 3617 / 3754 | 7000 / 6184 | 7300 / 7233 | 497 / 459 | 1178 / 1261 | 9.832 / 9.237 | 23 / 23 | — |
+| Blades T4 | 75% | h9b / both | 406 / **400** | 199 / **184** | 3340 / 3428 | 6519 / **5723** | 6919 / **6793** | 509 / **442** | 1007 / 1065 | 9.196 / **8.644** | 23 / **22** | — |
+| Steel Breastplate | 100% | h9b / both | 2553 / 2063 | 2668 / 2863 | 3122 / 3075 | 3027 / 2204 | 3464 / 3594 | 176 / 126 | 2661 / 2823 | 25.530 / 24.700 | 27 / 27 | 144 / 134 (`111.9s`) |
+| Steel Breastplate | 80% | h9b / both | 1639 / 1064 | 1933 / 1960 | 2543 / 2548 | 2638 / 1963 | 3038 / 3119 | 133 / 108 | 2107 / 2191 | 20.247 / 19.227 | 27 / 27 | — |
+| Steel Breastplate | 75% | h9b / both | 1398 / **844** | 1840 / **1810** | 2389 / 2402 | 2502 / **1892** | 2933 / 2995 | 129 / **108** | 1970 / 2023 | 18.928 / **17.862** | 27 / 27 | — |
+
+Verdict: **Decisive compounding win.** Combining the 2-line `both` fix with `75%` preset scale drives **Gorget** (`37→0` spk, `308→41` fold, `9.801→5.904u`), **Cloak-main** (`35→0` spk, `3→0` float, `563→195` fold, `12.366→6.728u`), and **Cloak-upper** (`0` spk/fold/crush, `220` PenT) completely spike-free; **Nordic S2** stays clean (`0` spk/poke, `4` PenT); **Blades T4** drops `1849→400` spk (`-78%`) and `8678→5723` fold; **Steel** drops `2553→844` spk (`-67%`, and beats `75%` H9b on spikes `-554`, poke `-30`, fold `-610`, crush `-21`, peak `-1.065u`). Even at `80%`, Cloak-main hits `0` spikes and Gorget hits `1`. Keep H9b until owner approves preview / adoption check.
 
 ```powershell
 $env:OPENBLAS_NUM_THREADS = '1'
