@@ -682,6 +682,18 @@ Use H9b for individual-slider and localized severity comparisons. Reject new per
 
 The solve worker has a 600-second wall-clock cap. Record audit time separately. Use only proposals that pass the cached gates for owner review. Proceed toward canary calibration only if both target shapes improve and the clean control retains its original fields. Keep Judge 1.4, H9b and the production release gates frozen.
 
+## Shadow stress-pass findings (2026-12-22)
+
+The owner already uses Dynamic Clipping Fix SKSE (Nexus `202893`) for minor skin-vs-garment clipping, making baked spikes and H9b's own reactive overcorrections the priority. Also note that `ws5_retarget_pipeline.py:118–122` implemented the written trial spec above (ARAP on, no `local_recovery_step`, `recovery_steps=4`, hard `AreaGuard`/`CreaseGuard` from iteration 0, `ANISO_LIMIT=1.0`, `FLOAT_LIMIT=0.10`), causing all three active shapes to stop at iteration 0; `checked_step`'s old cumulative `2e-6` drift is fixed via `stretch_envelope`.
+
+Three completed read-only 27-guard shadow screens isolate the actual H9b spike driver:
+
+- **[Preset-scale / pre-stress vs H9b](WS5_EXPERIMENT_HISTORY.md#preset-scale-and-pre-stress-vs-h9b-screen)** (`preset_scale_20261222_032340_758`): H9b's reactive stress pass turns Gorget `1→37` spikes (`5.466→9.801u`), Cloak-main `2→35` spikes (`6.930→12.366u`), Blades T4 `+249` spikes / `+2,851` folds, and Cloak-upper `60→164` folds with zero contact gain. At `75%` uniform weight scale, `pre` drops to `0` spikes on Gorget (`4.065u`), Cloak-main, Cloak-upper (`0` fold), and Nordic S2, and cuts Blades T4 `pre` spikes `1,600→339`.
+- **[Pass A shadow screen](WS5_EXPERIMENT_HISTORY.md#pass-a-shadow-screen)** (`pass_a_20261222_043333_937`): ruled out Pass A (`cap_step` `12→4u` changed `0` sliders on all six shapes; `off` did not reduce Gorget/Cloak-main spikes and broke Nordic S2 `PenT 4→236`). Keep Pass A on.
+- **[Pushout smoothing shadow screen](WS5_EXPERIMENT_HISTORY.md#pushout-smoothing-shadow-screen)** (`push_smooth_20261222_045257_749`): confirmed root cause. Disabling the `pinned` revert (`MorphEngine.py:2531`) and including `adjusted_mask` in the final feather pass (`MorphEngine.py:2568`) — arm `both` — cut Gorget spikes `37→12` (`-68%`, peak `9.801→7.933u`, calls `49→23`), Cloak-main spikes `35→4` (`-89%`, peak `12.366→9.044u`, calls `44→24`), Cloak-upper folds `164→87` (`0` contact loss), Nordic S2 folds `120→114` (`0` contact loss), Blades T4 folds `8,678→7,748`, and Steel spikes `2,553→2,063` / folds `3,027→2,204`, with modest extra raw skin contact (`Gorget PenT +183`, `Cloak-main +131`).
+
+**In progress:** `tools/ws5_push_smooth_scale_screen.py` scores `h9b` vs `both` at `100% / 80% / 75%` preset scale. Remaining untested levers on top of `both` are low-weight amplification / uncapped spike pullbacks (`MorphEngine.py:2056, 2780–2783`) and visual preview of `both`. Keep H9b in production until owner approval.
+
 ## Alternative paths and research basis
 
 The lower-cost release path is H9b with [Outfit Studio triage](../tools/ws5_fallback_triage.py) and source-level fixes for persistent visible defects. If the shared-weight test isolates a representation conflict, a separate runtime corrective driven by the actual stacked load could express a nonlinear path. That changes compatibility and deployment, and requires an owner decision. Increasing a cap alone cannot move an invariant edge.

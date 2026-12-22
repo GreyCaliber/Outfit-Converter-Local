@@ -2263,3 +2263,19 @@ python -X utf8 tools/ws5_push_smooth_screen.py "$root/ws5_probe_20261220_004701_
 python -X utf8 tools/ws5_push_smooth_screen.py "$root/ws5_probe_20261220_051916_767_p34260" --output "$out/blades_t4.json"
 python -X utf8 tools/ws5_push_smooth_screen.py "$root/ws5_probe_20261220_052814_726_p29940" --output "$out/steel.json"
 ```
+
+### Pushout smoothing at 80% / 75% scale (in progress)
+
+Owner is running `tools/ws5_push_smooth_scale_screen.py` comparing `h9b` vs `both` (`no_restore` + `feather_incl`, `MorphEngine.py:2531, 2568`) across uniform pose-weight scales `100%`, `80%`, and `75%` on all six captures. Results pending.
+
+```powershell
+$env:OPENBLAS_NUM_THREADS = '1'
+$root = '.dv_bench/runs'
+$out = "$root/push_smooth_scale_$(Get-Date -Format yyyyMMdd_HHmmss_fff)"
+python -X utf8 tools/ws5_push_smooth_scale_screen.py "$root/ws5_probe_20261220_004511_939_p34188" --output "$out/gorget.json"
+python -X utf8 tools/ws5_push_smooth_scale_screen.py "$root/ws5_probe_20261220_004318_654_p10968" --archived-selection --output "$out/cloak_main.json"
+python -X utf8 tools/ws5_push_smooth_scale_screen.py "$root/ws5_probe_20261220_053753_634_p36420" --output "$out/cloak_upper.json"
+python -X utf8 tools/ws5_push_smooth_scale_screen.py "$root/ws5_probe_20261220_004701_929_p13688" --output "$out/nordic_s2.json"
+python -X utf8 tools/ws5_push_smooth_scale_screen.py "$root/ws5_probe_20261220_051916_767_p34260" --output "$out/blades_t4.json"
+python -X utf8 tools/ws5_push_smooth_scale_screen.py "$root/ws5_probe_20261220_052814_726_p29940" --output "$out/steel.json"
+```
