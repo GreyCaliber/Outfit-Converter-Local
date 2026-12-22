@@ -2436,5 +2436,10 @@ python -X utf8 tools/ws5_smooth_split_screen.py "$root/ws5_probe_20261220_051916
 python -X utf8 tools/ws5_smooth_split_screen.py "$root/ws5_probe_20261220_052814_726_p29940" --output "$out/steel.json"
 ```
 
+**Owner visual review of `int_s` previews (2026-12-22, front views only at 100% weight):**
+- **`Gorget_int_s_PREVIEW_SHADOW` (`PlusOnBaphomet 1.00x`, `Winter` front crop; `Zap Cloak` ON):** Collar and outer shoulders look clean with no giant flying spikes and intact rivets. In the `PlusOnBaphomet` shot a small sharp center tongue dips into the cleavage valley. In the second cropped front shot, two symmetrical lower slits show skin peeking through between the center strip and outer flaps, and the stretched center strip shows vertical UV banding.
+- **`Cloak-main_int_s_PREVIEW_SHADOW` (`WinterOnBustier 1.00x`, `PlusOnBaphomet 1.00x`; `Zap Gorget` ON):** Outer leather petals drape smoothly with intact rivets and no giant exploding triangles or obvious front-view floating wings. Remaining visible defects: (a) `Winter`: two symmetrical oval skin-poke holes on the inner petals plus skin visible inside the neck ring; (b) `Plus`: a wide symmetrical skin-poke arch between the inner petals, one small sharp downward center tip, two tiny ear-like collar crests at top-left/right, and detached-looking outer side flaps at shoulder width. Side/back angles and `90%` views not yet reviewed.
+- **`Breastplate_Bouncy_int_s_PREVIEW_SHADOW` (`Plus` front, `WinterOnBustier 1.00x` front & side):** `WinterOnBustier` is **completely solid** from both front and side with zero skin-poke holes across the breastplate, crisp rivets/scrollwork, smooth wrap, and only tiny spiky lip corners at the lower outer edges (exposed upper-side breast skin matches the bikini cut). The `Plus` shot shows **two large oval upper-inner skin-poke holes**, **two nipple pokes** near the lower rivets, a small lower-inner poke near the cleavage, and strap/collar skin peeking through. Verdict: **major improvement on spikes/drape and `Winter` Steel looks great, but `no_restore` clearly lets extreme `Plus` curvature sink back under the skin.** Keep H9b in production.
+
 
 
