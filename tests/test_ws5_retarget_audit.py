@@ -11,7 +11,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import ws5_cached
 from ws5_retarget_audit import audit, supported_pre_stress, travel_policy
 from ws5_retarget_clearance_start import (
-    clearance_planes, recovery_shape_gradient, expand_local_step, face_preservation_rows, recovery_contact_ok, stretch_limited_step,
+    clearance_planes, recovery_shape_gradient, expand_local_step, face_preservation_rows, judge_edge_cap,
+    recovery_contact_ok, stretch_envelope, stretch_limited_step,
 )
 from ws5_retarget_geometry_repair import geometry_rows, normals
 from ws5_retarget_trace import compare
@@ -170,7 +171,26 @@ class RetargetAuditTests(unittest.TestCase):
                     np.array([4.]), contact, np.array([1.]), .6)
                 self.assertIsNotNone(step, info)
                 trial = pose + step.reshape(pose.shape)
-                self.assertLessEqual(np.linalg.norm(trial[:, 1] - trial[:, 0]), max(4., length) + 2e-6)
+                self.assertLessEqual(np.linalg.norm(trial[:, 1] - trial[:, 0]), max(4., length))
+
+    def test_fixed_envelope_rejects_sub_tolerance_growth_and_keeps_ratio_exemption(self):
+        metrics = self.probe.Metrics
+        rest = np.array([.2, 3.])
+        cap = judge_edge_cap(metrics, rest)
+        np.testing.assert_allclose(cap, [4.2, 9.])
+        initial = stretch_envelope(np.array([[4.2, 9.2]]), cap)
+        np.testing.assert_allclose(stretch_envelope(np.array([[4.200001, 9.1]]), cap, initial), [[4.2, 9.1]])
+        u, v = np.array([0]), np.array([1])
+        pose = np.array([[[0., 0., 0.], [4.2, 0., 0.]]])
+        basis = csr_matrix([[0.], [0.], [0.], [1.], [0.], [0.]])
+        contact = csr_matrix([[0., 0., 0., -1., 0., 0.]])
+        # HiGHS may accept a small positive residual. Exact acceptance must veto it.
+        trial = SimpleNamespace(success=True, x=np.array([1e-6]))
+        with patch("ws5_retarget_clearance_start.linprog", return_value=trial):
+            step, info = stretch_limited_step(
+                basis, pose, u, v, cap[:1], contact, np.array([1.]), .6, initial_envelope=initial[:, :1])
+        self.assertIsNone(step)
+        self.assertTrue(info["exact_envelope_rejected"])
 
     def test_local_step_extends_free_coupled_group_past_blocked_edge(self):
         pose = np.array([[[0., 0., 0.], [4., 0., 0.], [0., 2., 0.], [1., 2., 0.]]])

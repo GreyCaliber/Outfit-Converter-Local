@@ -28,6 +28,16 @@ STEP_BOX = .6
 EDGE_MARGIN = .0001
 
 
+def judge_edge_cap(metrics, rest_length):
+    return np.maximum(rest_length + 4., np.maximum(
+        metrics.SPIKE_MIN_LEN, metrics.SPIKE_MIN_RATIO * np.maximum(rest_length, metrics.SPIKE_REST_FLOOR)))
+
+
+def stretch_envelope(length, cap, initial=None):
+    permitted = np.maximum(length, cap)
+    return permitted if initial is None else np.minimum(permitted, initial)
+
+
 def patch_mask(u, v, failed_edges, locked, groups):
     patch = np.zeros_like(locked)
     patch[np.r_[u[failed_edges], v[failed_edges]]] = True
@@ -104,7 +114,7 @@ def expand_local_step(posed, displacement, u, v, permitted, roots, column_roots,
                 slope = np.where(on_u[incident][None, :, None], displacement[:, a], -displacement[:, b])
                 aa = np.sum(slope**2, axis=-1)
                 bb = np.sum(length_vector * slope, axis=-1)
-                cc = np.sum(length_vector**2, axis=-1) - (permitted[:, incident] + 1.5e-6)**2
+                cc = np.sum(length_vector**2, axis=-1) - permitted[:, incident]**2
                 moves = aa > 1e-20
                 if moves.any():
                     # The current point is feasible. The positive quadratic root
@@ -148,7 +158,8 @@ def face_preservation_rows(metrics, rest, current, proposed, tris, u, v, valid, 
 
 
 def stretch_limited_step(basis, posed, u, v, cap, contact, gaps, step_box, *,
-                         local_roots=None, preservation=None, soft_reference=None, shape_gradient=None, clearance=None):
+                         local_roots=None, preservation=None, soft_reference=None, shape_gradient=None, clearance=None,
+                         initial_envelope=None):
     """Recover clearance inside the initial per-edge length envelope."""
     active = gaps > 0.
     gradient = (contact[active] @ basis).T @ gaps[active]
@@ -156,7 +167,7 @@ def stretch_limited_step(basis, posed, u, v, cap, contact, gaps, step_box, *,
     edge_ids = np.concatenate((ids[:, u], ids[:, v]), axis=-1)
     vectors = posed[:, u] - posed[:, v]
     lengths = np.linalg.norm(vectors, axis=-1)
-    permitted = np.maximum(cap, lengths)
+    permitted = stretch_envelope(lengths, cap, initial_envelope)
     touched = (np.diff(basis.indptr) > 0).reshape(posed.shape).any(axis=-1)
     relevant = touched[:, u] | touched[:, v]
 
@@ -223,7 +234,7 @@ def stretch_limited_step(basis, posed, u, v, cap, contact, gaps, step_box, *,
         for _ in range(6):
             trial = posed + factor * displacement
             trial_lengths = np.linalg.norm(trial[:, u] - trial[:, v], axis=-1)
-            bad = trial_lengths > permitted + 2e-6
+            bad = ~(trial_lengths <= permitted)
             if not bad.any():
                 if local_roots is not None:
                     roots, column_roots = local_roots
@@ -241,7 +252,7 @@ def stretch_limited_step(basis, posed, u, v, cap, contact, gaps, step_box, *,
                     else:
                         preserves_faces = (preservation is None
                                            or np.all(np.abs(rows @ local_step) <= limits + 1e-7))
-                    if (growth <= 2e-6 and preserves_faces and (clearance is None or
+                    if (growth <= 0. and preserves_faces and (clearance is None or
                             np.all(clearance[0] @ local_step <= clearance[1] + 2e-7))):
                         return local_step, dict(lp_status=0, scale=factor,
                                                 groups_extended=int(len(np.unique(column_roots[scales > factor + 1e-9]))),
@@ -316,15 +327,21 @@ def run(probe, folder, seed, output, refine_from=None, *, limit_recovery_stretch
         dense_endpoints=False, repair_pose=None, trace_checkpoints=False,
         preserve_faces_at=None, source_start=None, save_checkpoints=False,
         soft_geometry_at=None, project_seed_groups=False, rotation_recovery=False,
-        recovery_contact_check=False, active_clearance=False):
+        recovery_contact_check=False, active_clearance=False, verified_state=None,
+        trial_panel=None, trial_cap=None, trial_check=None, include_initial=False):
     started = perf_counter()
     local_refinement = bool(refine_from or repair_pose)
     steps, step_box, edge_margin = (3, .15, .003) if local_refinement else (STEPS, STEP_BOX, EDGE_MARGIN)
     if repair_pose:
         step_box = .025
         edge_margin = .00005
-    identity, raw = cache.read_bundle(folder / "replay_cache")
-    state = cache.restore(raw, probe)
+    trial_mode = (verified_state is not None or trial_panel is not None or trial_cap is not None
+                  or trial_check is not None or include_initial)
+    if verified_state is None:
+        identity, raw = cache.read_bundle(folder / "replay_cache")
+        state = cache.restore(raw, probe)
+    else:
+        identity, state = verified_state
     cloth, body, scoring = state["cloth"], state["body"], state["scoring"]
     m, morph, stack = probe.Metrics, probe.MorphEngine, probe.MorphEngine.stack_weighted_deltas
     context = feasibility.pose_context(state, probe)
@@ -335,6 +352,14 @@ def run(probe, folder, seed, output, refine_from=None, *, limit_recovery_stretch
     guards = state["capture"]["guards"]
     panels = dict(guards=guards, midpoints=midpoints(guards), quarterpoints=midpoints(guards, (.25, .75)))
     schedule = sum(panels.values(), [])
+    if trial_panel is not None:
+        schedule = list(trial_panel)
+        if schedule[:len(guards)] != list(guards) or len({p["pose_key"] for p in schedule}) != len(schedule):
+            raise ValueError("Trial panel must start with the original guards and contain distinct pose keys")
+        labels = {p["pose_key"]: label for label, panel in panels.items() for p in panel}
+        panels = {}
+        for pose in schedule:
+            panels.setdefault(labels.get(pose["pose_key"], "trial_extra"), []).append(pose)
     automatic = seed is None
     if recovery_steps is None:
         recovery_steps = (4 if limit_recovery_stretch else 8) if automatic else 0
@@ -383,8 +408,15 @@ def run(probe, folder, seed, output, refine_from=None, *, limit_recovery_stretch
 
     start = poses(fields)
     rest_length = np.linalg.norm(rest[u] - rest[v], axis=1)
-    cap = np.maximum(rest_length + 4., np.maximum(4., 3. * np.maximum(rest_length, .25)))
-    edge_gap = np.linalg.norm(start[:, u] - start[:, v], axis=-1) - cap
+    cap = judge_edge_cap(m, rest_length)
+    start_length = np.linalg.norm(start[:, u] - start[:, v], axis=-1)
+    if trial_cap is not None:
+        cap = np.asarray(trial_cap, dtype=float)
+        if cap.shape != start_length.shape or not np.isfinite(cap).all() or np.any(cap < 0.):
+            raise ValueError("Trial cap must give a finite nonnegative limit for each pose and edge")
+    cap_by_pose = np.broadcast_to(cap, start_length.shape)
+    initial_envelope = stretch_envelope(start_length, cap)
+    edge_gap = start_length - cap
     failed_edges = (edge_gap > 0.).any(axis=0)
     patch = patch_mask(u, v, failed_edges, locked, groups)
     if repair_pose:
@@ -427,7 +459,7 @@ def run(probe, folder, seed, output, refine_from=None, *, limit_recovery_stretch
     current = start + (basis @ x).reshape(start.shape)
     contexts = []
     material = samples[sample_ok]
-    for p, posed, warm_pose in zip(schedule, start, current):
+    for p, posed, warm_pose, pose_cap in zip(schedule, start, current, cap_by_pose):
         surface = m.prepare_body_surface(body.base_verts + stack(
             body.body_eval_deltas, p["weights"], body.base_verts), body.base_tri_arr)
         endpoint = p["pose_key"] in ("BustierXL@1", "PlusOnBaphomet@1")
@@ -442,7 +474,7 @@ def run(probe, folder, seed, output, refine_from=None, *, limit_recovery_stretch
             pose_samples = vstack((material, extra), format="csr")
             pose_z = np.r_[sample_z, extra @ z]
         ctx = PoseWitnesses(m, surface, rest_surface, rest, tris, pose_samples, pose_z,
-                            oracle, scoring, posed, u, v, cap)
+                            oracle, scoring, posed, u, v, pose_cap)
         # Preserve the seed floor. Give the two diagnosed contacts a small buffer.
         q, _ = ctx.forward(posed)
         ctx.target = np.minimum(q["signed_dist"], .003 if dense else -ctx.eps)
@@ -469,21 +501,25 @@ def run(probe, folder, seed, output, refine_from=None, *, limit_recovery_stretch
 
     ref_scores = judge(start)
     recovery_faces = tris[valid & patch[tris].any(axis=1)]
-    nonlinear_recovery = rotation_recovery or recovery_contact_check or active_clearance
+    nonlinear_recovery = rotation_recovery or recovery_contact_check or active_clearance or trial_check is not None
     accepted_scores = ref_scores
 
     def checked_step(step, before, records, factors=(1., .5, .25, .125, .0625)):
         # The length envelope permits an existing excess but forbids making it worse.
         length = np.linalg.norm(before[:, u] - before[:, v], axis=2)
-        envelope = np.maximum(length, cap)
+        envelope = stretch_envelope(length, cap, initial_envelope)
         delta = (basis @ step).reshape(start.shape)
         for factor in factors:
             posed = before + factor * delta
             growth = float((np.linalg.norm(posed[:, u] - posed[:, v], axis=2) - envelope).max())
-            record = dict(factor=factor, envelope_growth=growth)
+            record = dict(factor=factor, envelope_growth=growth if np.isfinite(growth) else None)
             records.append(record)
-            if growth > 2e-6:
+            if not growth <= 0.:
                 continue
+            if trial_check is not None:
+                record["trial_check_pass"] = bool(trial_check(posed))
+                if not record["trial_check_pass"]:
+                    continue
             scores = judge(posed)
             record["contact"] = {k: sum(b[k] for b in scores) for k in RECOVERY_CONTACT_KEYS}
             record["max_penetration"] = max(b["pen_max"] for b in scores)
@@ -510,6 +546,8 @@ def run(probe, folder, seed, output, refine_from=None, *, limit_recovery_stretch
                                 local_recovery_step=local_recovery_step, judge_contact_target=judge_contact_target,
                                 dense_endpoints=dense_endpoints,
                                 contact_eps=contexts[0].eps), trials=[])
+    if trial_mode:
+        report["trial_only"] = True
     if source_start is not None:
         report["seed"] = "source_refit_supported_pre_stress"
     if nonlinear_recovery:
@@ -540,7 +578,7 @@ def run(probe, folder, seed, output, refine_from=None, *, limit_recovery_stretch
     edge_cuts, edge_rhs = [], []
     for i in range(steps + 1):
         contact_blocks, contact_gaps, edge_blocks, edge_gaps, violations = [], [], [], [], []
-        for ctx, posed in zip(contexts, current):
+        for ctx, posed, pose_cap in zip(contexts, current, cap_by_pose):
             rows, gaps, _, info = ctx.build(posed, pose_ids, posed)
             contact_blocks.append(vstack(rows[:2], format="csr"))
             contact_gaps.extend(gaps[:2])
@@ -548,12 +586,12 @@ def run(probe, folder, seed, output, refine_from=None, *, limit_recovery_stretch
             # Every edge reachable by the patch is included near the ceiling.
             vec = posed[u[touched_edges]] - posed[v[touched_edges]]
             length = np.linalg.norm(vec, axis=1)
-            use = (length > cap[touched_edges] - 2. * np.sqrt(3.) * step_box)
+            use = (length > pose_cap[touched_edges] - 2. * np.sqrt(3.) * step_box)
             e = touched_edges[use]
             normals = vec[use] / np.maximum(length[use, None], 1e-12)
             edge_blocks.append(projected_rows(np.c_[pose_ids[u[e]], pose_ids[v[e]]],
                                               np.c_[normals, -normals], posed.size))
-            edge_gaps.extend(length[use] - cap[e] + edge_margin)
+            edge_gaps.extend(length[use] - pose_cap[e] + edge_margin)
         max_edge = max(x["max_edge"] for x in violations)
         contact_hits = sum(x["forward_count"] + x["reverse_count"] for x in violations)
         travel = peak_and_rms(current - start)
@@ -563,8 +601,11 @@ def run(probe, folder, seed, output, refine_from=None, *, limit_recovery_stretch
         report["trials"].append(row)
         if trace_checkpoints or save_checkpoints:
             checkpoint(f"update_{i:02d}" if i <= recovery_steps else f"shape_{i:02d}", x)
-        if i and (not automatic or i >= recovery_steps):
-            options.append((x.copy(), row))
+        if (i and (not automatic or i >= recovery_steps)) or (not i and include_initial):
+            if trial_check is not None:
+                row["trial_check_pass"] = bool(trial_check(current))
+            if row.get("trial_check_pass", True):
+                options.append((x.copy(), row))
         if i >= steps or (max_edge <= 0 and contact_hits == 0):
             break
         if i < recovery_steps:
@@ -587,7 +628,7 @@ def run(probe, folder, seed, output, refine_from=None, *, limit_recovery_stretch
                 def propose():
                     return stretch_limited_step(
                         basis, current, u, v, cap, contact, gaps, step_box, local_roots=local_roots,
-                        shape_gradient=shape_gradient, clearance=planes)
+                        shape_gradient=shape_gradient, clearance=planes, initial_envelope=initial_envelope)
 
                 trial, info = propose()
                 if trial is not None and i + 1 in (preserve_faces_at, soft_geometry_at):
@@ -600,7 +641,8 @@ def run(probe, folder, seed, output, refine_from=None, *, limit_recovery_stretch
                         trial, info = stretch_limited_step(
                             basis, current, u, v, cap, contact, gaps, step_box,
                             local_roots=local_roots, preservation=(face_rows, face_limits),
-                            soft_reference=trial if i + 1 == soft_geometry_at else None)
+                            soft_reference=trial if i + 1 == soft_geometry_at else None,
+                            initial_envelope=initial_envelope)
                 row["stretch_step"] = info
                 if nonlinear_recovery and trial is not None:
                     row["nonlinear_checks"] = []
@@ -662,7 +704,7 @@ def run(probe, folder, seed, output, refine_from=None, *, limit_recovery_stretch
                 contact = block_diag(contact_blocks, format="csr")
                 extra, info = stretch_limited_step(
                     basis, current, u, v, cap, contact, np.concatenate(contact_gaps),
-                    step_box, local_roots=local_roots)
+                    step_box, local_roots=local_roots, initial_envelope=initial_envelope)
                 report["extra_recovery_branch"] = info
                 if extra is not None:
                     checkpoint("extra_recovery", x + extra)
@@ -724,6 +766,16 @@ def run(probe, folder, seed, output, refine_from=None, *, limit_recovery_stretch
                                          for n in names),
                       new_support_rows=sum(int((np.any(decoded[n] != 0, axis=1)
                                                 & ~np.any(fields[n] != 0, axis=1)).sum()) for n in names))
+        if trial_mode:
+            lengths = np.linalg.norm(posed[:, u] - posed[:, v], axis=-1)
+            report["fixed_fields_exact"] = (set(decoded) == set(fields) and all(
+                np.array_equal(decoded[name], fields[name]) for name in fields if name not in names))
+            report["decoded_trial_check_pass"] = trial_check is None or bool(trial_check(posed))
+            report["decoded_trial_envelope_pass"] = bool(np.all(lengths <= initial_envelope))
+            report["decoded_scores"] = dict(zip((p["pose_key"] for p in schedule), scores))
+            report["seconds"] = perf_counter() - started
+            output.write_text(json.dumps(report, indent=2, allow_nan=False), encoding="utf-8")
+            return report
         contact_keys = ("pen_confirmed", "pen_tris", "body_poke")
         geometry_keys = ("spike_verts", "fold_tris", "crush", "smear", "float_n", "mid_cross")
         for p, seed_score, score, before, after in zip(schedule, ref_scores, scores, start, posed):
@@ -751,6 +803,10 @@ def run(probe, folder, seed, output, refine_from=None, *, limit_recovery_stretch
                             replacement_start=fields if automatic else None))
         if automatic and recovery is not None:
             report["shape_travel_from_recovery"] = dict(zip(("peak", "rms"), peak_and_rms(posed - recovery)))
+    if trial_mode:
+        report["seconds"] = perf_counter() - started
+        output.write_text(json.dumps(report, indent=2, allow_nan=False), encoding="utf-8")
+        return report
     report["clearance_stretch_pass"] = bool(report["panels"]) and all(
         not (p["over_4"] or p["contact_poses"]) for p in report["panels"].values())
     report["joint_pass"] = (report["clearance_stretch_pass"] and report["fixed_fields_exact"]

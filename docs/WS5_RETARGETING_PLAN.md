@@ -664,7 +664,7 @@ Only `PlusOnBaphomet@1` exceeded 4u and had contact. Five individual sliders reg
 
 **Synthetic review and transfer.** [Guarded curvature](WS5_EXPERIMENT_HISTORY.md#synthetic-edge-shortening-and-curvature-review) shortened the synthetic edge while retaining 92.44% of the Winter triangle area. The [cached Gorget trial](WS5_EXPERIMENT_HISTORY.md#guarded-gorget-edge-penalty) shortened both tip edges, but adjacent edge growth, new defects and a slider regression prevent visual review.
 
-**Next decision.** [Sharp dihedral guard](WS5_EXPERIMENT_HISTORY.md#sharp-dihedral-guard) prevented 73 threshold crossings seen in the area-only result but retained displacement-triggered flags on already-sharp hinges. The guarded proposal still fails the identity gate. Compare both saved proposals with the severity evaluator before adding another objective or requesting a new visual comparison. Preserve tip freeze and release gates.
+**Four-shape trial closed.** [The consolidated transfer trial](WS5_EXPERIMENT_HISTORY.md#consolidated-transfer-trial) passed the Nordic control and rejected all three replacement proposals. Close this solver direction under the approved stop-loss. Retain H9b and continue source-level triage.
 
 ### 6. Verify the exported result
 
@@ -673,6 +673,14 @@ Check decoded OSD on 27 guards, 20 midpoints, 40 quarter-points and individual c
 ### 7. Validate native output and visual quality
 
 **First visual milestone.** On Gorget, preserve P18j's owner-confirmed Plus clearance and demonstrate materially improved Winter center-panel proportions, rivets and lower tips at the same camera and load. Record H9b, P18j and candidate measurements. If the shared formulation cannot achieve that with the current protections, stop expanding the rewrite. On success continue to Cloak-main and the two armor canaries through the source decisions above. Use the P20 controls, Compare v2, pack sweep and owner visual approval before adoption.
+
+## Consolidated transfer trial
+
+Test whether shape-agnostic coupled clearance recovery transfers from Gorget to Cloak-main. Use Nordic S2 as the unchanged control and Blades T4 as the authored-stretch control. Start with the 27 guards, add interpolated poses that fail geometric checks in one bounded retry, then independently score the decoded OSD on all 87 poses. Recovery uses the existing ARAP and bending gradient and exact backtracking with the area-retention and smooth-rest crease checks. This trial measures clearance and safety before any standalone Frank–Wolfe restoration.
+
+Use H9b for individual-slider and localized severity comparisons. Reject new per-pose contact or spikes, protected-field drift, new area or orientation failures, anisotropy increases over 1.0, and float-excess increases over 0.10u. Report regular and small faces separately. Apply the experimental authored-aware edge ceiling per edge and pose. Report full Judge counts alongside locked, floor, unsupported and pose-active contact counts. Pose-active support is evidence of permitted motion. It does not establish that all active contacts can be solved.
+
+The solve worker has a 600-second wall-clock cap. Record audit time separately. Use only proposals that pass the cached gates for owner review. Proceed toward canary calibration only if both target shapes improve and the clean control retains its original fields. Keep Judge 1.4, H9b and the production release gates frozen.
 
 ## Alternative paths and research basis
 

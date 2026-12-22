@@ -2149,3 +2149,28 @@ $out="$root/gorget_crease_guard_$(Get-Date -Format yyyyMMdd_HHmmss_fff)"
 Write-Output $out
 python -X utf8 tools/ws5_gorget_area_guard.py "$root/ws5_probe_20261220_004511_939_p34188" "$root/ws5_retarget_auto/gorget_trim_extent/tip_532_0.3125.osd" --crease --verify-zaps --output $out
 ```
+
+### Consolidated transfer trial
+
+The approved four-shape cached trial uses a shared clearance path with checks for area retention, orientation and sharp creases. The decoded audit reports localized severity against H9b and keeps source blockers visible. It preserves the production release gates and the per-shape fallback.
+
+Batch `ws5_transfer_20261222_021824_960`. The clean-control bypass initially missed the established floor exception and produced a rejected rebuild. After correcting the bypass, the Nordic S2 control retained its exact H9b fields and reproduced the cached guard scores. Its 87-pose audit retained two floor confirmations and four floor triangles, with no pokes or spikes. All 343 tests and the diff check passed.
+
+Gorget and Blades T4 both selected iteration zero. Gorget's 87-pose body-poke count rose from 457 to 1,826 against H9b, with 185 edge occurrences beyond even the authored-aware ceiling and three slider regressions. Blades T4 measured 6,738 over-limit authored-and-fixed edge occurrences on the 27 guards across the whole shape. The older 875 count is restricted to the protected authored-source subset. The decoded Blades proposal exceeded its authored-aware ceiling on 22,101 edge occurrences across 87 poses. Its solve took 480s and used 10.32 GB peak RSS. No standalone restoration or native preview is warranted by these results.
+
+Cloak-main also selected iteration zero. On the archived zap selection its 87-pose body pokes rose from 721 to 3,191. Floor, locked and unsupported face counts were static at 258, 825 and 12 respectively. Pose-active penetrating triangle occurrences rose from 2,419 to 10,364. The previous 132 locked hits refer to the different source-recovery artifact. Its solve used 223s and 5.54 GB peak RSS. Gorget used 164s and 3.35 GB. Cached audits took 49s for Nordic, 183s for Gorget, 156s for Cloak-main and 332s for Blades. The solve stop-loss passed on time and failed to transfer. Keep H9b and pivot to source-level triage with owner Outfit Studio review for future repairs. No canary calibration, native export or confirmation is due from this batch.
+
+Use a fresh batch directory for reproduction. Cloak-main uses the archived zap selection. The other captures verify the live selection against their archived input where needed.
+
+```powershell
+$root = '.dv_bench/runs'
+$batch = "$root/ws5_transfer_$(Get-Date -Format yyyyMMdd_HHmmss_fff)"
+$trim = "$root/ws5_retarget_auto/gorget_trim_extent/tip_532_0.3125.osd"
+python -X utf8 tools/ws5_retarget_pipeline.py "$root/ws5_probe_20261220_004701_929_p13688" --output "$batch/nordic_s2"
+python -X utf8 tools/ws5_retarget_pipeline.py "$root/ws5_probe_20261220_051916_767_p34260" --output "$batch/blades_t4"
+python -X utf8 tools/ws5_retarget_pipeline.py "$root/ws5_probe_20261220_004511_939_p34188" --reference $trim --output "$batch/gorget"
+python -X utf8 tools/ws5_retarget_pipeline.py "$root/ws5_probe_20261220_004318_654_p10968" --archived-selection --output "$batch/cloak_main"
+Get-ChildItem -LiteralPath $batch -Filter screening.json -File -Recurse | ForEach-Object {
+    Get-Content -Raw -LiteralPath $_.FullName | ConvertFrom-Json | Select-Object capture,status,reasons
+}
+```
