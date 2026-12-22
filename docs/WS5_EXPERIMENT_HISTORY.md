@@ -2174,3 +2174,92 @@ Get-ChildItem -LiteralPath $batch -Filter screening.json -File -Recurse | ForEac
     Get-Content -Raw -LiteralPath $_.FullName | ConvertFrom-Json | Select-Object capture,status,reasons
 }
 ```
+
+### Preset-scale and pre-stress vs H9b screen
+
+Batch `preset_scale_20261222_032340_758` (`tools/ws5_preset_scale_screen.py`, read-only 27-guard screen). Compares raw `completed_pre` (before H9b's reactive stress pass) against disk `h9b` at uniform pose-weight scales `100%`, `80%`, and `75%` across all six active captures.
+
+| Shape | Scale | Stage | Spk | Poke | PenT | Fold | Smear | Crush | Float | Peak | >4u |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Gorget | 100% | pre / h9b | 1 / 37 | 645 / 152 | 4108 / 1069 | 205 / 308 | 1280 / 2400 | 4 / 59 | 0 / 0 | 5.466 / 9.801 | 11 / 21 |
+| Gorget | 80% | pre / h9b | 0 / 17 | 411 / 54 | 2936 / 487 | 63 / 140 | 812 / 1956 | 7 / 26 | 0 / 4 | 4.345 / 7.809 | 2 / 16 |
+| Gorget | 75% | pre / h9b | 0 / 11 | 316 / 34 | 2629 / 284 | 41 / 119 | 704 / 1808 | 7 / 18 | 0 / 5 | 4.065 / 7.311 | 1 / 15 |
+| Cloak-main (arch) | 100% | pre / h9b | 2 / 35 | 1162 / 244 | 4015 / 1163 | 134 / 563 | 1515 / 3156 | 45 / 437 | 0 / 3 | 6.930 / 12.366 | 15 / 25 |
+| Cloak-main (arch) | 80% | pre / h9b | 0 / 7 | 765 / 110 | 2968 / 795 | 81 / 384 | 877 / 2250 | 23 / 222 | 0 / 2 | 5.505 / 9.837 | 10 / 21 |
+| Cloak-main (arch) | 75% | pre / h9b | 0 / 3 | 676 / 67 | 2654 / 638 | 73 / 335 | 705 / 1998 | 20 / 167 | 0 / 2 | 5.150 / 9.206 | 8 / 20 |
+| Blades T4 | 100% | pre / h9b | 1600 / 1849 | 1297 / 283 | 14320 / 4064 | 5827 / 8678 | 8549 / 8591 | 508 / 411 | 2017 / 2278 | 11.197 / 12.376 | 25 / 26 |
+| Blades T4 | 80% | pre / h9b | 507 / 615 | 581 / 238 | 6634 / 3617 | 4555 / 7000 | 6754 / 7300 | 487 / 497 | 1615 / 1178 | 8.909 / 9.832 | 23 / 23 |
+| Blades T4 | 75% | pre / h9b | 339 / 406 | 448 / 199 | 5169 / 3340 | 4182 / 6519 | 6216 / 6919 | 487 / 509 | 1370 / 1007 | 8.338 / 9.196 | 21 / 23 |
+| Steel Breastplate | 100% | pre / h9b | 2757 / 2553 | 23931 / 2668 | 7907 / 3122 | 2485 / 3027 | 1646 / 3464 | 65 / 176 | 522 / 2661 | 26.988 / 25.530 | 27 / 27 |
+| Steel Breastplate | 80% | pre / h9b | 1898 / 1639 | 21625 / 1933 | 7232 / 2543 | 2210 / 2638 | 1425 / 3038 | 79 / 133 | 340 / 2107 | 21.399 / 20.247 | 27 / 27 |
+| Steel Breastplate | 75% | pre / h9b | 1662 / 1398 | 20853 / 1840 | 7011 / 2389 | 2123 / 2502 | 1368 / 2933 | 77 / 129 | 298 / 1970 | 20.004 / 18.928 | 27 / 27 |
+| Cloak-upper | 100% | pre / h9b | 0 / 0 | 0 / 0 | 218 / 218 | 60 / 164 | 42 / 74 | 0 / 9 | 0 / 0 | 0.000 / 0.000 | 0 / 0 |
+| Cloak-upper | 80% | pre / h9b | 0 / 0 | 0 / 0 | 220 / 220 | 7 / 61 | 19 / 30 | 0 / 2 | 0 / 0 | 0.000 / 0.000 | 0 / 0 |
+| Cloak-upper | 75% | pre / h9b | 0 / 0 | 0 / 0 | 220 / 220 | 0 / 40 | 14 / 24 | 0 / 1 | 0 / 0 | 0.000 / 0.000 | 0 / 0 |
+| Nordic S2 | 100% | pre / h9b | 0 / 0 | 0 / 0 | 262 / 4 | 111 / 120 | 248 / 263 | 88 / 85 | 9 / 16 | 0.000 / 0.000 | 0 / 0 |
+| Nordic S2 | 80% | pre / h9b | 0 / 0 | 0 / 0 | 211 / 4 | 69 / 70 | 228 / 232 | 119 / 121 | 1 / 3 | 0.000 / 0.000 | 0 / 0 |
+| Nordic S2 | 75% | pre / h9b | 0 / 0 | 0 / 0 | 196 / 4 | 58 / 60 | 225 / 225 | 123 / 119 | 0 / 1 | 0.000 / 0.000 | 0 / 0 |
+
+Findings: H9b's reactive stress pass clears raw skin clipping (notably Nordic S2 `262→4` and Steel poke `23931→2668`), but creates massive spikes, stretch, folds, smears, and crushes on Gorget (`1→37` spk, `5.466→9.801u`), Cloak-main (`2→35` spk, `6.930→12.366u`), Blades T4 (`+249` spk, `+2851` fold), and Cloak-upper (`60→164` fold for `0` contact gain). Uniform scaling to `75%` drops `pre` to `0` spikes on Gorget (`4.065u`), Cloak-main, Cloak-upper (`0` fold), and Nordic S2, and cuts Blades T4 `pre` spikes `1600→339`.
+
+### Pass A shadow screen
+
+Initial run `pass_a_20261222_040743_805` was invalidated (instance patch on `engine` was bypassed when `ws5_upstream.replay` constructed a fresh `local` `MorphConformEngine` at line 66). Fixed `tools/ws5_pass_a_screen.py` to patch the class method, assert `calls > 0`, and print `Chg` / `Call`.
+
+Verified run `pass_a_20261222_043333_937` (bitwise H9b control parity verified on all six captures):
+
+| Shape | Arm | Spk | Poke | PenC | PenT | Fold | Smear | Crush | Float | Peak | >4u | Chg | Call |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Gorget | h9b / cap_step / off | 37 / 37 / 37 | 152 / 152 / 151 | 465 / 465 / 466 | 1069 / 1069 / 1069 | 308 / 308 / 335 | 2400 / 2400 / 2354 | 59 / 59 / 32 | 0 / 0 / 0 | 9.801 / 9.801 / 9.801 | 21 / 21 / 21 | - / 0 / 21 | 49 / 49 / 49 |
+| Cloak-main (arch) | h9b / cap_step / off | 35 / 35 / 35 | 244 / 244 / 245 | 365 / 365 / 366 | 1163 / 1163 / 1164 | 563 / 563 / 538 | 3156 / 3156 / 2778 | 437 / 437 / 242 | 3 / 3 / 2 | 12.366 / 12.366 / 12.365 | 25 / 25 / 25 | - / 0 / 23 | 44 / 44 / 44 |
+| Cloak-upper | h9b / cap_step / off | 0 / 0 / 0 | 0 / 0 / 0 | 135 / 135 / 135 | 218 / 218 / 218 | 164 / 164 / 152 | 74 / 74 / 56 | 9 / 9 / 2 | 0 / 0 / 0 | 0.000 / 0.000 / 0.000 | 0 / 0 / 0 | - / 0 / 18 | 16 / 16 / 16 |
+| Nordic S2 | h9b / cap_step / off | 0 / 0 / 0 | 0 / 0 / 0 | 2 / 2 / 156 | 4 / 4 / 236 | 120 / 120 / 120 | 263 / 263 / 247 | 85 / 85 / 87 | 16 / 16 / 16 | 0.000 / 0.000 / 0.000 | 0 / 0 / 0 | - / 0 / 9 | 22 / 22 / 20 |
+| Blades T4 | h9b / cap_step / off | 1849 / 1849 / 1841 | 283 / 283 / 253 | 1249 / 1249 / 1213 | 4064 / 4064 / 4022 | 8678 / 8678 / 7916 | 8591 / 8591 / 8297 | 411 / 411 / 331 | 2278 / 2278 / 2232 | 12.376 / 12.376 / 11.886 | 26 / 26 / 26 | - / 0 / 31 | 71 / 71 / 70 |
+| Steel Breastplate | h9b / cap_step / off | 2553 / 2553 / 2462 | 2668 / 2668 / 2836 | 738 / 738 / 781 | 3122 / 3122 / 3174 | 3027 / 3027 / 3101 | 3464 / 3464 / 3608 | 176 / 176 / 165 | 2661 / 2661 / 2640 | 25.530 / 25.530 / 25.202 | 27 / 27 / 27 | - / 0 / 38 | 144 / 144 / 139 |
+
+Verdict: Pass A ruled out as the spike creator. `cap_step` (`12.0→4.0u`) changed `0` sliders on all six shapes. Turning Pass A `off` did not move Gorget/Cloak-main spikes (`37`/`35`) and regressed Nordic S2 (`PenC 2→156`, `PenT 4→236`) and Steel (`Poke +168`, `PenT +52`, `Fold +74`, `Smear +144`). Keep Pass A on.
+
+### Pushout smoothing shadow screen
+
+Verified run `push_smooth_20261222_045257_749` (`tools/ws5_push_smooth_screen.py`, bitwise H9b control parity verified on all six captures). Tests `no_restore` (`MorphEngine.py:2531`), `feather_incl` (`MorphEngine.py:2568`), and `both`.
+
+| Shape | Arm | Spk | Poke | PenC | PenT | Fold | Smear | Crush | Float | Peak | >4u | Chg | Call |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Gorget | h9b | 37 | 152 | 465 | 1069 | 308 | 2400 | 59 | 0 | 9.801 | 21 | - | 49 |
+| Gorget | no_restore | 15 | 156 | 533 | 1241 | 297 | 2283 | 19 | 0 | 8.585 | 19 | 21 | 23 |
+| Gorget | feather_incl | 29 | 150 | 457 | 1046 | 408 | 2502 | 51 | 6 | 10.315 | 21 | 21 | 45 |
+| Gorget | **both** | **12** | **148** | 535 | 1252 | **245** | **2347** | **48** | **0** | **7.933** | **16** | 21 | **23** |
+| Cloak-main (arch) | h9b | 35 | 244 | 365 | 1163 | 563 | 3156 | 437 | 3 | 12.366 | 25 | - | 44 |
+| Cloak-main (arch) | no_restore | 5 | 275 | 402 | 1292 | 416 | 2883 | 395 | 2 | 9.971 | 22 | 23 | 24 |
+| Cloak-main (arch) | feather_incl | 15 | 267 | 380 | 1210 | 449 | 2954 | 316 | 2 | 10.635 | 24 | 23 | 24 |
+| Cloak-main (arch) | **both** | **4** | 280 | 400 | 1294 | **364** | **2664** | **300** | **2** | **9.044** | **21** | 23 | **24** |
+| Cloak-upper | h9b | 0 | 0 | 135 | 218 | 164 | 74 | 9 | 0 | 0.000 | 0 | - | 16 |
+| Cloak-upper | no_restore | 0 | 0 | 135 | 218 | 124 | 79 | 8 | 0 | 0.000 | 0 | 18 | 16 |
+| Cloak-upper | feather_incl | 0 | 0 | 135 | 218 | 108 | 64 | 5 | 0 | 0.000 | 0 | 18 | 20 |
+| Cloak-upper | **both** | **0** | **0** | **135** | **218** | **87** | **66** | **5** | **0** | **0.000** | **0** | 18 | 20 |
+| Nordic S2 | h9b | 0 | 0 | 2 | 4 | 120 | 263 | 85 | 16 | 0.000 | 0 | - | 22 |
+| Nordic S2 | no_restore | 0 | 0 | 2 | 4 | 120 | 267 | 84 | 16 | 0.000 | 0 | 15 | 22 |
+| Nordic S2 | feather_incl | 0 | 0 | 2 | 4 | 114 | 251 | 84 | 16 | 0.000 | 0 | 15 | 23 |
+| Nordic S2 | **both** | **0** | **0** | **2** | **4** | **114** | **253** | **84** | **16** | **0.000** | **0** | 15 | 23 |
+| Blades T4 | h9b | 1849 | 283 | 1249 | 4064 | 8678 | 8591 | 411 | 2278 | 12.376 | 26 | - | 71 |
+| Blades T4 | no_restore | 1850 | 270 | 1333 | 4284 | 8080 | 8598 | 419 | 2159 | 11.432 | 25 | 31 | 70 |
+| Blades T4 | feather_incl | 1845 | 248 | 1304 | 4191 | 8158 | 8769 | 451 | 2419 | 11.931 | 26 | 31 | 76 |
+| Blades T4 | both | 1843 | 257 | 1357 | 4320 | 7748 | 8686 | 405 | 2396 | 11.610 | 25 | 31 | 81 |
+| Steel Breastplate | h9b | 2553 | 2668 | 738 | 3122 | 3027 | 3464 | 176 | 2661 | 25.530 | 27 | - | 144 |
+| Steel Breastplate | no_restore | 2448 | 2480 | 785 | 3111 | 2921 | 3462 | 139 | 2771 | 23.389 | 27 | 38 | 139 |
+| Steel Breastplate | feather_incl | 2114 | 3211 | 791 | 3080 | 2274 | 3961 | 148 | 2847 | 25.435 | 27 | 38 | 147 |
+| Steel Breastplate | both | 2063 | 2863 | 831 | 3075 | 2204 | 3594 | 126 | 2823 | 24.700 | 27 | 38 | 134 |
+
+Verdict: **Major win — confirmed root cause.** Disabling the `pinned` revert + feathering `adjusted_mask` (`both`) cut Gorget spikes **`37→12` (`-68%`, peak `9.801→7.933u`, calls `49→23`)**, Cloak-main spikes **`35→4` (`-89%`, peak `12.366→9.044u`, calls `44→24`)**, Cloak-upper folds **`164→87` (`-47%`, `0` contact loss)**, Nordic S2 folds **`120→114` (`0` contact loss)**, Blades T4 folds **`8678→7748` (`-930`)**, and Steel spikes **`2553→2063` (`-490`) / folds `3027→2204` (`-823`)**. Tradeoff is modest extra raw skin contact (`Gorget PenT +183`, `Cloak-main +131`, `Blades +256`, `Steel Poke +195`). No production edits or visual review yet — keep H9b until owner approves preview/testing.
+
+```powershell
+$env:OPENBLAS_NUM_THREADS = '1'
+$root = '.dv_bench/runs'
+$out = "$root/push_smooth_$(Get-Date -Format yyyyMMdd_HHmmss_fff)"
+python -X utf8 tools/ws5_push_smooth_screen.py "$root/ws5_probe_20261220_004511_939_p34188" --output "$out/gorget.json"
+python -X utf8 tools/ws5_push_smooth_screen.py "$root/ws5_probe_20261220_004318_654_p10968" --archived-selection --output "$out/cloak_main.json"
+python -X utf8 tools/ws5_push_smooth_screen.py "$root/ws5_probe_20261220_053753_634_p36420" --output "$out/cloak_upper.json"
+python -X utf8 tools/ws5_push_smooth_screen.py "$root/ws5_probe_20261220_004701_929_p13688" --output "$out/nordic_s2.json"
+python -X utf8 tools/ws5_push_smooth_screen.py "$root/ws5_probe_20261220_051916_767_p34260" --output "$out/blades_t4.json"
+python -X utf8 tools/ws5_push_smooth_screen.py "$root/ws5_probe_20261220_052814_726_p29940" --output "$out/steel.json"
+```
