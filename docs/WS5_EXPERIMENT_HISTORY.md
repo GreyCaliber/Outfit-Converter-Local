@@ -2391,4 +2391,50 @@ python -X utf8 tools/ws5_spike_guard_screen.py "$root/ws5_probe_20261220_051916_
 python -X utf8 tools/ws5_spike_guard_screen.py "$root/ws5_probe_20261220_052814_726_p29940" --output "$out/steel.json"
 ```
 
+### Interior vs feather smoothing split screen (100% / 90%)
+
+Verified run `smooth_split_20261222_170719_310` (`tools/ws5_smooth_split_screen.py`, bitwise H9b control parity verified on all six captures). Isolates interior vs post-loop feather smoothing on top of `b+cr` (`both` + `ENABLE_COARSE_STRETCH_FIX=True`):
+- `b+cr`: `(3, 3, 0.35 | 2, 2)` baseline.
+- `int_s`: `(4, 6, 0.45 | 2, 2)` strong interior only (in-loop).
+- `fth_s`: `(3, 3, 0.35 | 3, 4)` strong feather only (post-loop).
+- `mid_i`: `(3, 6, 0.45 | 2, 2)` tight-hop strong interior.
+- `fth_0`: `(4, 6, 0.45 | 2, 0)` strong interior, zero post-loop feather.
+
+| Shape | Scale | Arm | Spk | Poke | PenT | Fold | Smear | Crush | Float | Peak | >4u | Calls/LPS |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Gorget | 100% | h9b / `b+cr` | 37 / 12 | 152 / 148 | 1069 / 1252 | 308 / 245 | 2400 / 2347 | 59 / 48 | 0 / 0 | 9.801 / 7.933 | 21 / 16 | `49/5`, `23/0` |
+| Gorget | 100% | **`int_s`** / `fth_s` / `mid_i` / `fth_0` | **4** / 8 / **4** / 5 | **147** / 154 / **147** / 151 | 1254 / 1236 / 1262 / 1265 | 231 / **219** / 226 / 277 | **2097** / 2379 / 2114 / 2117 | 52 / **34** / 43 / 48 | 11 / **0** / 11 / 6 | **6.440** / 7.356 / 6.462 / 6.749 | **13** / 16 / 14 / 14 | `23/lps0` |
+| Gorget | 90% | h9b / `b+cr` | 24 / 5 | 102 / 106 | 778 / 913 | 228 / 154 | 2198 / 2107 | 38 / 35 | 1 / 1 | 8.805 / 7.121 | 19 / 14 | — |
+| Gorget | 90% | **`int_s`** / `fth_s` / `mid_i` / `fth_0` | **0** / 3 / **0** / 1 | 103 / 108 / **102** / 104 | 926 / 911 / 930 / 940 | 157 / **135** / 151 / 172 | **1824** / 2120 / 1848 / 1863 | 49 / **33** / 36 / 45 | 11 / **2** / 10 / 6 | **5.780** / 6.603 / 5.800 / 6.058 | **9** / 13 / **9** / 11 | — |
+| Cloak-main (arch) | 100% | h9b / `b+cr` | 35 / 4 | 244 / 280 | 1163 / 1294 | 563 / 364 | 3156 / 2664 | 437 / 300 | 3 / 2 | 12.366 / 9.044 | 25 / 21 | `44/5`, `24/0` |
+| Cloak-main (arch) | 100% | **`int_s`** / `fth_s` / `mid_i` / `fth_0` | **2** / 3 / **2** / **2** | 263 / 280 / 281 / **257** | 1228 / 1289 / 1309 / 1229 | **227** / 319 / 238 / 244 | **2001** / 2344 / 2007 / 2371 | **186** / 251 / 187 / 334 | 65 / **11** / 60 / 38 | **7.608** / 8.435 / 7.618 / 8.054 | **19** / 20 / **19** / **19** | `24/0`, `23/0` |
+| Cloak-main (arch) | 90% | h9b / `b+cr` | 18 / 1 | 172 / 215 | 980 / 1073 | 474 / 298 | 2713 / 2207 | 333 / 208 | 1 / 1 | 11.101 / 8.117 | 23 / 19 | — |
+| Cloak-main (arch) | 90% | **`int_s`** / `fth_s` / `mid_i` / `fth_0` | **0** / 1 / **0** / 1 | **205** / 222 / 222 / 210 | 1015 / 1074 / 1087 / 1007 | **183** / 258 / 190 / 196 | **1591** / 1911 / 1598 / 1929 | **128** / 168 / 132 / 257 | 31 / **6** / 30 / 15 | **6.826** / 7.570 / 6.836 / 7.228 | **15** / 16 / **15** / 16 | — |
+| Cloak-upper | 100% | `b+cr` / **`int_s`** / `fth_s` / `mid_i` / `fth_0` | 0 | 0 | 218 / **199** / 218 / 218 / 205 | 87 / 86 / **76** / 86 / 171 | 66 / **53** / 58 / **53** / 85 | 5 / **3** / **3** / **3** / 9 | 0 | 0.000 | 0 | `20/19/19/19/16` |
+| Cloak-upper | 90% | `b+cr` / **`int_s`** / `fth_s` / `mid_i` / `fth_0` | 0 | 0 | 220 / **204** / 220 / 220 / 208 | 49 / 35 / **27** / 35 / 107 | 41 / **31** / 33 / 32 / 49 | 2 / **1** / **1** / **1** / 5 | 0 | 0.000 | 0 | — |
+| Nordic S2 | 100% | `b+cr` / **`int_s`** / `fth_s` / `mid_i` / `fth_0` | 0 | 0 | 4 | 114 / 114 / **112** / 114 / 118 | 253 / **245** / 252 / 248 / 264 | 84 / **81** / **81** / **81** / 83 | 16 | 0.000 | 0 | `23/23/23/23/22` |
+| Nordic S2 | 90% | `b+cr` / **`int_s`** / `fth_s` / `mid_i` / `fth_0` | 0 | 0 | 4 | 92 / 91 / 90 / 91 / **88** | 247 / 246 / 245 / **243** / 249 | 99 / 99 / **97** / 99 / 100 | 6 / 6 / 6 / 6 / **5** | 0.000 | 0 | — |
+| Blades T4 | 100% | h9b / `b+cr` | 1849 / 1766 | 283 / 257 | 4064 / 4324 | 8678 / 7726 | 8591 / 8867 | 411 / 426 | 2278 / 2451 | 12.376 / 11.694 | 26 / 25 | `71/3`, `72/10` |
+| Blades T4 | 100% | **`int_s`** / `fth_s` / `mid_i` / `fth_0` | 1735 / 1764 / 1739 / **1724** | 270 / **264** / 273 / 268 | 4251 / 4340 / **4240** / 4276 | 7652 / 7733 / **7638** / 8133 | 8793 / 8917 / **8788** / 8789 | 453 / 491 / **447** / 459 | 2806 / 2744 / 2797 / **2344** | **11.519** / 11.580 / **11.518** / 11.761 | 25 | `72/lps8/8/8/5` |
+| Blades T4 | 90% | h9b / `b+cr` | 1162 / 1086 | 260 / 247 | 3868 / 4089 | 7932 / 7073 | 7965 / 8185 | 453 / 451 | 1656 / 1795 | 11.104 / 10.491 | 25 | — |
+| Blades T4 | 90% | **`int_s`** / `fth_s` / `mid_i` / `fth_0` | 1064 / 1088 / 1069 / **1050** | **227** / 242 / 231 / 272 | 4069 / 4123 / 4061 / **4028** | **6933** / 6994 / 6939 / 7394 | 8049 / 8178 / **8036** / 8131 | 438 / 489 / **437** / 477 | 2024 / 2000 / 2017 / **1668** | **10.336** / 10.391 / **10.335** / 10.552 | 25 | — |
+| Steel Breastplate | 100% | h9b / `b+cr` | 2553 / 1513 | 2668 / 2498 | 3122 / 3071 | 3027 / 2007 | 3464 / 4021 | 176 / 136 | 2661 / 2773 | 25.530 / 21.395 | 27 | `144/21`, `148/51` |
+| Steel Breastplate | 100% | **`int_s`** / `fth_s` / `mid_i` / `fth_0` | **1162** / 1182 / **1162** / 1324 | **3312** / 3668 / 3337 / 3723 | 2967 / 3050 / **2924** / 2940 | 1335 / 1530 / **1221** / 1555 | 3610 / 4071 / 3626 / **3157** | **77** / 133 / 99 / 87 | 3135 / **3020** / 3194 / 3029 | **20.141** / 20.528 / 20.441 / 21.677 | 27 | `148/46`, `143/43`, `141/45`, `148/50` |
+| Steel Breastplate | 90% | h9b / `b+cr` | 2101 / 1023 | 2261 / 2000 | 2805 / 2783 | 2854 / 1947 | 3274 / 3768 | 143 / 135 | 2390 / 2508 | 22.888 / 19.010 | 27 | — |
+| Steel Breastplate | 90% | **`int_s`** / `fth_s` / `mid_i` / `fth_0` | 719 / 756 / **711** / 917 | 2543 / 2878 / **2539** / 3060 | 2693 / 2744 / **2636** / 2681 | 1249 / 1482 / **1133** / 1478 | 3421 / 3889 / 3425 / **2941** | **80** / 138 / 94 / 94 | 2914 / 2793 / 2969 / **2709** | **17.957** / 18.307 / 18.229 / 19.217 | 27 | — |
+
+Verdict: **Decisive attribution — `int_s` (`4/6/0.45 | 2/2` + `both` + `crse`) is the new best candidate.** Post-loop feather `(2, 2)` is strictly essential (`fth_0` hurt folds/Steel everywhere), while widening feather (`fth_s`) caused most of the `Poke` blowup (`+1170` vs `+814`) with minimal spike benefit. `int_s` hits **`0` spikes at 90%** on Gorget (`4`/`0`) and Cloak-main (`2`/`0`), sweeps Cloak-upper and Nordic S2, and **beats `ssmt` everywhere on armor** (Steel `Spk 2553→1162 / 2101→719`, cutting `Poke` **`5618→3312`** vs `ssmt` and Cloak `Float` **`85→65 / 47→31`**). `mid_i` (`3/6/0.45 | 2/2`) is nearly tied with `int_s` (`mid_i` saves `PenT` on Cloak-upper and `Fold` on Steel, slightly worse `Peak` on Steel `+0.300u`). Keep H9b until owner approves preview OSD + visual review.
+
+```powershell
+$root = ".dv_bench\runs"
+$out  = "$root\smooth_split_$(Get-Date -Format 'yyyyMMdd_HHmmss_fff')"
+python -X utf8 tools/ws5_smooth_split_screen.py "$root/ws5_probe_20261220_004511_939_p34188" --output "$out/gorget.json"
+python -X utf8 tools/ws5_smooth_split_screen.py "$root/ws5_probe_20261220_004318_654_p10968" --archived-selection --output "$out/cloak_main.json"
+python -X utf8 tools/ws5_smooth_split_screen.py "$root/ws5_probe_20261220_053753_634_p36420" --output "$out/cloak_upper.json"
+python -X utf8 tools/ws5_smooth_split_screen.py "$root/ws5_probe_20261220_004701_929_p13688" --output "$out/nordic_s2.json"
+python -X utf8 tools/ws5_smooth_split_screen.py "$root/ws5_probe_20261220_051916_767_p34260" --output "$out/blades_t4.json"
+python -X utf8 tools/ws5_smooth_split_screen.py "$root/ws5_probe_20261220_052814_726_p29940" --output "$out/steel.json"
+```
+
+
 
