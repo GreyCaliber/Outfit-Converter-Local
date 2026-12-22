@@ -6,7 +6,7 @@ Links: [R1–R7 & invariants](Readme.md#4-hard-ground-rules--agent-discipline-r1
 ## 1. Resume Here
 
 - **Status:** Experiments A and B closed. The B trim control reproduced and the cached proposal was rejected. H9b stays in production.
-- **Latest:** [Shared lift replay](docs/WS5_EXPERIMENT_HISTORY.md#gorget-lift-feasibility-and-decoded-replay) avoided float regressions after rounding but lifted Winter only 0.00677u, increased its rim distance and cleared no defects. All scales rejected. No visual check due.
+- **Latest:** [Sharp dihedral guard](docs/WS5_EXPERIMENT_HISTORY.md#sharp-dihedral-guard) reduced new folds from 33 to 19 and prevented all new guarded hinge crossings. It cleared 226 net regular occurrences and failed the identity gate. No visual check due. Owner confirmed the second batch of the area-only visual comparison was trim.
 - **Visibility reminder.** Imperial Light Cloak and Gorget overlap. Check the saved zaps before interpreting screenshots. For isolated Gorget views enable `Zap Cloak` and clear `Zap Gorget`. Reverse for isolated Cloak views. The owner re-enabled the cloak and both zaps were last observed off. Preserve owner choices.
 - **Seedless benchmark (`gorget_seedless_trim`):** `.dv_bench/runs/ws5_retarget_auto/gorget_trim_extent/tip_532_0.3125.osd` (`sha256=da6736bea730052cf45012fab95056be21356fcf68eb5634130b21bfe2559eef`, preview `ws5_probe_20261221_021549_434_p14032`). `0` conf / `0` pen tris / `0` poke / `0` spikes on 27 native guards & 87 cached poses at `3.999902u`; `2,139` folds / `5,503` smears / `310` crushes vs H9b. Visual: collar clipping gone; tip `532–1317` shortened `3.741u → 2.585u`, still visibly pointed in Winter with outer-flap rippling despite `spike=0`.
 - **Experiment A (`gorget_active_clearance`, no ARAP) — closed:** 8 full updates (`poke 1,826→0`, `757s`), final LP left `0` conf / `2` pen tris (`0.001475u`) / `0` poke, `4.000038971u` (`PlusOnBaphomet@1`), `10` spikes / `1,738` folds / `4,425` smears / `291` crushes vs H9b, `5` slider regressions. Skip recovery ARAP.
@@ -35,13 +35,13 @@ Pass `--verify-zaps` on cached runs. Legacy `20261218`/`20261219` capture IDs ar
 ## 4. Next Queue & Quick Commands
 
 1. **Experiment B complete:** The trim control reproduced. The decoded proposal failed cached contact, spike, stretch, defect and slider gates.
-2. **Next diagnostic.** Check whether any existing defect can clear within the tip group's reachable motion before further optimization. Hold calibration, transfer and P20.
+2. **Freeze tip experiments.** Retain trim for visual comparisons. Review general multi-pose candidates for local area loss and distortion alongside hard safety and owner views. Keep source blockers separate.
 
 **Astra review.** Keep H9b for release and retain seedless trim as the visual benchmark. The owner supplied six front views. See the [review and Sol assignment](docs/WS5_RETARGETING_PLAN.md#post-b-review-and-decision). The closed B run has no passing candidate to audit or preview.
 
 ```powershell
-$report = Get-Content -Raw -LiteralPath '.dv_bench/runs/gorget_yz_replay_20261221_230004_396/screening.json' | ConvertFrom-Json
-$report.trials[0] | Select-Object reasons, tip_z, float_changes | ConvertTo-Json -Depth 6
+$report = Get-Content -Raw -LiteralPath '.dv_bench/runs/gorget_area_guard_20261222_005849_119/screening.json' | ConvertFrom-Json
+$report | Select-Object status, reasons, candidate, @{Name='Area';Expression={$_.solver.decoded_area}} | ConvertTo-Json -Depth 6
 ```
 
 ## 5. Closed / Rejected (Do Not Revisit)

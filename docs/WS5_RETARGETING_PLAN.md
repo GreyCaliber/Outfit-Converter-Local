@@ -664,7 +664,7 @@ Only `PlusOnBaphomet@1` exceeded 4u and had contact. Five individual sliders reg
 
 **Synthetic review and transfer.** [Guarded curvature](WS5_EXPERIMENT_HISTORY.md#synthetic-edge-shortening-and-curvature-review) shortened the synthetic edge while retaining 92.44% of the Winter triangle area. The [cached Gorget trial](WS5_EXPERIMENT_HISTORY.md#guarded-gorget-edge-penalty) shortened both tip edges, but adjacent edge growth, new defects and a slider regression prevent visual review.
 
-**Next decision.** [Shared lift replay](WS5_EXPERIMENT_HISTORY.md#gorget-lift-feasibility-and-decoded-replay) found small Y/Z lifts but no improvement in defect counts. Have Sol medium inventory H9b-relative defect IDs that group 532 can influence, including neighboring fold dependencies. Probe their nearest clearance transitions in the bounded Y/Z region at fixed poses before fitting shared coefficients. Distinguish sampled evidence from proven bounds. If no useful transition appears, identify which adjacent group would be needed. Preserve all gates and return to Astra before solver changes. Hold calibration and transfer.
+**Next decision.** [Sharp dihedral guard](WS5_EXPERIMENT_HISTORY.md#sharp-dihedral-guard) prevented 73 threshold crossings seen in the area-only result but retained displacement-triggered flags on already-sharp hinges. The guarded proposal still fails the identity gate. Compare both saved proposals with the severity evaluator before adding another objective or requesting a new visual comparison. Preserve tip freeze and release gates.
 
 ### 6. Verify the exported result
 

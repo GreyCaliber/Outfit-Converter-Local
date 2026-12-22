@@ -2017,3 +2017,135 @@ $out="$root/gorget_yz_replay_$(Get-Date -Format yyyyMMdd_HHmmss_fff)"
 Write-Output $out
 python -X utf8 tools/ws5_gorget_edge_direction.py "$root/ws5_probe_20261220_004511_939_p34188" "$root/ws5_retarget_auto/gorget_trim_extent/tip_532_0.3125.osd" ".dv_bench/runs/gorget_lift_20261221_225752_405/screening.json" --lift-sha eba0573fb1bdd0a4e90699bd661e10d6aeec6d72c02c824430115a9812cb6570 --verify-zaps --output $out
 ```
+
+### Read-only cross-shape quality review
+
+Freeze individual tip experiments. Sol medium implemented [one evaluator](../tools/ws5_quality_review.py). No weight search, candidate generation, Judge edits or automatic approval. Use the final reports below. Preliminary reports from before the area and float ranking checks are superseded. Each report pins capture and OSD hashes and checks cached replay parity. Hard geometry safety covers contact, spikes and 4u peak stretch. Check protected fields and individual slider regressions separately. Slider contact and native export parity are unverified. Per-pose samples count separately. Compare variants within the same panel only.
+
+The regular tier uses rest area above 0.02. The small tier above 0.0001 through 0.02 reports raw smear and crush only. Area weighting sums rest area by occurrence per metric, with possible overlap. Worst ten entries per metric rank positive anisotropy jumps, lowest candidate/baseline triangle area ratios, increases in eligible float excess beyond 1.5u, and edge growth. Judge 1.4 remains frozen. Review these local extremes and matched owner views before considering promotion.
+
+Astra independently decoded the OSDs and verified the reported worst area ratios, anisotropy jumps, edge growth and peak float increases for all six comparisons. Counts are pose occurrences. Negative deltas mean fewer occurrences. Each area delta is in squared mesh units summed over poses.
+
+| Candidate vs reference | Regular fold / smear / crush net | Corresponding rest-area deltas | Worst regular retention | Peak float excess increase | Peak edge growth |
+|---|---|---|---|---|---|
+| Gorget nonlinear vs trim | −245 / −429 / −62 | −16.52 / −22.35 / −9.99 | 20.00% | 0.034u | 0.132u |
+| Cloak P21f vs H9b | −1312 / −4461 / −875 | −145.37 / −542.56 / −90.06 | 3.19% | 0.102u | 2.262u |
+| Cloak recovery vs H9b | +3727 / −3471 / −536 | +449.75 / −544.73 / −39.88 | 0.55% | 2.628u | 4.051u |
+| Blades T4 joint_0 vs H9b | +37 / +125 / +1 | +3.52 / +10.09 / +0.21 | 33.64% | 0.133u | 2.953u |
+
+**Gorget.** `quality_gorget_20261222_000435_477`, 87 poses, 170.90s. Trim and nonlinear have zero contact and spikes, peak 3.999902u. No extra individual slider regressions against trim across 42 sliders. Both show five regressing sliders against H9b. Nonlinear removes 736 net regular occurrences versus trim but face 720 retains 20.00% with anisotropy up 198.33 at BustierXL@1. Among 496 small faces, 25 fewer smears and 19 more crushes (−0.444 and +0.282 area). Small face 3134 at BustierXL@0.625 retains 2.92%, anisotropy up 111.83. Six new float occurrences, eleven cleared. Keep trim as visual benchmark. The nonlinear proposal leaves the visible tip endpoints unchanged.
+
+**Cloak-main.** `quality_cloak_20261222_000435_477`, 87 poses, 176.13s. Live verification blocked on Zap Cloak. Archived selection only. H9b, P21f and source recovery respectively had 1102/128/165 confirmations, 3514/484/678 penetrating triangles, 721/4/0 pokes, 101/0/0 spikes and peaks 12.366/7.070/4.001243u. P21f tracks the owner's observed arch clearance. It retains protection findings relative to disk. Recovery had 1111 net additional floats and a severe area loss at face 1513 on PlusOnBaphomet@0.825. No small faces in this band. Neither passes safety.
+
+**Input attribution.** Independently matched recovery locks to source_anchor.osd. Using the saved residual masks and the decoded movement map, 333 non-floor penetrating triangle occurrences split into 132 fully locked, 12 unsupported and 189 with pose-active support. The latter count does not establish solvability. Separately reran the armor origin audit in memory. Authored input alone exceeds the limit on 875 of 2067 protected Blades edge occurrences and 861 of 1358 Steel occurrences. These belong to the source audit. Steel was not candidate-scored.
+
+**Blades T4.** `quality_blades_20261222_000435_438`, 27 guards, 147.57s. The rejected full joint-spike step clears seven net spikes yet adds one penetrating triangle occurrence, raises peak stretch 12.376→12.501u and regresses 16 of 31 changed sliders. No small-face count change. Retain fallback.
+
+All 333 existing tests passed. Synthetic checks exercised small-face weighting, retention and float reporting. No new native export, visual validation, thresholds for adoption or changes to frozen controls.
+
+```powershell
+$env:OPENBLAS_NUM_THREADS='1'
+$root='.dv_bench/runs'
+$out="$root/quality_gorget_$(Get-Date -Format yyyyMMdd_HHmmss_fff)"
+Write-Output $out
+python -X utf8 tools/ws5_quality_review.py "$root/ws5_probe_20261220_004511_939_p34188" --reference "$root/ws5_retarget_auto/gorget_trim_extent/tip_532_0.3125.osd" --candidate nonlinear "$root/gorget_nonlinear_20261221_181111_318/proposal.osd" --panel quarters --verify-zaps --worst 10 --output $out
+
+$env:OPENBLAS_NUM_THREADS='1'
+$root='.dv_bench/runs'
+$out="$root/quality_cloak_$(Get-Date -Format yyyyMMdd_HHmmss_fff)"
+Write-Output $out
+python -X utf8 tools/ws5_quality_review.py "$root/ws5_probe_20261220_004318_654_p10968" --candidate P21f "$root/ws5_cached_20261219_215059_442_p25684/P21f-zext/p21f_witness_4.osd" --candidate cloak_source_recovery "$root/ws5_retarget_auto/cloak_source_recovery/auto_diagnostic.osd" --panel quarters --archived-selection --worst 10 --output $out
+
+$env:OPENBLAS_NUM_THREADS='1'
+$root='.dv_bench/runs'
+$out="$root/quality_blades_$(Get-Date -Format yyyyMMdd_HHmmss_fff)"
+Write-Output $out
+python -X utf8 tools/ws5_quality_review.py "$root/ws5_probe_20261220_051916_767_p34260" --candidate joint_0 "$root/ws5_cached_20261220_145555_178_p30592/joint_0.osd" --panel guards --verify-zaps --worst 10 --output $out
+```
+
+### Multi-pose area retention
+
+Sol medium added [sparse area constraints](../tools/ws5_retarget_area_guard.py) and the [experimental nonlinear entry point](../tools/ws5_gorget_area_guard.py). Astra completed the integration with a linear program that adds the most violated missing pose per face until the solution satisfies the full system. At that point the optimum of the relaxation is also feasible for the full linear program. Retain only tight rows for the next objective and check the full system again. No change to Judge 1.4, H9b, the previous nonlinear control, or the tip experiments.
+
+Use the prior diagnostic warning at 80% as this experiment's trial floor. Compare true triangle area against each pose's trim area. Reject nonpositive dot products with the trim normal, including rotations of 90° or more. Check the exact geometry during backtracking and again after decoding. The rest-area tiers are above 0.02 and above 0.0001 through 0.02. Exclude rest area ≤0.0001 and stop on a collapsed eligible start. The original 110-vertex patch touches 251 regular and 27 small faces, yielding 24,186 pose-face constraints before box pruning.
+
+Astra's synthetic review found maximum absolute derivative error 2.21e−9 on 792 rows and 11 directions. The two-pose test retained 80% area at a 0.006 step where an unguarded 0.03 step collapsed the small triangle. Batched and full LP objectives agreed within 1e−16 across 48 random problems. All 338 tests passed. Historical checks detected 644 below-floor occurrences and 45 nonpositive orientations on the unguarded nonlinear Gorget, 15,302 and 1,045 on Cloak P21f versus H9b, 15,547 and 5,762 on Cloak recovery, and 201 and 57 on Blades joint_0. These historical checks measure previous outputs only. The new solver trial uses Gorget as the first cached benchmark.
+
+**Cached decision.** `gorget_area_guard_20261222_005849_119` rejected solely for new defect identities against trim. Runtime 230.40s versus 128.16s for the prior unguarded screen, about 80% higher. Same 6,104 variables and 752 witnesses. The box left 23,208 area rows. Full and half steps failed exact constraints. The quarter step raised energy. The eighth step decreased it from 8,724.44 to 8,640.19 after serialization. Peak movement 0.09992u. The step size differs from the old quarter step, so the comparison measures the complete guarded method.
+
+Astra independently decoded `proposal.osd` (SHA-256 `c08833ffffcc627e4a3c32a99cb8b7fef0641ad40b3cd202380cbe846f2e1561`), checked every active face and recomputed all new regular defect IDs. See `independent_quality.json` alongside `screening.json`. No sub-80% areas or nonpositive orientations. Both minima occurred at PlusOnBaphomet@1. The prior worst regular example 720 retained 112.94% at BustierXL@1, though its anisotropy remained high at 47.27. Small face 3134 retained 103.09% at BustierXL@0.625.
+
+| Tier | Prior minimum | Guarded minimum | Added / cleared vs trim | Net occurrences | Net rest-area sum by metric |
+|---|---:|---:|---:|---:|---|
+| Regular | 20.00% | 97.53% | 66 / 413 | −347 | folds −3.391, smears −11.355, crushes −2.725 |
+| Small | 2.92% | 98.57% | 21 / 66 | −45 | smears −0.806, crushes 0 |
+
+Across 87 poses, no contact or spikes, peak 3.999902u, no added floats, five cleared. No regressions on 42 individual slider checks versus trim. Fixed fields exact. H9b-relative counts 2,089/5,297/284. Regular totals fell on 78 poses, tied on six and rose by one on Tier3:BVore, BustierXL@0.85 and PlusOnBaphomet@0.375. The 33 new fold occurrences span 15 faces. The maximum change in their face-normal angle from rest was 2.94°, which does not measure neighbor dihedral severity. The 32 new smears peaked at 4.211 on 2581, and the new crush on 2585 reached 0.19938. No native export. Replacement travel remains uncalibrated. Keep trim as visual benchmark.
+
+Expected exit 1 for the recorded rejection.
+
+```powershell
+$env:OPENBLAS_NUM_THREADS='1'
+$root='.dv_bench/runs'
+$out="$root/gorget_area_guard_$(Get-Date -Format yyyyMMdd_HHmmss_fff)"
+Write-Output $out
+python -X utf8 tools/ws5_gorget_area_guard.py "$root/ws5_probe_20261220_004511_939_p34188" "$root/ws5_retarget_auto/gorget_trim_extent/tip_532_0.3125.osd" --verify-zaps --output $out
+```
+
+### Fold severity after area guarding
+
+Read-only reproduction uses both saved proposal OSD hashes and the 87-pose trim panel. The review recomputed Judge 1.4 fold masks, reproduced every archived new face ID, and recorded the shared-edge dihedral, rest-normal angle, and displacement for each triggering neighbor. Results are in `.dv_bench/runs/gorget_area_guard_20261222_005849_119/fold_review.json`. Each occurrence is one face at one pose. Consecutive samples describe the 0.025-spaced panel. They do not establish continuity between samples.
+
+| Proposal vs trim | New fold occurrences | Unique faces | Affected poses | Largest increase at a triggering dihedral | Longest sampled run |
+|---|---:|---:|---:|---:|---|
+| Unguarded | 20 | 9 | 9 | 42.08° | Six consecutive BustierXL samples at 0.875–1.000 |
+| Area-guarded | 33 | 15 | 17 | 3.27° | Four consecutive PlusOnBaphomet samples at 0.875–0.950 |
+
+The guarded run's 719/3117 pair is flagged on three consecutive BustierXL samples at 0.825–0.875 and once at PlusOnBaphomet@0.8. At BustierXL@0.875 the dihedral eased from 168.23° to 168.06°, while local vertex deviation rose from 0.74174u to 0.78240u across the 0.75u eligibility cutoff. At BustierXL 0.60–0.65, the 541/2583 pair recurs across three samples. It produces the largest guarded increase at 0.65, 99.52° to 102.79°. The only new fold among the four full-preset comparisons (exact Winter, exact Plus, Plus sweep endpoint and BustierXL endpoint) is face 3123 at BustierXL@1. Its kink with 1440 rose 89.69° to 91.66°. No new face/pose IDs overlap the two proposals.
+
+For the guarded output, 21 of 35 face-neighbor crease witness occurrences already exceeded the angle cutoff in trim and became eligible via local displacement. The other 14 cross the angle cutoff. A witness can be counted from both incident faces. The persistent patterns and the pre-existing sharp bends warrant matched inspection. The frozen cached disposition remains rejected.
+
+**Recommended next experiment.** Run one paired, preview-only comparison of the archived guarded proposal and trim, under explicit owner review authorization for this rejected artifact. Check BustierXL@0.65, @0.875 and @1 plus PlusOnBaphomet@0.95. Keep lighting, angle and zoom matched. Look for pronounced changes in drape, creasing or texture near the reported faces. Record whether threshold crossings are perceptible before proposing a solver change or any future experimental review criterion.
+
+```powershell
+python -X utf8 .dv_bench/runs/gorget_area_guard_20261222_005849_119/review_folds.py
+```
+
+**Paired preview prepared.** Owner approved the preview-only comparison. The guarded native shadow is `.dv_bench/runs/ws5_probe_20261222_013836_100_p35572/Gorget_gorget_area_guard_review_PREVIEW_SHADOW`. Reuse `.dv_bench/runs/ws5_probe_20261221_021549_434_p14032/Gorget_gorget_seedless_trim_PREVIEW_SHADOW` for trim. SHA-256 matched for both OSDs, and the 27 native guard score dictionaries in each preview matched the corresponding cached scores exactly. The intermediate poses are supplied by the shared `Gorget_Fold_Review_Presets` folder alongside the guarded screening report. Preset values were checked against the cached weight panel after XML serialization. Owner reviews in BodySlide with both weight-column cloak zaps checked and Gorget zaps clear. Use matched camera and identical zap choices for both variants.
+
+**Owner front views.** Compared the first batch, treated as the area-guarded shadow, with the follow-up batch, which the owner confirmed was seedless trim. Both weight columns show Zap Cloak checked and Zap Gorget clear. At BustierXL 0.65 (`FUOzmeWge5` vs `EqLvCgB22f`), both show the narrow lower point and similar outer flap shaping. At PlusOnBaphomet 0.95 (`C0uB1HgLR2` vs `z4zCXwwjaK`), both show the center notch and rippled fabric. No obvious new front clipping, tear or repeatable crease difference. Trim is framed larger in both pairs. These front views support a similar overall appearance and cannot settle subtle changes near the flagged faces. Retain trim as the benchmark. Record this as a visual comparison at two poses and retain the cached rejection.
+
+```powershell
+$run = '.dv_bench/runs/gorget_area_guard_20261222_005849_119'
+$proposal = "$run/proposal.osd"
+if ((Get-FileHash -LiteralPath $proposal).Hash -ne 'c08833ffffcc627e4a3c32a99cb8b7fef0641ad40b3cd202380cbe846f2e1561') { throw 'Guarded proposal hash mismatch' }
+python -X utf8 tools/ws5_retarget_preview.py '.dv_bench/runs/ws5_probe_20261220_004511_939_p34188' $proposal --label gorget_area_guard_review --verify-zaps *> "$run/paired_preview.log"
+$previewExit = $LASTEXITCODE
+Get-Content -LiteralPath "$run/paired_preview.log" -Tail 8
+exit $previewExit
+```
+
+### Sharp dihedral guard
+
+One cached experiment added a crease constraint to the area guard. On neighboring triangles smooth in authored rest geometry, including pairs with small faces, keep the posed dihedral below the Judge's approximately 100° crease threshold whenever trim was already below that threshold. This check is independent of the displacement gate. Already-sharp hinges remain subject to the original checks. The trial uses sparse projected derivatives, verifies true angles during backtracking and after OSD decoding, and uses the same trim, coefficient box, objectives and release criteria as the area-only experiment.
+
+Run `gorget_crease_guard_20261222_015033_526` covered 433 hinges and 32,796 additional pose rows before box pruning. The previous area-only proposal crossed this angular threshold 73 times. The crease-guarded decoded step crossed it zero times and had no orientation reversals. Its worst retained areas were 98.21% regular and 98.33% small, with peak stretch 3.999902u, no contact, spikes or added floats and no regressions on the 42 individual slider checks. The objective fell 8,724.44→8,618.40 at 1/8 of the trial step. Runtime was 312.48s, about 36% longer than area-only.
+
+| Metric against trim | Area only | Area and crease |
+|---|---:|---:|
+| New fold occurrences | 33 | 19 |
+| Net fewer regular occurrences | 347 | 226 |
+| Net fewer small smears | 45 | 18 |
+| Largest triggering dihedral increase | 3.27° | 1.61° |
+
+Independent OSD decoding reproduced every new fold ID and the area minima. None of the 19 flags occur on the four inspected sweep/exact endpoints. The 719/3117 pair persists on BustierXL 0.80–0.875 as displacement crosses the Judge's cutoff, even as its already-sharp angle eases. At BustierXL 0.875 it changes 168.23°→167.90°. The new proposal still failed the existing identity gate, with 50 new regular occurrences and 276 cleared. Shader, body and native appearance are unverified for this trial. No preview requested. Keep trim as the benchmark. All 339 tests passed. The new projected derivative matched finite differences to 8.14e−8 across 64 synthetic poses and 16 directions.
+
+This run is expected to exit 1 for the recorded rejection.
+
+```powershell
+$env:OPENBLAS_NUM_THREADS='1'
+$root='.dv_bench/runs'
+$out="$root/gorget_crease_guard_$(Get-Date -Format yyyyMMdd_HHmmss_fff)"
+Write-Output $out
+python -X utf8 tools/ws5_gorget_area_guard.py "$root/ws5_probe_20261220_004511_939_p34188" "$root/ws5_retarget_auto/gorget_trim_extent/tip_532_0.3125.osd" --crease --verify-zaps --output $out
+```
