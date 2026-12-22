@@ -2302,3 +2302,53 @@ python -X utf8 tools/ws5_push_smooth_scale_screen.py "$root/ws5_probe_20261220_0
 python -X utf8 tools/ws5_push_smooth_scale_screen.py "$root/ws5_probe_20261220_051916_767_p34260" --output "$out/blades_t4.json"
 python -X utf8 tools/ws5_push_smooth_scale_screen.py "$root/ws5_probe_20261220_052814_726_p29940" --output "$out/steel.json"
 ```
+
+### High-scale smoothing and coarse stretch screen (100% / 90%)
+
+Verified run `high_scale_20261222_154848_840` (`tools/ws5_high_scale_screen.py`, bitwise H9b control parity verified on all six captures). Tests isolated arms on top of `both` (`no_restore` + `feather_incl`, `MorphEngine.py:2531, 2568`) at `100%` and `90%`:
+- `ssmt` (`strong_smooth`): `STRESS_SMOOTH_HOPS=4, ITERS=6, FACTOR=0.45, FEATHER_HOPS=3, FEATHER_ITERS=4`.
+- `crse` (`coarse_stretch`): `converter.ENABLE_COARSE_STRETCH_FIX = True` (`ratio=2.6, iters=16, min_len=4.5, min_dev=2.5, max_edge_add=6.0, target_sliders=None`).
+- `s+cr` (`smooth_and_coarse`): both together.
+
+| Shape | Scale | Arm | Spk | Poke | PenT | Fold | Smear | Crush | Float | Peak | >4u | Calls/LPS/Chg |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Gorget | 100% | h9b | 37 | 152 | 1069 | 308 | 2400 | 59 | 0 | 9.801 | 21 | `49/lps5` |
+| Gorget | 100% | both | 12 | 148 | 1252 | 245 | 2347 | 48 | 0 | 7.933 | 16 | `23/lps0/chg21` |
+| Gorget | 100% | ssmt | **3** | 153 | 1258 | **235** | **1955** | **34** | 13 | **6.254** | **13** | `23/lps0/chg21` |
+| Gorget | 100% | crse | 12 | 148 | 1252 | 245 | 2347 | 48 | 0 | 7.933 | 16 | `23/lps0/chg21` |
+| Gorget | 90% | h9b | 24 | 102 | 778 | 228 | 2198 | 38 | 1 | 8.805 | 19 | — |
+| Gorget | 90% | both | 5 | 106 | 913 | 154 | 2107 | 35 | 1 | 7.121 | 14 | — |
+| Gorget | 90% | ssmt | **0** | 107 | 927 | 160 | **1696** | **26** | 15 | **5.612** | **9** | — |
+| Cloak-main (arch) | 100% | h9b | 35 | 244 | 1163 | 563 | 3156 | 437 | 3 | 12.366 | 25 | `44/lps5` |
+| Cloak-main (arch) | 100% | both | 4 | 280 | 1294 | 364 | 2664 | 300 | 2 | 9.044 | 21 | `24/lps0/chg23` |
+| Cloak-main (arch) | 100% | ssmt | **2** | 268 | 1207 | **180** | **1791** | **153** | 85 | **7.443** | **18** | `24/lps0/chg23` |
+| Cloak-main (arch) | 100% | crse | 4 | 280 | 1294 | 364 | 2664 | 300 | 2 | 9.044 | 21 | `24/lps0/chg23` |
+| Cloak-main (arch) | 90% | h9b | 18 | 172 | 980 | 474 | 2713 | 333 | 1 | 11.101 | 23 | — |
+| Cloak-main (arch) | 90% | both | 1 | 215 | 1073 | 298 | 2207 | 208 | 1 | 8.117 | 19 | — |
+| Cloak-main (arch) | 90% | ssmt | **0** | 213 | 1013 | **142** | **1440** | **117** | 47 | **6.675** | **14** | — |
+| Cloak-upper | 100% | h9b / both / ssmt | 0 / 0 / **0** | 0 / 0 / **0** | 218 / 218 / **196** | 164 / 87 / **65** | 74 / 66 / **46** | 9 / 5 / **1** | 0 / 0 / **0** | 0.000 | 0 | `16 / 20 / 19` (`lps0`) |
+| Cloak-upper | 90% | h9b / both / ssmt | 0 / 0 / **0** | 0 / 0 / **0** | 220 / 220 / **203** | 109 / 49 / **25** | 50 / 41 / **30** | 7 / 2 / **0** | 0 / 0 / **0** | 0.000 | 0 | — |
+| Nordic S2 | 100% | h9b / both / ssmt | 0 / 0 / **0** | 0 / 0 / **0** | 4 / 4 / **4** | 120 / 114 / **112** | 263 / 253 / **245** | 85 / 84 / **81** | 16 / 16 / **16** | 0.000 | 0 | `22 / 23 / 23` (`lps0`) |
+| Nordic S2 | 90% | h9b / both / ssmt | 0 / 0 / **0** | 0 / 0 / **0** | 4 / 4 / **4** | 90 / 92 / **90** | 246 / 247 / **245** | 101 / 99 / **96** | 5 / 6 / 6 | 0.000 | 0 | — |
+| Blades T4 | 100% | h9b / both | 1849 / 1843 | 283 / 257 | 4064 / 4320 | 8678 / 7748 | 8591 / 8686 | 411 / 405 | 2278 / 2396 | 12.376 / 11.610 | 26 / 25 | `71/lps3`, `81/lps3` |
+| Blades T4 | 100% | ssmt / crse / s+cr | 1817 / **1766** / **1746** | 253 / 257 / 269 | 4275 / 4324 / 4284 | **7431** / 7726 / 7539 | **8508** / 8867 / 8812 | **387** / 426 / 398 | 2655 / 2451 / 3233 | **11.447** / 11.694 / 11.475 | 25 / 25 / 25 | `42/lps0`, `72/lps10`, `72/lps10` |
+| Blades T4 | 90% | h9b / both | 1162 / 1158 | 260 / 248 | 3868 / 4080 | 7932 / 7075 | 7965 / 8008 | 453 / 429 | 1656 / 1764 | 11.104 / 10.423 | 25 / 25 | — |
+| Blades T4 | 90% | ssmt / crse / s+cr | 1121 / **1086** / **1065** | 239 / 247 / 256 | 4024 / 4089 / 4073 | **6711** / 7073 / 6886 | **7688** / 8185 / 8046 | **373** / 451 / 382 | 1941 / 1795 / 2339 | **10.277** / 10.491 / 10.298 | 25 / 25 / **24** | — |
+| Steel Breastplate | 100% | h9b / both | 2553 / 2063 | 2668 / 2863 | 3122 / 3075 | 3027 / 2204 | 3464 / 3594 | 176 / 126 | 2661 / 2823 | 25.530 / 24.700 | 27 / 27 | `144/lps21`, `134/lps17` |
+| Steel Breastplate | 100% | ssmt / crse / s+cr | 1545 / **1513** / **1104** | 5618 / **2498** / 4137 | 3030 / 3071 / **2876** | 1476 / 2007 / **1297** | **3334** / 4021 / 3604 | **77** / 136 / **77** | 3152 / **2773** / 3411 | 22.505 / **21.395** / **20.696** | 27 / 27 / 27 | `141/lps15`, `148/lps51`, `140/lps45` |
+| Steel Breastplate | 90% | h9b / both | 2101 / 1561 | 2261 / 2383 | 2805 / 2798 | 2854 / 2096 | 3274 / 3350 | 143 / 112 | 2390 / 2529 | 22.888 / 21.961 | 27 / 27 | — |
+| Steel Breastplate | 90% | ssmt / crse / s+cr | 1057 / **1023** / **669** | 4613 / **2000** / 3157 | 2749 / 2783 / **2640** | 1365 / 1947 / **1195** | **3136** / 3768 / 3403 | **72** / 135 / **61** | 2918 / **2508** / 3167 | 19.996 / **19.010** / **18.453** | 27 / 27 / 27 | — |
+
+Verdict: **Clear split between two complementary levers.** `ssmt` drives **Gorget** and **Cloak-main** down to **`0` spikes at 90%** (`3`/`2` at 100%) and improves every metric on **Cloak-upper** and **Nordic S2**, **but** wide uniform smoothing lifts **`Float`** (`Gorget 0→13`/`1→15`, `Cloak-main 2→85`/`1→47`) and **causes massive `Poke` regression on Steel (`2863→5618`, `+2755` at 100%)** by flattening pushout over high-curvature regions. Conversely, **`crse` (`ENABLE_COARSE_STRETCH_FIX=True`)** never triggered (`lps0`) on Gorget/Cloak-main/Cloak-upper/S2, yet was a **big clean win on armor**: Steel `Spk -550`, `Poke -365`, `Float -50`, `Peak -3.305u` (`lps51`), and Blades T4 `Spk -77` (`lps10`). Note `s+cr` was identical to `ssmt` on all 4 non-armor shapes (`lps0`). Keep H9b until owner approves preview/testing.
+
+```powershell
+$root = ".dv_bench\runs"
+$out  = "$root\high_scale_$(Get-Date -Format 'yyyyMMdd_HHmmss_fff')"
+python -X utf8 tools/ws5_high_scale_screen.py "$root/ws5_probe_20261220_004511_939_p34188" --output "$out/gorget.json"
+python -X utf8 tools/ws5_high_scale_screen.py "$root/ws5_probe_20261220_004318_654_p10968" --archived-selection --output "$out/cloak_main.json"
+python -X utf8 tools/ws5_high_scale_screen.py "$root/ws5_probe_20261220_053753_634_p36420" --output "$out/cloak_upper.json"
+python -X utf8 tools/ws5_high_scale_screen.py "$root/ws5_probe_20261220_004701_929_p13688" --output "$out/nordic_s2.json"
+python -X utf8 tools/ws5_high_scale_screen.py "$root/ws5_probe_20261220_051916_767_p34260" --output "$out/blades_t4.json"
+python -X utf8 tools/ws5_high_scale_screen.py "$root/ws5_probe_20261220_052814_726_p29940" --output "$out/steel.json"
+```
+
