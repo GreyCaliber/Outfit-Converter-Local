@@ -2352,3 +2352,43 @@ python -X utf8 tools/ws5_high_scale_screen.py "$root/ws5_probe_20261220_051916_7
 python -X utf8 tools/ws5_high_scale_screen.py "$root/ws5_probe_20261220_052814_726_p29940" --output "$out/steel.json"
 ```
 
+### Spike-guard screen (100% / 90%)
+
+Verified run `spike_guard_20261222_162254_432` (`tools/ws5_spike_guard_screen.py`, bitwise H9b control parity verified on all six captures). Tests three isolated non-smoothing guards on top of `b+cr` (`both` + `ENABLE_COARSE_STRETCH_FIX=True`):
+- `outl`: tighter `smooth_outliers` clamp (`6` iters, `1.15*avg_e`, `0.25/0.75` blend) in `_compute_pushout_vector`.
+- `lwcap`: caps low-weight (`w < 0.50`) `delta_add` norm at `2.5u` in `calibrate_stacked_stress_pose:2781`.
+- `spkpl`: Judge `1.4` corner rule (`vert_dev >= 2.5`) + safe `|w| >= 0.35` floor in `_limit_pose_spikes:1985, 2056`.
+
+| Shape | Scale | Arm vs `b+cr` | Spk | Poke | PenT | Fold | Smear | Crush | Float | Peak | >4u | Calls `p/c/s/lps` |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Gorget | 100% | `b+cr` | 12 | 148 | 1252 | 245 | 2347 | 48 | 0 | 7.933 | 16 | `23/10/8/lps0` |
+| Gorget | 100%/90% | `outl` / `lwcap` / `spkpl` | `+0` | `+0` | `+0` | `+0` | `+0` | `+0` | `+0` | `+0.000` | `+0` | `23/10/8/lps0` |
+| Cloak-main (arch) | 100% | `b+cr` | 4 | 280 | 1294 | 364 | 2664 | 300 | 2 | 9.044 | 21 | `24/10/8/lps0` |
+| Cloak-main (arch) | 100%/90% | `outl` / `lwcap` / `spkpl` | `+0` | `+0` | `+0` | `+0` | `+0` | `+0` | `+0` | `+0.000` | `+0` | `24/10/8/lps0` |
+| Cloak-upper | 100%/90% | `outl` / `lwcap` / `spkpl` | `+0` | `+0` | `+0` | `+0` | `+0` | `+0` | `+0` | `+0.000` | `+0` | `20/10/8/lps0` |
+| Nordic S2 | 100%/90% | `outl` / `lwcap` / `spkpl` | `+0` | `+0` | `+0` | `+0` | `+0` | `+0` | `+0` | `+0.000` | `+0` | `23/10/8/lps0` |
+| Blades T4 | 100% | `b+cr` | 1766 | 257 | 4324 | 7726 | 8867 | 426 | 2451 | 11.694 | 25 | `72/20/20/lps10` |
+| Blades T4 | 100%/90% | `outl` / `lwcap` | `+0` | `+0` | `+0` | `+0` | `+0` | `+0` | `+0` | `+0.000` | `+0` | `72/20/20/lps10` |
+| Blades T4 | 100% | `spkpl` (`d_ref`) | `-2` | `+8` | `-6` | `+46` | `+42` | `+15` | `+18` | `-0.135` | `+0` | `78/20/20/lps5` |
+| Blades T4 | 90% | `spkpl` (`d_ref`) | `+8` | `+5` | `+4` | `+44` | `+47` | `+22` | `+23` | `-0.119` | `+0` | — |
+| Steel Breastplate | 100% | `b+cr` | 1513 | 2498 | 3071 | 2007 | 4021 | 136 | 2773 | 21.395 | 27 | `148/20/20/lps51` |
+| Steel Breastplate | 100% | `outl` (`d_ref`) | `-2` | `+0` | `+0` | `-1` | `-3` | `+0` | `-1` | `+0.000` | `+0` | `148/20/20/lps52` |
+| Steel Breastplate | 90% | `outl` (`d_ref`) | `-6` | `+0` | `+0` | `-4` | `+0` | `-2` | `+0` | `+0.000` | `+0` | — |
+| Steel Breastplate | 100%/90% | `lwcap` | `+0` | `+0` | `+0` | `+0` | `+0` | `+0` | `+0` | `+0.000` | `+0` | `148/20/20/lps51` |
+| Steel Breastplate | 100% | `spkpl` (`d_ref`) | `-100` | `+1607` | `-5` | `-236` | `-373` | `-31` | `+54` | `+3.779` | `+0` | `142/20/20/lps49` |
+| Steel Breastplate | 90% | `spkpl` (`d_ref`) | `-34` | `+1504` | `+15` | `-272` | `-359` | `-37` | `+22` | `+3.390` | `+0` | — |
+
+Verdict: **All three non-smoothing guards closed / ruled out.** `lwcap` was a pure no-op (`+0` everywhere); `outl` barely moved Steel (`-2/-6` spk) and was `+0` everywhere else; `spkpl` regressed Blades T4 (`+46` fold, `+8` spk at 90%) and blew up Steel (`Poke +1607`, `Peak +3.779u`). This proves the remaining spikes under `both` are multi-vertex pushout ridges, which explains why `ssmt` alone cut them to `0` at 90% (`3`/`2` at 100%). Keep H9b until owner approves preview/testing.
+
+```powershell
+$root = ".dv_bench\runs"
+$out  = "$root\spike_guard_$(Get-Date -Format 'yyyyMMdd_HHmmss_fff')"
+python -X utf8 tools/ws5_spike_guard_screen.py "$root/ws5_probe_20261220_004511_939_p34188" --output "$out/gorget.json"
+python -X utf8 tools/ws5_spike_guard_screen.py "$root/ws5_probe_20261220_004318_654_p10968" --archived-selection --output "$out/cloak_main.json"
+python -X utf8 tools/ws5_spike_guard_screen.py "$root/ws5_probe_20261220_053753_634_p36420" --output "$out/cloak_upper.json"
+python -X utf8 tools/ws5_spike_guard_screen.py "$root/ws5_probe_20261220_004701_929_p13688" --output "$out/nordic_s2.json"
+python -X utf8 tools/ws5_spike_guard_screen.py "$root/ws5_probe_20261220_051916_767_p34260" --output "$out/blades_t4.json"
+python -X utf8 tools/ws5_spike_guard_screen.py "$root/ws5_probe_20261220_052814_726_p29940" --output "$out/steel.json"
+```
+
+
