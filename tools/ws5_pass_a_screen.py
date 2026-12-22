@@ -12,7 +12,6 @@ import inspect
 import io
 import json
 import textwrap
-import types
 from contextlib import redirect_stdout
 from pathlib import Path
 from time import perf_counter
@@ -60,7 +59,7 @@ PATCHES = {
 }
 
 
-def build_patched_pushout(morph, mode):
+def build_patched_pushout(morph, mode, stats):
     old, new = PATCHES[mode]
     source = textwrap.dedent(inspect.getsource(morph.MorphConformEngine._compute_pushout_vector))
     hits = source.count(old)
@@ -69,7 +68,13 @@ def build_patched_pushout(morph, mode):
     patched = source.replace(old, new, 1)
     namespace = {}
     exec(compile(patched, f"<ws5_pass_a:{mode}>", "exec"), vars(morph), namespace)
-    return namespace["_compute_pushout_vector"]
+    inner = namespace["_compute_pushout_vector"]
+
+    def counted(self, *args, **kwargs):
+        stats["calls"] += 1
+        return inner(self, *args, **kwargs)
+
+    return counted
 
 
 def make_engine(morph, state):
@@ -83,13 +88,25 @@ def replay_arm(converter, morph, state, mode=None):
     pre_sg = copy.deepcopy(capture["pre_sg"])
     pre_fields = {s: d.copy() for s, d in capture["fields"].items()}
     editable = set(capture["editable"])
+    stats = dict(calls=0)
 
     with redirect_stdout(io.StringIO()):
         if mode is None:
-            return ws5_upstream.replay(converter, engine, pre_sg, pre_fields, editable, capture["stress"])
-        fn = build_patched_pushout(morph, mode)
-        with patch.object(engine, "_compute_pushout_vector", new=types.MethodType(fn, engine)):
-            return ws5_upstream.replay(converter, engine, pre_sg, pre_fields, editable, capture["stress"])
+            orig = morph.MorphConformEngine._compute_pushout_vector
+
+            def counted(self, *args, **kwargs):
+                stats["calls"] += 1
+                return orig(self, *args, **kwargs)
+
+            with patch.object(morph.MorphConformEngine, "_compute_pushout_vector", new=counted):
+                out = ws5_upstream.replay(converter, engine, pre_sg, pre_fields, editable, capture["stress"])
+        else:
+            fn = build_patched_pushout(morph, mode, stats)
+            with patch.object(morph.MorphConformEngine, "_compute_pushout_vector", new=fn):
+                out = ws5_upstream.replay(converter, engine, pre_sg, pre_fields, editable, capture["stress"])
+    if stats["calls"] == 0:
+        raise RuntimeError(f"Shadow patch for mode={mode or 'control'} intercepted 0 pushout calls")
+    return out, stats
 
 
 def summarize(poses, label):
@@ -115,14 +132,14 @@ def run_capture(folder, modes, verify_zaps, archived_selection):
     sg_disk = SimpleNamespace(verts=cloth["v"], tris=cloth["t_active"])
 
     # Verify unmodified replay matches H9b bitwise before comparing variants.
-    control_replayed = replay_arm(converter, morph, state, mode=None)
+    control_replayed, control_stats = replay_arm(converter, morph, state, mode=None)
     ws5_upstream.require_parity(control_replayed, capture["legacy"])
 
     arms = {}
     h9b_summary = None
     for mode in modes:
         arm_started = perf_counter()
-        replayed = replay_arm(converter, morph, state, mode=mode)
+        replayed, arm_stats = replay_arm(converter, morph, state, mode=mode)
         final, changes = context.materialize(
             replayed,
             capture["fields"],
@@ -151,6 +168,7 @@ def run_capture(folder, modes, verify_zaps, archived_selection):
             h9b_summary = summarize(score["poses"], "h9b")
         arms[mode] = dict(
             summary=summarize(score["poses"], mode),
+            pushout_calls=arm_stats["calls"],
             changed_sliders=sorted(changes["changed_sliders"]),
             slider_regressions=len(score["individual_slider_geometry_regressions"]),
             new_raw_confirmed=score["raw_vertex_audit"]["new_raw_vertex_confirmed"],
@@ -164,6 +182,7 @@ def run_capture(folder, modes, verify_zaps, archived_selection):
         selection="archived" if archived_selection else "verify_zaps",
         zaps=zaps,
         control_parity=True,
+        control_pushout_calls=control_stats["calls"],
         h9b=h9b_summary,
         arms=arms,
         seconds=round(perf_counter() - started, 3),
@@ -174,27 +193,27 @@ def print_table(result):
     header = (
         f"{'Shape':18} {'Arm':>8} | "
         f"{'Spk':>5} {'Poke':>5} {'PenC':>5} {'PenT':>6} {'Fold':>6} {'Smear':>6} {'Crush':>5} {'Float':>5} | "
-        f"{'Peak':>7} {'>4u':>3} {'SlReg':>5}"
+        f"{'Peak':>7} {'>4u':>3} {'Chg':>3} {'Call':>4}"
     )
     print(header)
     print("-" * len(header))
 
-    def fmt(label, arm, s, slreg):
+    def fmt(label, arm, s, chg, calls):
         t = s["totals"]
-        sl = "-" if slreg is None else f"{slreg:5d}"
+        c_s = "-" if chg is None else f"{chg:3d}"
         print(
             f"{label:18} {arm:>8} | "
             f"{t['spike_verts']:5d} {t['body_poke']:5d} {t['pen_confirmed']:5d} {t['pen_tris']:6d} "
             f"{t['fold_tris']:6d} {t['smear']:6d} {t['crush']:5d} {t['float_n']:5d} | "
-            f"{s['peak_stretch']:7.3f} {s['poses_over_4']:3d} {sl:>5}"
+            f"{s['peak_stretch']:7.3f} {s['poses_over_4']:3d} {c_s:>3} {calls:4d}"
         )
 
     label = result["shape"][:18]
     base = result["h9b"]
-    fmt(label, "h9b", base, None)
+    fmt(label, "h9b", base, None, result["control_pushout_calls"])
     for mode, row in result["arms"].items():
         s = row["summary"]
-        fmt("", mode, s, row["slider_regressions"])
+        fmt("", mode, s, len(row["changed_sliders"]), row["pushout_calls"])
         bt, st = base["totals"], s["totals"]
         print(
             f"{'':18} {'diff':>8} | "
@@ -203,7 +222,7 @@ def print_table(result):
             f"{st['fold_tris'] - bt['fold_tris']:+6d} {st['smear'] - bt['smear']:+6d} "
             f"{st['crush'] - bt['crush']:+5d} {st['float_n'] - bt['float_n']:+5d} | "
             f"{s['peak_stretch'] - base['peak_stretch']:+7.3f} {s['poses_over_4'] - base['poses_over_4']:+3d} "
-            f"{'':>5}"
+            f"{'':>3} {'':>4}"
         )
     print("-" * len(header))
 
