@@ -5,7 +5,9 @@ Links: [R1–R7 & invariants](Readme.md#4-hard-ground-rules--agent-discipline-r1
 
 ## 1. Resume Here
 
-- **Status:** Experiment A closed; **Experiment B is next** (not started). H9b stays in production.
+- **Status:** Experiments A and B closed. The B trim control reproduced and the cached proposal was rejected. H9b stays in production.
+- **Latest:** [Shared lift replay](docs/WS5_EXPERIMENT_HISTORY.md#gorget-lift-feasibility-and-decoded-replay) avoided float regressions after rounding but lifted Winter only 0.00677u, increased its rim distance and cleared no defects. All scales rejected. No visual check due.
+- **Visibility reminder.** Imperial Light Cloak and Gorget overlap. Check the saved zaps before interpreting screenshots. For isolated Gorget views enable `Zap Cloak` and clear `Zap Gorget`. Reverse for isolated Cloak views. The owner re-enabled the cloak and both zaps were last observed off. Preserve owner choices.
 - **Seedless benchmark (`gorget_seedless_trim`):** `.dv_bench/runs/ws5_retarget_auto/gorget_trim_extent/tip_532_0.3125.osd` (`sha256=da6736bea730052cf45012fab95056be21356fcf68eb5634130b21bfe2559eef`, preview `ws5_probe_20261221_021549_434_p14032`). `0` conf / `0` pen tris / `0` poke / `0` spikes on 27 native guards & 87 cached poses at `3.999902u`; `2,139` folds / `5,503` smears / `310` crushes vs H9b. Visual: collar clipping gone; tip `532–1317` shortened `3.741u → 2.585u`, still visibly pointed in Winter with outer-flap rippling despite `spike=0`.
 - **Experiment A (`gorget_active_clearance`, no ARAP) — closed:** 8 full updates (`poke 1,826→0`, `757s`), final LP left `0` conf / `2` pen tris (`0.001475u`) / `0` poke, `4.000038971u` (`PlusOnBaphomet@1`), `10` spikes / `1,738` folds / `4,425` smears / `291` crushes vs H9b, `5` slider regressions. Skip recovery ARAP.
 - **Movement-reference split (approved):** Downstream H9b patchers keep **H9b** (`3u` peak / `0.75u` RMS). Replacement recovery uses **coupled supported pre-stress** (incl. approved source-refit anchors); limits **pending paired canary calibration** (`travel_policy.passed=None`, fails closed; H9b travel always reported).
@@ -15,8 +17,8 @@ Links: [R1–R7 & invariants](Readme.md#4-hard-ground-rules--agent-discipline-r1
 
 | Shape | Active `f77997` Capture | Best Result & Blocker | Next |
 | --- | --- | --- | --- |
-| **Gorget** | `ws5_probe_20261220_004511_939_p34188` | `gorget_seedless_trim`: `0/0/0` contact, `0` spk, `3.999902u`; travel `4.317/0.929u` (start), `8.011/1.049u` (H9b). *(P18j buffered preview `ws5_probe_20261220_173507_694_p20008`: `0` contact/spk, `3.998820u`, `4.730509u` H9b.)* Visual: Winter point + rippling. | Run **Exp B** once from `tip_532_0.3125.osd`. |
-| **Cloak-main** | `ws5_probe_20261220_004318_654_p10968` | `cloak_source_recovery`: `165` conf / `678` pen tris / `0` poke / `4.001243u` (neck verts `190→5`, `4,511/3,726/780` new vs H9b). `333` non-floor pen tris = `132` locked (face `54`) + `12` unsupported + `189` editable. *(`P21f` preview cleared giant PlusOn arch; proof only.)* | Deferred until after Exp B; keep locked/unsupported hits separate. |
+| **Gorget** | `ws5_probe_20261220_004511_939_p34188` | `gorget_seedless_trim`: `0/0/0` contact, `0` spk, `3.999902u`; travel `4.317/0.929u` (start), `8.011/1.049u` (H9b). *(P18j buffered preview `ws5_probe_20261220_173507_694_p20008`: `0` contact/spk, `3.998820u`, `4.730509u` H9b.)* Visual: Winter point + rippling. | 1/256 passed native checks. Guarded edge penalty rejected. Tip-only retains a visible point. |
+| **Cloak-main** | `ws5_probe_20261220_004318_654_p10968` | `cloak_source_recovery`: `165` conf / `678` pen tris / `0` poke / `4.001243u` (neck verts `190→5`, `4,511/3,726/780` new vs H9b). `333` non-floor pen tris = `132` locked (face `54`) + `12` unsupported + `189` editable. *(`P21f` preview cleared giant PlusOn arch; proof only.)* | Deferred until Gorget passes review; keep locked/unsupported hits separate. |
 | **Blades T4** | `ws5_probe_20261220_051916_767_p34260` | Authored inputs recreate `875` over-limit edge occurrences. `P19i`/joint-spike/BustierXL rejected. | H9b fallback; separate source decision. |
 | **Steel Breastplate** | `ws5_probe_20261220_052814_726_p29940` | Authored inputs recreate `861` over-limit edge occurrences. `P17i`/`P19i`/joint-spike/BustierXL rejected. | H9b fallback; separate source decision. |
 | **Cloak-upper** | `ws5_probe_20261220_053753_634_p36420` | `P21b-locked`: `27/27` byte-identical to H9b (`non_floor=0`, `0u`). | H9b control. |
@@ -32,18 +34,14 @@ Pass `--verify-zaps` on cached runs. Legacy `20261218`/`20261219` capture IDs ar
 
 ## 4. Next Queue & Quick Commands
 
-1. **Experiment B (owner, Windows, one pass):** Start from `tip_532_0.3125.osd` (verify SHA-256 & reproduce trim control). General recurring-defect ranking (`ws5_retarget_geometry_repair.py`) + rotation-invariant ARAP/bending (`ws5_gorget_trim.py` / `GarmentEnergy`) + clean-neighbor preservation vs trim + shared supported coefficients + exact nonlinear rejection (no manual vertex IDs). Gate: `0` contact/spikes, peak `<=4u`, fewer H9b-relative defects than trim, no new defect IDs or slider regressions vs trim, exact fixed fields/protections.
-2. **Gate after B:** Pass → native preview + matched Winter/Plus visual check. Fail → stop recovery iterations; decide **full nonlinear rewrite vs. H9b fallback**.
-3. **Only if B advances:** Paired canary travel-limit calibration → Cloak-main transfer → armor source decisions → P20, Compare v2, pack sweep, owner sign-off.
+1. **Experiment B complete:** The trim control reproduced. The decoded proposal failed cached contact, spike, stretch, defect and slider gates.
+2. **Next diagnostic.** Check whether any existing defect can clear within the tip group's reachable motion before further optimization. Hold calibration, transfer and P20.
+
+**Astra review.** Keep H9b for release and retain seedless trim as the visual benchmark. The owner supplied six front views. See the [review and Sol assignment](docs/WS5_RETARGETING_PLAN.md#post-b-review-and-decision). The closed B run has no passing candidate to audit or preview.
 
 ```powershell
-$root = '.dv_bench/runs'; $auto = "$root/ws5_retarget_auto"
-$capture = "$root/ws5_probe_20261220_004511_939_p34188"
-$trim = "$auto/gorget_trim_extent/tip_532_0.3125.osd"
-Get-FileHash -Algorithm SHA256 -LiteralPath $trim
-python -X utf8 tools/ws5_retarget_audit.py $capture $trim $candidate --replacement --seed-label clearance_control --output "$auto/gorget_restoration/audit.json"
-python -X utf8 tools/ws5_retarget_preview.py $capture $candidate --label gorget_restoration --verify-zaps
-python -X utf8 -m unittest discover -s tests
+$report = Get-Content -Raw -LiteralPath '.dv_bench/runs/gorget_yz_replay_20261221_230004_396/screening.json' | ConvertFrom-Json
+$report.trials[0] | Select-Object reasons, tip_z, float_changes | ConvertTo-Json -Depth 6
 ```
 
 ## 5. Closed / Rejected (Do Not Revisit)

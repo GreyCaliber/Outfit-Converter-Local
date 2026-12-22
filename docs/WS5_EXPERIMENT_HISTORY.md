@@ -1630,3 +1630,390 @@ Native export rejected the uncoupled seedless Gorget due to `0.623700u` `DoubleM
 ### Nonlinear acceptance, ARAP recovery, and Experiment A active-clearance control (closed)
 
 Across 87 cached Gorget poses, nonlinear acceptance alone stalled at `1,875` conf / `4,837` pen tris / `465` poke / `4.458145u`; adding ARAP + bending recovery reached `801 / 2,034 / 194` / `4.302742u` with `7,750` new smears. Experiment A (`gorget_active_clearance`, no ARAP) took 8 full updates (`body_poke 1,826 → 0`, `757s`) and ended at `0` conf / `2` pen tris (`0.001475u`) / `0` poke / `4.000038971u` at `PlusOnBaphomet@1` with `10` new spikes vs H9b and `5` slider regressions. Experiment A is closed; Experiment B (one constrained surface restoration from `gorget_seedless_trim`) is next. See [Experiment A and travel policy](WS5_RETARGETING_PLAN.md#active-clearance-control-and-approved-travel-reference).
+
+### Experiment B Gorget surface restoration
+
+Owner run `gorget_restoration_20261221_145819_915` reproduced the verified trim control on all 87 cached poses. The single decoded proposal was rejected. Confirmed vertices, penetrating triangles and body poke occurrences went from `0/0/0` to `958/4,406/496`. Spikes went from `0` to `4`. Peak stretch rose from `3.999902u` to `5.273732u` on edge `481–1645` at `BustierXL@1`.
+
+New folds, smears and crushes versus H9b rose from `2,139/5,503/310` to `9,174/10,128/372`. Eleven individual sliders regressed. The linear solve reported optimal, while the decoded nonlinear objective rose from `8,724.44` to `283,622.56`. Fixed fields stayed exact. Wall time was `125.85s`, peak RSS `894,877,696` bytes. The rejected bytes remain as `proposal.osd`. No candidate was published or previewed. Stop recovery iterations pending the owner's full nonlinear rewrite versus H9b fallback decision.
+
+### Gorget front views after Experiment B
+
+Owner-supplied screenshots of Imperial Light Gorget. Filenames below omit the `BodySlide_` prefix and `.png` extension. Winter and Plus refer to WinterOnBustier and PlusOnBaphomet. The complementary pose in each pair follows the two-pose review request.
+
+| Source | Winter | Plus | Front-view observations |
+| --- | --- | --- | --- |
+| P18j native shadow | `pCB7eZds39` | `7Rq5Au3aub` | Long asymmetric Winter tip and elongated center. Plus appears covered. |
+| Seedless trim preview shadow | `yLeujc1muq` | `MFOly30s7w` | Shorter Winter silhouette with rippled flaps. Plus appears covered with a narrow lower-left point. |
+| Installed DV Bench Preview | `cSPr9oOftX` | `SZCahpAjGf` | Two elongated Winter points and a large lower-center skin breakthrough in Plus. |
+
+The installed preview's production provenance is unverified. Framing differs across images. These qualitative comparisons concern the existing previews and carry no Experiment B visual verdict or adoption approval.
+
+### Nonlinear rewrite — synthetic hinge review
+
+The owner authorized the rewrite. Sol built the shared-weight hinge, and Astra independently reran the seven focused tests and the synthetic CLI twice. Reports in `.dv_bench/runs/ws5_nonlinear_review_20261221_180744_851` matched byte for byte. Initial energy was 0.009386234. Positive reduction means lower energy.
+
+| Synthetic model | Fraction | Predicted reduction | Actual reduction | Peak posed movement | Peak clean strain |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| B linear | 1 | 0.056611 | −0.160961 | 0.373332u | 13.104% |
+| Linear at equal fraction | 1/4 | 0.014153 | 0.001181 | 0.093333u | 3.152% |
+| Linear with backtracking | 1/8 | 0.007076 | 0.003849 | 0.046667u | 1.564% |
+| Quadratic with backtracking | 1/4 | 0.012377 | 0.006310 | 0.090648u | 0.133% |
+
+The quadratic model includes clean-face ARAP curvature at the reference and both displacement penalties. Bending and local restoration enter through first derivatives and exact energy evaluation. Both larger quadratic trials increased the energy. With 0.001u edge slack the accepted scale fell to 1/8. Astra's additional zero-slack check rejected all eight scales with exact fallback. An independent directional derivative check of the modeled penalty Hessian had relative error 2.4e-10.
+
+**Review decision.** Proceed to one isolated Gorget integration. The dense fixture has eight variables and one clean face. Use a matrix-free product and a bounded sparse solver at garment scale. Compare against the dense fixture before using the captured panel. Retain all B export gates and require a strict energy drop from decoded bytes.
+
+```powershell
+python -X utf8 -m unittest discover -s tests -p 'test_ws5_retarget_nonlinear.py'
+$out = ".dv_bench/runs/ws5_nonlinear_review_$(Get-Date -Format yyyyMMdd_HHmmss_fff)"
+python -X utf8 tools/ws5_retarget_nonlinear_synthetic.py --output "$out/synthetic.json"
+```
+
+### First nonlinear Gorget screen
+
+Run `gorget_nonlinear_20261221_181111_318` used the same capture, trim SHA, 87 poses, 42 sliders, 6,104 variables and 752 linear constraints as B. A matrix-free ARAP and displacement Hessian replaced the dense fixture model. The sparse product matched the dense reference column by column. On the hinge the 16-iteration Frank–Wolfe approximation accepted 1/4, reducing energy by 0.006154 with 0.051% peak clean strain. All 281 tests passed.
+
+**Cached result — rejected.** The full and half steps raised energy by 4,065.92 and 644.43. The quarter step predicted a 694.57 reduction. Decoding showed 8,724.44 → 8,580.93. Peak movement from trim was 0.149702u. Both control and proposal had zero confirmed penetration, penetrating triangles, poke and spikes. Both peaked at 3.999902u on edge 868–873 at BustierXL@1. All 42 individual sliders passed. Fixed fields stayed exact and group drift was 2.38e-7u.
+
+| Metric | Trim versus H9b | Proposal versus H9b | Newly introduced versus trim | Cleared versus trim |
+| --- | ---: | ---: | ---: | ---: |
+| Fold | 2,139 | 1,910 | 20 on 9 faces | 265 |
+| Smear | 5,503 | 5,202 | 73 on 30 faces | 502 |
+| Crush | 310 | 244 | 35 on 4 faces | 97 |
+
+Each cell counts pose occurrences. The comparison references differ. The 128 new occurrences violate the identity gate. BustierXL float counts rose by two each at 0.65, 0.95 and 0.975. Replacement travel was 4.317285u peak and 0.926667u RMS, pending calibration. Runtime 128.16s, peak working set 890,249,216 bytes. Rejected `proposal.osd` SHA-256 `903f5f612255ff451b0c13eac193a917cf389ee1e00c4dafdddd13ffb9d5733b`. No native preview.
+
+Archived reproduction command for the completed run
+
+```powershell
+$env:OPENBLAS_NUM_THREADS = '1'
+$root = '.dv_bench/runs'
+$out = "$root/gorget_nonlinear_$(Get-Date -Format yyyyMMdd_HHmmss_fff)"
+python -X utf8 tools/ws5_gorget_nonlinear.py "$root/ws5_probe_20261220_004511_939_p34188" "$root/ws5_retarget_auto/gorget_trim_extent/tip_532_0.3125.osd" --verify-zaps --output $out
+```
+
+### Gorget direction replay
+
+Run `gorget_direction_20261221_183839_823` tested whether a smaller fraction of the saved nonlinear proposal preserves all gates. Both endpoint hashes were pinned. Each trial interpolated the decoded slider fields from trim, then serialized and decoded the result. Every fraction received 87-pose geometry, float and stretch checks. Only 1/256 advanced to full contact, slider and audit checks. Runtime 128.01s, peak working set 878,399,488 bytes. All 284 tests passed.
+
+| Fraction of saved proposal | New occurrences vs trim | Cleared vs trim | Poses with increased float count |
+| --- | ---: | ---: | ---: |
+| 1/2 | 72 | 389 | 2 |
+| 1/4 | 39 | 177 | 1 |
+| 1/8 | 24 | 94 | 1 |
+| 1/16 | 14 | 44 | 0 |
+| 1/32 | 6 | 23 | 0 |
+| 1/64 | 1 | 18 | 0 |
+| 1/128 | 1 | 7 | 0 |
+| 1/256 | 0 | 4 | 0 |
+
+**Astra review.** The sole new defect at 1/128 and 1/64 was smear on face 2581 at `BustierXL@0.85`. An independent bisection on its continuous posed coordinates estimated a crossing near 0.00695 of the saved movement, consistent with the serialized samples. All three corners were editable. Threshold crossings elsewhere can differ because of OSD rounding.
+
+The 1/256 candidate (`f15d348efd8fb8bc1406df96446861e11cf4b4413f9afe9d85944700e782e6be`) cleared BustierXL smear occurrences at 0.375 (3122), 0.825 (3221), 0.975 (2584) and a fold at 0.925 (1437). All four are intermediate samples. H9b-relative folds/smears/crushes were 2,138/5,500/310. No contact or spikes, peak stretch 3.999902u, 42 slider checks clean. Peak posed change from trim was 0.000584u. The 110-vertex patch excludes both ends of the visible tip edge 532–1317. Even the full saved proposal left that edge at 2.585115u at `BustierXL@1`. Keep trim as the visible reference.
+
+```powershell
+$env:OPENBLAS_NUM_THREADS = '1'
+$root = '.dv_bench/runs'
+$out = "$root/gorget_direction_$(Get-Date -Format yyyyMMdd_HHmmss_fff)"
+python -X utf8 tools/ws5_gorget_direction.py "$root/ws5_probe_20261220_004511_939_p34188" "$root/ws5_retarget_auto/gorget_trim_extent/tip_532_0.3125.osd" "$root/gorget_nonlinear_20261221_181111_318/proposal.osd" --verify-zaps --output $out
+```
+
+**Native preview.** Initial attempt `ws5_probe_20261221_184108_756_p21064` stopped at selection parity. The zap verifier identified only `Zap Cloak` as unrelated to the Gorget and body. Preview validation now permits exactly the freshly verified unrelated toggles and still compares all reloaded selections exactly. The owner re-enabled the cloak. The successful retry `ws5_probe_20261221_184356_654_p37996` recorded an empty unrelated list. The changed-toggle case has synthetic coverage. All 287 tests passed.
+
+All 27 native scores matched the cached candidate scores exactly, with zero contact or spikes and 3.999902u maximum stretch. Compared with the native trim, only per-pose peak stretch changed at PlusOnBaphomet@0.7 (+0.0000264u), Tier3:DevourmentBelly (−0.0001365u), and Tier3:BVore (−0.0000012u). The four cleared occurrences were between guards. This is a preview-only result. Owner visual sign-off remains open.
+
+```powershell
+python -X utf8 tools/ws5_retarget_preview.py .dv_bench/runs/ws5_probe_20261220_004511_939_p34188 .dv_bench/runs/gorget_direction_20261221_183839_823/candidate.osd --label gorget_direction_1_256 --verify-zaps
+```
+
+### Gorget edge-ranked patch
+
+**Rejected.** Cached run `gorget_edge_20261221_190245_152` changed only patch selection from the face-ranked control `gorget_nonlinear_20261221_181111_318`. The same trim reproduced exactly. Rank each edge by peak (trim length − H9b length) / max(rest length, 0.25) over 87 poses. Select 24 positive edges in stable order, expand one ring and close coupled groups. Astra independently reproduced all 24 IDs and the 126 editable vertices, 42 shared with the old patch. The diagnostic edge 532–1317 ranked fourth and 532–1804 ranked third. Both were selected automatically.
+
+| Decoded metric | Trim | Face-ranked | Edge-ranked |
+| --- | ---: | ---: | ---: |
+| Confirmed / triangle / poke / spike occurrences | 0/0/0/0 | 0/0/0/0 | 0/0/0/0 |
+| Peak stretch | 3.999902u | 3.999902u | 3.999902u |
+| Folds / smears / crushes vs H9b | 2,139/5,503/310 | 1,910/5,202/244 | 2,042/5,342/319 |
+| Newly introduced vs trim | — | 128 | 143 |
+| Peak movement from trim | — | 0.149702u | 0.128884u |
+
+The edge patch had 5,925 variables and 1,036 constraints. Full and half steps raised energy. The quarter step reduced its own patch energy from 10,917.20 to 10,616.52. Across the panel it introduced 23 folds on 13 faces, 89 smears on 25 faces and 31 crushes on 4 faces versus trim. BustierXL float counts rose 8→10 at 0.65, 20→21 at 0.95 and 20→22 at 0.975. All 42 slider checks passed, fixed fields stayed exact and maximum coupled drift was 2.38e-7u. Runtime 125.56s, peak working set 886,005,760 bytes. All 290 tests passed.
+
+| Tip edge 532–1317 | H9b | Trim | Edge-ranked |
+| --- | ---: | ---: | ---: |
+| BustierXL@1 | 0.895771u | 2.585115u | 2.585120u |
+| WinterOnBustierExact@1 | 0.780731u | 2.168085u | 2.168087u |
+| PlusOnBaphomet@1 | 0.612374u | 2.131934u | 2.131934u |
+
+Independent decode of `proposal.osd` (SHA-256 `633a8c5431336ba11e5f6105cd99ec52ff11539828a80f7dc62b8fc2aa3ea108`) confirmed that the endpoints belong to separate coupled groups and have 46, 46 and 50 relative coefficients per unfrozen axis respectively. Actual motion was almost common translation. Maximum endpoint motion was 0.0000661u over the panel. Selection alone failed to shorten the point. Stop before native preview.
+
+```powershell
+$env:OPENBLAS_NUM_THREADS = '1'
+$root = '.dv_bench/runs'
+$out = "$root/gorget_edge_$(Get-Date -Format yyyyMMdd_HHmmss_fff)"
+python -X utf8 tools/ws5_gorget_edge.py "$root/ws5_probe_20261220_004511_939_p34188" "$root/ws5_retarget_auto/gorget_trim_extent/tip_532_0.3125.osd" --verify-zaps --output $out
+```
+
+### Gorget edge shortening diagnostic
+
+Cached run `gorget_edge_tangent_20261221_190822_597` reproduced the trim and measured the 24 ranked edges at their peak poses. The energy derivative along the negative length gradient favored shortening for 18 edges, opposed it for three and vanished for ranks 1, 3 and 4. Only ranks 5, 6, 17 and 19 lost linearized shortening range to the witness constraints. Runtime 88.99s, peak working set 930,877,440 bytes.
+
+Tip 532–1317 at BustierXL@1 had 92 relative coefficients. All 10 faces touching either endpoint were smaller than the 0.02 rest-area cutoff reused from Judge 1.4. The projected energy gradient vanished on all 92 coefficients. The box-only shortening witness satisfied the full linear constraints and its actual edge norm fell from 2.585115u to 0.898847u. The linearized shortening bound of 2.939082u overshoots zero length. This only demonstrates available motion in the tangent model. The witness was never exported or checked for nonlinear contact.
+
+Astra independently reproduced the 16 original solver iterations and the final pre-export energy of 10,616.514258. No witness row touched those relative coefficients. The directional derivative and its finite difference were zero, and the edge length stayed constant throughout the iterations to seven decimal places. The displacement penalties still penalize motion. These observations justify separating local solver face eligibility from the frozen scoring mask.
+
+```powershell
+$env:OPENBLAS_NUM_THREADS = '1'
+$root = '.dv_bench/runs'
+$out = "$root/gorget_edge_tangent_$(Get-Date -Format yyyyMMdd_HHmmss_fff)"
+python -X utf8 tools/ws5_gorget_edge_tangent.py "$root/ws5_probe_20261220_004511_939_p34188" "$root/ws5_retarget_auto/gorget_trim_extent/tip_532_0.3125.osd" --verify-zaps --output $out
+```
+
+### Gorget small-face restoration energy
+
+**Rejected.** Run `gorget_edge_small_20261221_193935_057` added 82 faces to the original 240 local ARAP and bending faces. Additional incident faces had to exceed 0.0001 area at rest and in every trim pose. All ten faces incident to 532–1317 entered the local energy. The clean-neighbor terms, 126-vertex patch, 5,925 variables, 1,036 constraints, scoring and gates stayed fixed.
+
+At trim, Astra checked the energy derivative in coefficient direction `-grad(length) / ||grad(length)||²` for 532–1317 at BustierXL@1. Shortening that edge at unit rate raised the objective at 12.264778 per unit (centered finite difference 12.264779). The shape term contributed +19.529842 and weighted bending −7.265063. Other joint directions may behave differently.
+
+The full step raised energy. The half step lowered the decoded patch energy from 13,021.510 to 12,587.693. Both tip endpoints moved approximately +0.249306 Y and −0.249306 Z at BustierXL@1. Independent OSD decode confirmed these lengths.
+
+| Pose | 532–1317 trim → trial | 532–1804 trim → trial |
+| --- | ---: | ---: |
+| BustierXL@1 | 2.585115 → 2.585118 | 2.091250 → 2.224730 |
+| WinterOnBustierExact@1 | 2.168085 → 2.168087 | 1.755742 → 1.858582 |
+| PlusOnBaphomet@1 | 2.131934 → 2.118819 | 1.144910 → 1.163387 |
+
+All 87 cached poses retained zero contact and spikes with peak 3.999902u. All 42 sliders passed, fixed fields were exact and float counts never increased. Relative to H9b, folds/smears/crushes went from 2,139/5,503/310 to 2,025/5,132/311. Versus trim the trial introduced 129 folds, 248 smears and 34 crushes across poses. The new identities and increased H9b-relative crush count block preview. Runtime 141.17s, peak working set 988,573,696 bytes. Proposal SHA-256 `7bc0c8e86fb6b4508dd2e2bd023c7255a8626cff78849e6e60a7f93741bbd09b`. All 296 tests passed.
+
+```powershell
+$env:OPENBLAS_NUM_THREADS = '1'
+$root = '.dv_bench/runs'
+$out = "$root/gorget_edge_small_$(Get-Date -Format yyyyMMdd_HHmmss_fff)"
+python -X utf8 tools/ws5_gorget_edge_small.py "$root/ws5_probe_20261220_004511_939_p34188" "$root/ws5_retarget_auto/gorget_trim_extent/tip_532_0.3125.osd" --verify-zaps --output $out
+```
+
+### Synthetic edge shortening and curvature review
+
+Sol medium tested the same signed two-pose hinge, box, shared and protected coefficients, 16 Frank–Wolfe iterations and eight backtracking fractions in each arm. The automatically selected synthetic tip started at 0.500u in both poses. Its reference lengths were 0.293u in Winter and 0.3675u in Plus. The added energy was half the sum of squared positive length excesses divided by squared rest lengths floored at 0.25u before squaring. Weight 1 was fixed before the first run. Common translation left this penalty invariant.
+
+| Arm | Winter length | Plus length | Winter area retained | Peak adjacent growth | Peak clean strain | Base energy change |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Base only | 0.500121 | 0.500033 | 98.28% | 0.000727 | 0.044% | −0.002405 |
+| First-order edge penalty | 0.008117 | 0.226704 | 0.70% | 0.154581 | 3.399% | +0.027586 |
+| Exact active-edge curvature | 0.322394 | 0.402028 | 68.34% | 0.009692 | 0.672% | +0.058767 |
+| Curvature and strict base descent | 0.454821 | 0.475351 | 92.44% | 0.002395 | 0.284% | −0.002094 |
+
+The first-order trial reversed the Winter edge's signed projection. Curvature alone still allowed the underlying restoration energy to rise. Requiring strict base descent vetoed the full and half steps. The quarter step lowered combined energy by 0.047269, retained 96.36% of the Plus triangle area and preserved positive edge projections in both poses. Neighbor growth and clean strain still exceeded the control.
+
+Astra reproduced the comparison and independently checked 32 curvature products against centered gradient differences. The maximum error normalized by max(1, product norm) was 6.5e-9. A separate numerical Hessian reproduced the quarter-step lengths. Reports in `ws5_edge_synthetic_review_20261221_200837_079` under the runs folder. Only the guarded arm advanced to a cached trial.
+
+```powershell
+$out = ".dv_bench/runs/ws5_edge_synthetic_review_$(Get-Date -Format yyyyMMdd_HHmmss_fff)"
+python -X utf8 tools/ws5_retarget_edge_energy_synthetic.py --output "$out/first_order.json"
+python -X utf8 tools/ws5_retarget_edge_curvature_synthetic.py --output "$out/curvature.json"
+python -X utf8 -m unittest discover -s tests -p 'test_ws5_retarget_edge*synthetic.py'
+```
+
+### Guarded Gorget edge penalty
+
+**Cached run rejected.** `gorget_edge_penalty_20261221_201235_065` used the reviewed synthetic guarded-curvature model on the same 24 edges, 126 vertices, 322 local faces, 5,925 shared variables and 1,036 witness rows as the small-face trial. H9b provided each pose's reference lengths. All 87 poses contributed to the one-sided term at weight 1. The full step raised base energy and reached 4.096024u stretch. The half step lowered decoded base energy from 13,021.51 to 12,501.98 and edge penalty from 7,594.67 to 4,349.12.
+
+| Pose | Tip 532–1317 trim → trial | Adjacent 532–1804 trim → trial |
+| --- | ---: | ---: |
+| BustierXL@1 | 2.585115 → 2.287417 | 2.091250 → 1.767492 |
+| WinterOnBustierExact@1 | 2.168085 → 1.935970 | 1.755742 → 1.503462 |
+| PlusOnBaphomet@1 | 2.131934 → 1.920076 | 1.144910 → 0.907643 |
+
+Astra independently decoded `proposal.osd` (SHA-256 `2cf7f63824618f1ecec302110f4f9a551af7c0e084f39978e47626ff35c45867`), matched the ranking, patch, edge energies and tip lengths. All selected edge projections stayed positive. Unpenalized edge 531–1803 grew 0.804517u at BustierXL@1. Among faces touching ranked endpoints with trim area above 0.0001, face 239 retained just 7.53% of its trim area at BustierXL@0.125. Normals turned over 90 degrees relative to trim on 17 distinct faces across 690 pose occurrences. This diagnostic measures rotation relative to the posed trim and is separate from Judge fold counts. None of the ten faces touching 532 or 1317 crossed that angle.
+
+Zero contact or spikes, peak stretch 3.999902u. Fixed fields exact. H9b-relative folds/smears/crushes 2,040/4,994/315 versus trim 2,139/5,503/310. Versus trim, 199 new fold, 309 smear and 39 crush occurrences violated the identity gate. Individual slider `SSBBW2 body` introduced smear on face 888. BustierXL@0.875 float count rose 17→18. No native export. Runtime 131.95s, peak working set 1,000,009,728 bytes. All 306 tests passed.
+
+```powershell
+$env:OPENBLAS_NUM_THREADS = '1'
+$root = '.dv_bench/runs'
+$out = "$root/gorget_edge_penalty_$(Get-Date -Format yyyyMMdd_HHmmss_fff)"
+python -X utf8 tools/ws5_gorget_edge_penalty.py "$root/ws5_probe_20261220_004511_939_p34188" "$root/ws5_retarget_auto/gorget_trim_extent/tip_532_0.3125.osd" --verify-zaps --output $out
+```
+
+### Adjacent edge distortion replay
+
+Sol medium replayed the saved guarded proposal in [the diagnostic tool](../tools/ws5_gorget_edge_direction.py). Astra reviewed the decoded results. No solver changes. The full direction in `gorget_edge_direction_20261221_204527_695` kept the ordered 24 edges, 126 vertices and 322-face objective. Of 547 new pose/defect occurrences, 9 were on faces containing ranked edges, 499 on adjacent faces and 39 on faces reached through additional coupled vertices. SSBBW2 body smear 888 includes ranked endpoint 1438. At BustierXL@1, 531 and 1803 moved in opposing directions. Moving either alone increased their separation by 0.394u or 0.406u. Together they added 0.805u.
+
+Across 87 poses and 42 individual sliders, rejected fractions 1/2 through 1/256 received geometry, float, energy and slider checks only. Trim, the saved endpoint and 1/512 received the full cached Judge. At 1/256, PlusOnBaphomet@0.2 added smear 3828, Tier3:BVore added smear 3126 and BustierXL@0.875 added float vertex 531. Moving 1896 alone reproduced the Plus smear in a posed geometry check. Astra independently serialized 1/256 and reproduced both smear IDs, then decoded the 1/512 candidate and confirmed zero new IDs. At 1/512, zero contact and spikes, peak 3.999902u, H9b-relative folds/smears/crushes 2,139/5,501/310. WinterOnBustierExact@1 shortened only 0.000453u. Skip visual review of this fraction. Replacement travel calibration remains pending.
+
+```powershell
+$env:OPENBLAS_NUM_THREADS='1'
+$root='.dv_bench/runs'
+$out="$root/gorget_edge_direction_$(Get-Date -Format yyyyMMdd_HHmmss_fff)"
+Write-Output $out
+python -X utf8 tools/ws5_gorget_edge_direction.py "$root/ws5_probe_20261220_004511_939_p34188" "$root/ws5_retarget_auto/gorget_trim_extent/tip_532_0.3125.osd" "$root/gorget_edge_penalty_20261221_201235_065/proposal.osd" --verify-zaps --output $out
+```
+
+### Gorget tip-only replay
+
+Astra isolated the saved displacement on the two endpoint groups in posed geometry. Sol medium added `--tip-only` to serialize this one change and veto any motion elsewhere. Run `gorget_tip_only_20261221_204806_329` retained the full patch objective, rankings and checks. The first serialized trial passed the cached screen at full scale. Astra verified SHA-256 `d26cdf4751d6d1395ccb8bbfd8367ea3cb85581a58f4ed17cbefc56bb2ddf43f`, exactly six moved vertices (532/719/1315 and 1316/1317/1803), 0.413093u peak change from trim and zero new pose defects. All 312 tests passed.
+
+Across 87 cached poses the candidate cleared fold IDs 955 and 3826 at PlusOnBaphomet@0.95, with zero contact or spikes and 3.999902u peak stretch. H9b-relative counts 2,137/5,503/310. No individual slider regressions across 42 fields. Base energy fell from 13,021.51 to 12,979.81 and combined energy from 20,616.18 to 20,429.43. Replacement travel remains uncalibrated and release stays on H9b.
+
+| Pose | 532–1317 trim → tip only | 532–1804 trim → tip only |
+|---|---|---|
+| WinterOnBustierExact@1 | 2.168085 → 1.935970 | 1.755742 → 1.847203 |
+| PlusOnBaphomet@1 | 2.131934 → 1.920076 | 1.144910 → 1.163079 |
+| BustierXL@1 | 2.585115 → 2.287417 | 2.091250 → 2.205297 |
+
+Edge 531–1803 still grew 0.405557u on BustierXL@1. Face 1492 (531/1803/532) retained 42.71% area at PlusOnBaphomet@1. No opposite normals in the measured neighborhood. Check the lower center point and the adjoining seam for a new kink, pinching or texture stretch.
+
+```powershell
+$env:OPENBLAS_NUM_THREADS='1'
+$root='.dv_bench/runs'
+$out="$root/gorget_tip_only_$(Get-Date -Format yyyyMMdd_HHmmss_fff)"
+Write-Output $out
+python -X utf8 tools/ws5_gorget_edge_direction.py "$root/ws5_probe_20261220_004511_939_p34188" "$root/ws5_retarget_auto/gorget_trim_extent/tip_532_0.3125.osd" "$root/gorget_edge_penalty_20261221_201235_065/proposal.osd" --tip-only --verify-zaps --output $out
+```
+
+Native preview `ws5_probe_20261221_205027_046_p5548/Gorget_gorget_tip_only_PREVIEW_SHADOW` matched the candidate SHA and all 27 independently rescored cached guard dictionaries exactly. Zero contact or spikes, peak stretch 3.999902u. On PlusOnBaphometExact@1, 532–1317 shortened 1.771550 → 1.597230u and face 1492 retained 47.39% area. Preview reproduction uses the reviewed artifact.
+
+Astra reviewed three owner front views supplied for this preview. Both weight columns show Zap Cloak checked and Zap Gorget clear. WinterOnBustier (wmAMo2TGV1) has a narrow downward point on the viewer-left edge of the center panel. PlusOnBaphomet (zGdLOXBMlD) has a smaller kink there. Wenchbody Bustier XL (0vJyGfndDB) shows a small point at wider framing. No obvious front collar breakthrough. The views alone cannot verify the winning OSD or quantify change against trim. Keep seedless trim as benchmark and isolate endpoint motion next.
+
+```powershell
+$root='.dv_bench/runs'
+$out='.dv_bench/runs/gorget_tip_only_20261221_204806_329'
+if ((Get-FileHash "$out/candidate.osd").Hash -ne 'd26cdf4751d6d1395ccb8bbfd8367ea3cb85581a58f4ed17cbefc56bb2ddf43f') { throw 'Candidate mismatch' }
+python -X utf8 tools/ws5_retarget_preview.py "$root/ws5_probe_20261220_004511_939_p34188" "$out/candidate.osd" --label gorget_tip_only --verify-zaps *> "$out/preview.log"
+$code=$LASTEXITCODE
+Get-Content "$out/preview.log" -Tail 8
+exit $code
+```
+
+### Gorget endpoint isolation
+
+Sol medium added `--tip-group` to the saved-direction replay. Each run starts at trim and applies only the saved displacement of one verified group. The 126-vertex objective and cached gates are unchanged. Astra independently masked the previous six-vertex OSD, serialized each group, and compared hashes, support, pose counts and measurements against the new replays. All 315 tests passed.
+
+Full-strength values in mesh units. The final column uses the exact Plus pose. The other columns use exact Winter. Drop measures the mean Z of 531 and 533 minus Z of 532. Larger values place the point lower relative to those neighbors.
+
+| Motion | 532–1317 | 532–1804 | 531–1803 | Drop | Plus face 1492 retained |
+|---|---:|---:|---:|---:|---:|
+| Trim | 2.16809 | 1.75574 | 0.72003 | 1.05951 | 100% |
+| 532, 719, 1315 | 2.25257 | 1.84720 | 0.72003 | 1.13800 | 102.30% |
+| 1316, 1317, 1803 | 1.85290 | 1.75574 | 1.04148 | 1.05951 | 47.46% |
+| Both | 1.93597 | 1.84720 | 1.04148 | 1.13800 | 47.39% |
+
+The Winter point at 532 is the lowest Gorget vertex on trim. Group 532 moves it down 0.07848u. Group 1317 leaves it fixed and lowers 1317 by 0.2154u. Alone it also reproduces the 0.40556u growth on 531–1803 at BustierXL@1 and both cleared fold occurrences at PlusOnBaphomet@0.95. As a front-view approximation Astra sampled the minimum Z over projected mesh edges at 201 X positions within ±0.5u of 532. Neither group raised the lower outline anywhere sampled on exact Winter, exact Plus or BustierXL@1. This projection omits camera perspective and occlusion by other shapes.
+
+- `gorget_group_532_20261221_213409_153` rejected all 11 scales from 1 through 1/1024 on the H9b-relative improvement gate. Full-strength counts matched trim (2,139/5,503/310). Each fraction had geometry, energy, float and 42-slider checks only. No candidate.
+- `gorget_group_1317_20261221_213409_153` passed at 1 on 87 cached poses and 42 sliders. Zero contact or spikes, peak 3.999902u, counts 2,137/5,503/310. Candidate SHA-256 `d5ee4fb9b2d1b7a22389fc2996a5a5fd5fa21ca5190e1d6e0147b52d54441522`. Travel calibration remains pending. No native preview or visual review requested for either group.
+
+Run once per endpoint. Exit 1 is expected for 532 with the rejection above.
+
+```powershell
+$env:OPENBLAS_NUM_THREADS='1'
+$root='.dv_bench/runs'
+foreach ($endpoint in 532, 1317) {
+    $out="$root/gorget_group_${endpoint}_$(Get-Date -Format yyyyMMdd_HHmmss_fff)"
+    Write-Output $out
+    python -X utf8 tools/ws5_gorget_edge_direction.py "$root/ws5_probe_20261220_004511_939_p34188" "$root/ws5_retarget_auto/gorget_trim_extent/tip_532_0.3125.osd" "$root/gorget_edge_penalty_20261221_201235_065/proposal.osd" --tip-group $endpoint --verify-zaps --output $out
+    $report = Get-Content -Raw "$out/screening.json" | ConvertFrom-Json
+    if ($report.status -notin 'passed','rejected') { throw "Inspect $out/screening.json" }
+}
+```
+
+### Synthetic tip protrusion
+
+Sol medium implemented [the synthetic diagnostic](../tools/ws5_tip_protrusion_synthetic.py). Astra reran it in `tip_protrusion_20261221_223015_445`. The rim chord defines the tangent. A separate interior anchor defines the inward direction perpendicular to that chord. Signed protrusion is the outward projection of the tip relative to the rim midpoint. Baseline edge length 3u, signed protrusion 1.5u. The 80% per-face area threshold is an experimental warning only.
+
+| Synthetic change | Edge delta | Signed protrusion delta | Distance to rim line | Minimum area retained |
+|---|---:|---:|---:|---:|
+| Lower upper endpoint | −0.75u | 0 | 1.50u | 75% |
+| Lift tip | −0.75u | −0.75u | 0.75u | 75% |
+| Rigid 3D motion | 0 | 0 | 1.50u | 100% |
+| Tilt interior anchor alone 60° | 0 | −0.75u | 1.50u | 100% |
+
+The stationary tip in the tilt control acquired a −1.299038u normal offset. Astra checked the distance to the infinite rim line using the hypotenuse of signed protrusion and normal offset. It distinguishes tilt from lift here, but loses direction and depends on the rim endpoints. Do not optimize the signed projection alone. Two adjacent triangles compressed under each shortening despite an 8.5× expansion elsewhere when lowering the upper endpoint.
+
+Astra independently checked 512 asymmetric patches with signed heights, out-of-plane offsets and independent rigid transforms (NumPy seed 5321317, maximum absolute projection or delta error below 4e−14u). Opposing 130% and 70% face retention still triggered compression. Coincident and collinear frame controls rejected. Six focused tests and 321 total tests passed. Synthetic only. No solver or asset changes.
+
+```powershell
+$out=".dv_bench/runs/tip_protrusion_$(Get-Date -Format yyyyMMdd_HHmmss_fff)"
+Write-Output $out
+python -X utf8 tools/ws5_tip_protrusion_synthetic.py --output $out
+python -X utf8 -m unittest discover -s tests -p test_ws5_tip_protrusion_synthetic.py
+```
+
+### Cached Gorget protrusion
+
+Sol medium implemented [the saved-pose diagnostic](../tools/ws5_gorget_tip_protrusion.py). Astra independently checked signed projections by double cross product, perpendicular distances by triangle height, and face 1492 retention for all four variants on 87 poses in `gorget_tip_measure_20261221_223809_121`. Fixed rim 531/533 and supports 1804/717/1503 had zero drift between variants. On trim, the three projections disagreed in sign on 13 poses. For group 532 and both groups, the anchors disagreed on the direction of change on five poses. The same tip moved farther from the rim line on 78 poses and closer on nine. Group 1317 alone left that distance untouched and compressed at least one incident triangle below 80% retention on 85 poses.
+
+The exact Winter distance increased from 1.60146 to 1.69499u with both groups, exact Plus from 0.68416 to 0.72063u, BustierXL@1 from 1.88867 to 2.00708u. Neither isolated group nor their combination raised any of the 201 front outline samples per pose at these three poses or PlusOnBaphomet@1. Check perpendicular distance together with the lower outline and area retention. Treat the signed projection as supporting evidence only.
+
+```powershell
+$env:OPENBLAS_NUM_THREADS='1'
+$root='.dv_bench/runs'
+$out="$root/gorget_tip_measure_$(Get-Date -Format yyyyMMdd_HHmmss_fff)"
+Write-Output $out
+python -X utf8 tools/ws5_gorget_tip_protrusion.py "$root/ws5_probe_20261220_004511_939_p34188" "$root/ws5_retarget_auto/gorget_trim_extent/tip_532_0.3125.osd" "$root/gorget_tip_only_20261221_204806_329/candidate.osd" --verify-zaps --output $out
+```
+
+### Gorget vertical trim replay
+
+The hypothesis was that the saved 3/8 trim's Z movement alone on 532/719/1315 can lift the outline without the Plus fold caused by the full change. In a preliminary posed check, replaying both Y and Z on this group alone reproduced fold 3272 on PlusOnBaphomet@0.85. Sol medium added `--vertical-trim` to the replay diagnostic. The saved 5/16 control, directional energies, support checks and acceptance tests remain fixed.
+
+Astra independently serialized and decoded the full Z-only step in `gorget_vertical_review_1797910776888154600` (temporary OSD SHA-256 `7a1735ce4b4c18d127ef55687e57301f44e2b4e4e3dd479512b606482d364c94`). Cached Judge results in `review.json` gave zero contact and spikes, 3.999902u peak stretch and unchanged H9b-relative counts 2,139/5,503/310. All 27 overlapping pose scores matched the prior native trim report. This was a cached comparison. No native run. The point rose on all 87 poses and approached the rim line on 83. At worst, distance increased 0.00783u on PlusOnBaphomet@0.2. Minimum incident area retention was 87.78% on face 1492 at BustierXL@0.625.
+
+| Pose | Lift | Rim distance reduction | Raised outline samples of 201 |
+|---|---:|---:|---:|
+| WinterOnBustierExact@1 | 0.05145u | 0.04362u | 124 |
+| PlusOnBaphometExact@1 | 0.02626u | 0.02230u | 151 |
+| BustierXL@1 | 0.06460u | 0.05481u | 135 |
+
+No sampled point fell on these poses or PlusOnBaphomet@1. See `outline.json` in the independent review folder. Projection uses the minimum Z at each X across Gorget edges, without camera perspective or other shapes.
+
+Run `gorget_vertical_20261221_223949_988` reproduced the independent full-step SHA and lift. All 11 serialized fractions from 1 through 1/1024 failed strict H9b-relative improvement and both energy gates. Each received 87-pose geometry and float checks and 42 slider checks. No new defect IDs or individual slider regressions. The replay skipped full scoring after veto. Only the independent full-step check above used the full cached Judge. Base energy rose 13,021.51 → 13,028.53 and combined energy 20,616.18 → 20,673.43 at full scale.
+
+All three full-step float regressions were outside the 27 guards. Vertex 1315 at BustierXL@0.35 raised the count 4→5. Vertex 719 at 0.95 and 0.975 raised it 20→21. Astra matched all three against independent Judge counts. At half scale only 0.975 regressed. At one quarter and below none regressed. These vertices share the tip's motion. No candidate or visual export. Replay 117.30s. All 327 tests passed.
+
+The second command below is expected to return exit 1 with a rejected report.
+
+```powershell
+$env:OPENBLAS_NUM_THREADS='1'
+$root='.dv_bench/runs'
+$out="$root/gorget_vertical_$(Get-Date -Format yyyyMMdd_HHmmss_fff)"
+Write-Output $out
+python -X utf8 tools/ws5_gorget_edge_direction.py "$root/ws5_probe_20261220_004511_939_p34188" "$root/ws5_retarget_auto/gorget_trim_extent/tip_532_0.3125.osd" "$root/ws5_retarget_auto/gorget_trim_extent/tip_532_0.375.osd" --vertical-trim --verify-zaps --output $out
+```
+
+### Gorget lift feasibility and decoded replay
+
+Sol medium implemented the [shared lift probe](../tools/ws5_gorget_lift_feasibility.py). Astra reviewed the physical bounds and added strict-descent replay. Run `gorget_lift_20261221_225752_405` measured 54 supported Y/Z coefficients on 532/719/1315. Limit each coefficient and each posed component to ±0.03u. Require nonnegative Z in 87 poses and maximize the smallest lift on exact Winter, exact Plus and BustierXL@1. None of the 1,036 existing witness rows had a nonzero projection onto the group. This does not establish exact clearance. The first run stopped on a global versus local vertex index error. The corrected implementation checked 261 vertex-pose pairs, exempting 29 already floating.
+
+| Axes | Float limits | Before energy constraints | Base nonincrease | Both nonincreasing |
+|---|---|---:|---:|---:|
+| Z | Off | 0.030000 | 0 | 0 |
+| Z | On | 0.019298 | 0 | 0 |
+| Y/Z | Off | 0.030000 | 0.030000 | 0.024839 |
+| Y/Z | On | 0.030000 | 0.016227 | 0.013541 |
+
+Astra reproduced the 0.013541u local bound with numerical gradients. Float constraints bind at BustierXL@0.35 (1315) and @0.975 (719). At the linear maximum actual combined energy rose 2.543. Requiring half that lift and maximizing normalized descent of both energies reduced both. Before serialization both directions added a float at 0.35. After rounding the strict descent step had no float changes. Avoid relying on this boundary for clearance.
+
+Astra independently serialized the full strict step and matched the [replay](../tools/ws5_gorget_edge_direction.py) SHA-256 `8c9b29f7e52da9eb9e98dd3fc0cd646c454a730059b2ddbf1868d2ff04728864`. See `review.json` in the feasibility folder. At exact Winter, exact Plus and BustierXL@1, the tip rose 0.00677/0.00677/0.00967u. Rim distance changed +0.00564/−0.00973/+0.00234u. Only 34 of 87 distances fell. Four poses had incident area retention below 80%, worst face 3833 at PlusOnBaphomet@0 retaining 62.32%.
+
+Run `gorget_yz_replay_20261221_230004_396` rejected full scale through 1/1024. All 11 serialized trials failed strict H9b-relative improvement alone, retaining 2,139 folds, 5,503 smears and 310 crushes. All received 87-pose geometry and float checks and 42 slider checks. None reached full Judge or export. Full-step base and combined energies fell from 13,021.51 and 20,616.18 to 13,019.08 and 20,603.84. Diagnostic 125.09s, replay 109.76s, 333 tests passed.
+
+Astra also added first-order rim distance rows to an independent numerical LP. Requiring both lift and distance reduction at least equal to the common target on the three focus poses gave 0.008104u. Adding no distance increase on every other pose gave zero. These are local bounds with the same group and energy restrictions. No asset adoption or solver changes.
+
+Run the diagnostic, then replay the reviewed file below. Report hashes include runtime. The replay returns exit 1 on the documented rejection.
+
+```powershell
+$env:OPENBLAS_NUM_THREADS='1'
+$root='.dv_bench/runs'
+$out="$root/gorget_lift_$(Get-Date -Format yyyyMMdd_HHmmss_fff)"
+Write-Output $out
+python -X utf8 tools/ws5_gorget_lift_feasibility.py "$root/ws5_probe_20261220_004511_939_p34188" "$root/ws5_retarget_auto/gorget_trim_extent/tip_532_0.3125.osd" --verify-zaps --output $out
+
+$env:OPENBLAS_NUM_THREADS='1'
+$root='.dv_bench/runs'
+$out="$root/gorget_yz_replay_$(Get-Date -Format yyyyMMdd_HHmmss_fff)"
+Write-Output $out
+python -X utf8 tools/ws5_gorget_edge_direction.py "$root/ws5_probe_20261220_004511_939_p34188" "$root/ws5_retarget_auto/gorget_trim_extent/tip_532_0.3125.osd" ".dv_bench/runs/gorget_lift_20261221_225752_405/screening.json" --lift-sha eba0573fb1bdd0a4e90699bd661e10d6aeec6d72c02c824430115a9812cb6570 --verify-zaps --output $out
+```

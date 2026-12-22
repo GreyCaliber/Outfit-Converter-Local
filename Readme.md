@@ -1,6 +1,6 @@
 # Devourment / 3BAv2 BodySlide Outfit Auto-Converter — Reference
 
-**New session?** Start at [AGENT_HANDOFF.md](AGENT_HANDOFF.md). **H9b** is in production (`main`); WS5 runs on `ws5/solver-v2-prototype` (Exp A closed; Exp B next from `gorget_seedless_trim`). See [active plan](docs/WS5_RETARGETING_PLAN.md#active-clearance-control-and-approved-travel-reference) and [WS5 history](docs/WS5_EXPERIMENT_HISTORY.md).
+**New session?** Start at [AGENT_HANDOFF.md](AGENT_HANDOFF.md). **H9b** is in production (`main`); WS5 runs on `ws5/solver-v2-prototype` (Experiments A and B closed). See [active plan](docs/WS5_RETARGETING_PLAN.md#post-b-review-and-decision) and [WS5 history](docs/WS5_EXPERIMENT_HISTORY.md).
 
 ## 1. Environment & Commands
 - **Stack:** Windows, MO2, Python 3.10+ (`numpy`, `scipy`), `io_scene_nifly` (native DLLs in `io_scene_nifly/pyn`). Guide: [User Doc/Usage.txt](User%20Doc/Usage.txt).
@@ -65,4 +65,4 @@ WinterWeight (`WW`) **adds** `scale * WG` on top of the active OBody base (`stac
 
 ## 6. Status
 
-H9b (`ac79f3`) stays in production. Six `f77997` replay caches are verified. Current seedless Gorget benchmark is `gorget_seedless_trim` (`0` contact/spikes, `3.999902u`, residual visible Winter tip point + rippling). Exp A closed; Exp B next. See [AGENT_HANDOFF.md](AGENT_HANDOFF.md).
+H9b (`ac79f3`) stays in production. Six `f77997` replay caches are verified. Current seedless Gorget benchmark is `gorget_seedless_trim` (`0` contact/spikes, `3.999902u`, residual visible Winter tip point + rippling). Experiment B was rejected. The owner approved the nonlinear rewrite, starting with a synthetic hinge. See [AGENT_HANDOFF.md](AGENT_HANDOFF.md).

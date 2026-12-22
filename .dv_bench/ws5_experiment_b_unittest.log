@@ -1,0 +1,36 @@
+[!] Refused: accepting a baseline requires '--human-confirm' and interactive terminal confirmation.
+
+# Compare v2: baseline(fast) vs latest
+baseline(fast): fp=f743dad431ef eng=1.0(f77997) cfg=682d96 in=76fcd1 judge=1.0[fast](91553c)
+latest: fp=f743dad431ef eng=1.0(f77997) cfg=682d96 in=76fcd1 judge=1.0[fast](91553c)
+Grouped: 1 (raw 1) | Better: 0 | Same: 1 | Drift: 0 | Mixed: 0 | Worse: 0 | Missing: 0 | New: 0 | Reg: 0
+Totals: Conf 0->0 | Poke 0->0 | Spikes 0->0 | Fold 0->0 | Crush 0->0 | Median Conf delta: +0.0
+
+Shape [Pose]                       Status       Conf      Poke  Conf%         MaxD     Spk     Crsh
+-----------------------------------------------------------------------------------------------------
+(no significant gated changes)
+
+# Compare v2: baseline(fast) vs latest
+baseline(fast): fp=f743dad431ef eng=1.0(f77997) cfg=682d96 in=76fcd1 judge=1.0[fast](91553c)
+latest: fp=f743dad431ef eng=1.0(f77997) cfg=682d96 in=76fcd1 judge=1.0[fast](91553c)
+Grouped: 1 (raw 1) | Better: 0 | Same: 0 | Drift: 0 | Mixed: 0 | Worse: 1 | Missing: 0 | New: 0 | Reg: 1
+Totals: Conf 0->5 | Poke 0->0 | Spikes 0->0 | Fold 0->0 | Crush 0->0 | Median Conf delta: +5.0
+
+Shape [Pose]                       Status       Conf      Poke  Conf%         MaxD     Spk     Crsh
+-----------------------------------------------------------------------------------------------------
+S / Sh [HyperBody@1.0]             WORSE        0->5      0->0   0.0%   0.00->0.40    0->0     0->0
+  [+] Added: C:/Users/Grey/AppData/Local/Packages/openai.codex_2p2nqsd0c76g0/AC/#!sandbox.{feaa42c2-dad8-4b63-a4de-dad99a82c6fc}/Temp/tmp3frzfgom/Test.osp
+  [=] Already in test_pack.json: C:/Users/Grey/AppData/Local/Packages/openai.codex_2p2nqsd0c76g0/AC/#!sandbox.{feaa42c2-dad8-4b63-a4de-dad99a82c6fc}/Temp/tmp3frzfgom/Test.osp
+[✓] Updated C:\Users\Grey\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{feaa42c2-dad8-4b63-a4de-dad99a82c6fc}\Temp\tmp3frzfgom\pack.json (+1 .osp)
+[!] Refused: recording a golden set requires '--human-confirm' and interactive TTY confirmation.
+[+] Orig -> 2 kept outfit(s) from 'Conv'
+WS5 example other
+WS5 observed | Summary C:\Users\Grey\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{feaa42c2-dad8-4b63-a4de-dad99a82c6fc}\Temp\tmpldat08n9\runs\example\probe_summary.json
+Verified test on 27 poses. Screening report C:\Users\Grey\AppData\Local\Packages\openai.codex_2p2nqsd0c76g0\AC\#!sandbox.{feaa42c2-dad8-4b63-a4de-dad99a82c6fc}\Temp\tmp3oq6bh4_\runs\ws5_cached_20261221_145514_477_p25616\screening.json
+control verified 0.0 s
+P15b missing_eligible_pre_stress_context 0.0 s
+.............................................................................................................................................................................................................................................................................
+----------------------------------------------------------------------
+Ran 269 tests in 3.502s
+
+OK

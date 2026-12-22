@@ -59,14 +59,40 @@ def check_candidate(state, selected, context):
     return replacements, expected, (lock_drift, frozen_x_drift, group_drift)
 
 
-def export_retarget_preview(directory, traced, capture, report, scoring, state, selected, label):
+def require_native_selections(captured, live, verified_unrelated_zaps):
+    label = "Native H9b selections"
+    if not verified_unrelated_zaps:
+        shadow.require_equal(captured, live, label)
+        return
+    if ("active_zaps" not in captured or "active_zaps" not in live
+            or captured.keys() != live.keys()):
+        raise ValueError(f"{label} differs")
+    before, after = captured["active_zaps"], live["active_zaps"]
+    if type(before) is not type(after):
+        raise ValueError(f"{label}.active_zaps differs")
+    sequences = (before, after, verified_unrelated_zaps)
+    if any(not isinstance(zaps, (list, tuple)) or not all(isinstance(name, str) for name in zaps)
+           or len(zaps) != len(set(zaps)) for zaps in sequences):
+        raise ValueError(f"{label}.active_zaps must contain unique names")
+    allowed = set(verified_unrelated_zaps)
+    if (set(before) ^ set(after)) != allowed:
+        raise ValueError(f"{label}.active_zaps differs from the verified unrelated toggles")
+    shadow.require_equal(
+        dict(captured, active_zaps=[name for name in before if name not in allowed]),
+        dict(live, active_zaps=[name for name in after if name not in allowed]),
+        label,
+    )
+
+
+def export_retarget_preview(directory, traced, capture, report, scoring, state, selected, label,
+                            *, verified_unrelated_zaps=()):
     morph, metrics = probe.MorphEngine, probe.Metrics
     old_cloth, old_parts, old_info = audit.load_outfit(
         traced, capture, probe.Bench, probe.Converter, morph
     )
     shadow.require_equal(state["cloth"], old_cloth, "Native H9b cloth")
     shadow.require_equal(state["parts"], old_parts, "Native H9b body")
-    shadow.require_equal(state["info"], old_info, "Native H9b selections")
+    require_native_selections(state["info"], old_info, verified_unrelated_zaps)
     shadow.require_equal(state["scoring"], scoring, "Native scoring")
     shadow.require_equal(state["capture"]["guards"], capture["guards"], "Native guards")
     shadow.require_equal(state["capture"]["editable"], capture["editable"], "Native editable sliders")
@@ -135,6 +161,7 @@ def export_retarget_preview(directory, traced, capture, report, scoring, state, 
         source_osd=str(selected),
         artifact_sha256=cache.digest(selected),
         label=tag,
+        verified_unrelated_zaps=list(verified_unrelated_zaps),
         changed_sliders=changed,
         locked_drift=lock_drift,
         frozen_x_drift=frozen_x_drift,
@@ -179,6 +206,7 @@ def main():
     zap_check = {}
 
     def verify_inputs(identity):
+        zap_check.clear()
         current = cache.dependencies(probe, identity["target"])
         if args.verify_zaps:
             path = probe.Bench.find_build_selection_xml()
@@ -209,10 +237,10 @@ def main():
     def with_preview(untraced, traced, capture, bench, converter, morph, metrics, judge, scoring, **options):
         report = original_run(untraced, traced, capture, bench, converter, morph, metrics, judge, scoring, **options)
         verify_inputs(identity)
-        if zap_check:
-            verify_zaps(probe, identity["target"], raw, **zap_check)
+        selection = verify_zaps(probe, identity["target"], raw, **zap_check) if zap_check else {}
         result = export_retarget_preview(
-            run_directory, traced, capture, report, scoring, state, selected, args.label
+            run_directory, traced, capture, report, scoring, state, selected, args.label,
+            verified_unrelated_zaps=selection.get("unrelated_zaps", ()),
         )
         out = run_directory / "retarget_preview.json"
         out.write_text(json.dumps(result, indent=2, allow_nan=False), encoding="utf-8")
