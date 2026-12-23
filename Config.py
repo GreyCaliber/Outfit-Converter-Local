@@ -162,18 +162,17 @@ KNOT_MAX_FORWARD = 4.0
 # surrounding cloth so it doesn't leave a bump. These control how far and how strongly (the values below are the
 # previous hard-coded behaviour). More hops/iterations = a wider, smoother push (less streaky/smeared cloth, but
 # more of the outfit grows); fewer = a tighter push. Cleavage bow-knot vertices are never smoothed.
-STRESS_SMOOTH_HOPS = 3        # how many mesh rings around pushed vertices get smoothed between passes
-STRESS_SMOOTH_ITERS = 3       # smoothing iterations between passes
-STRESS_SMOOTH_FACTOR = 0.35   # blend strength per iteration (0-1)
+STRESS_SMOOTH_HOPS = 3
+STRESS_SMOOTH_ITERS = 3
+STRESS_SMOOTH_FACTOR = 0.35
 STRESS_FEATHER_HOPS = 2       # rings of final feathering around the pushed area
 STRESS_FEATHER_ITERS = 2      # final feathering iterations
 
 # Opt-in dir_m stress smoothing (default False = exact H9b behaviour).
 # True  = Keep smoothed direction while restoring non-outlier magnitude on pushout,
 #         and include adjusted_mask vertices in the post-loop feather ring.
-# Verified dir_m canary profile also sets:
-#   ENABLE_COARSE_STRETCH_FIX = True
-#   STRESS_SMOOTH_HOPS = 4, STRESS_SMOOTH_ITERS = 6, STRESS_SMOOTH_FACTOR = 0.45
+# Paired with STRESS_SMOOTH_HOPS=4, STRESS_SMOOTH_ITERS=6, STRESS_SMOOTH_FACTOR=0.45
+# (ENABLE_COARSE_STRETCH_FIX stays False at line 102 for the isolated canary).
 ENABLE_STRESS_DIR_M_SMOOTH = False
 
 # Surface normal alignment threshold (0.0 to 1.0):
