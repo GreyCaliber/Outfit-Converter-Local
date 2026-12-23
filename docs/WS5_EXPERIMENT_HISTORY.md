@@ -2524,6 +2524,54 @@ Run: `plus_holes_diag_20261222_205505` (`tools/ws5_plus_holes_diag.py`, read-onl
 - Note: `call=None` occurred because `PlusOnBaphometExact@1` is a guard pose rather than the training pose `PlusOnBaphomet@1`, so internal pushout flags did not match; `query_signed_distance` oracle results are exact.
 - Next: run `tools/ws5_feather_mode_screen.py` (`dir_m`, `dm_of`, `dm_nf`, `bl_of`) to test restoring H9b's original `feather_ring & (~adjusted_mask)` vs `nofth`.
 
+## Feather mode screen (100% / 90%)
+
+Run: `feather_mode_20261222_213719` (`tools/ws5_feather_mode_screen.py`, read-only shadow, exact H9b control parity on all 3 shapes, production H9b untouched). All arms use `int_s` interior `4/6/0.45` + `ENABLE_COARSE_STRETCH_FIX=True`. `d_ref` is relative to `dir_m`.
+
+| Shape | Scale | Arm | Spk | Poke | PenT | Fold | Smear | Crush | Float | Peak (u) | >4u | Calls/lps |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Gorget | 100% | `h9b` | 37 | 152 | 1069 | 308 | 2400 | 59 | 0 | 9.801 | 21 | 49/lps5 |
+| Gorget | 100% | `dir_m` | 8 | 135 | 1017 | 415 | 2372 | 75 | 22 | 8.862 | 19 | 45/lps4 |
+| Gorget | 100% | `dm_of` | 21 | 134 | 1073 | 293 | 2220 | 68 | 7 | 8.753 | 20 | 42/lps5 |
+| Gorget | 100% | `dm_nf` | 33 | 145 | 1082 | 260 | 2232 | 60 | 5 | 9.470 | 21 | 44/lps9 |
+| Gorget | 100% | `bl_of` | 15 | 133 | 1054 | 263 | 2427 | 65 | 17 | 8.990 | 20 | 44/lps4 |
+| Gorget | 90% | `h9b` | 24 | 102 | 778 | 228 | 2198 | 38 | 1 | 8.805 | 19 | 49/lps5 |
+| Gorget | 90% | `dir_m` | 2 | 86 | 749 | 314 | 2177 | 70 | 26 | 7.955 | 16 | 45/lps4 |
+| Gorget | 90% | `dm_of` | 14 | 86 | 789 | 200 | 1989 | 48 | 9 | 7.863 | 18 | 42/lps5 |
+| Gorget | 90% | `dm_nf` | 17 | 97 | 797 | 181 | 2015 | 44 | 5 | 8.501 | 19 | 44/lps9 |
+| Gorget | 90% | `bl_of` | 5 | 82 | 792 | 186 | 2187 | 53 | 20 | 8.071 | 19 | 44/lps4 |
+| Cloak-main | 100% | `h9b` | 35 | 244 | 1163 | 563 | 3156 | 437 | 3 | 12.366 | 25 | 44/lps5 |
+| Cloak-main | 100% | `dir_m` | 2 | 244 | 1128 | 312 | 2379 | 209 | 38 | 9.512 | 22 | 24/lps0 |
+| Cloak-main | 100% | `dm_of` | 17 | 221 | 1087 | 470 | 2716 | 315 | 34 | 10.604 | 23 | 42/lps4 |
+| Cloak-main | 100% | `dm_nf` | 25 | 224 | 1098 | 461 | 2645 | 340 | 22 | 11.262 | 25 | 42/lps8 |
+| Cloak-main | 100% | `bl_of` | 7 | 249 | 1165 | 419 | 2603 | 319 | 27 | 9.702 | 22 | 23/lps0 |
+| Cloak-main | 90% | `h9b` | 18 | 172 | 980 | 474 | 2713 | 333 | 1 | 11.101 | 23 | 44/lps5 |
+| Cloak-main | 90% | `dir_m` | 1 | 183 | 957 | 255 | 1923 | 142 | 24 | 8.537 | 19 | 24/lps0 |
+| Cloak-main | 90% | `dm_of` | 8 | 155 | 912 | 409 | 2267 | 246 | 16 | 9.511 | 21 | 42/lps4 |
+| Cloak-main | 90% | `dm_nf` | 12 | 168 | 925 | 394 | 2239 | 254 | 12 | 10.103 | 22 | 42/lps8 |
+| Cloak-main | 90% | `bl_of` | 2 | 184 | 970 | 352 | 2175 | 246 | 13 | 8.705 | 19 | 23/lps0 |
+| Steel | 100% | `h9b` | 2553 | 2668 | 3122 | 3027 | 3464 | 176 | 2661 | 25.530 | 27 | 144/lps21 |
+| Steel | 100% | `dir_m` | 1343 | 2838 | 3029 | 1973 | 4067 | 118 | 3134 | 20.957 | 27 | 147/lps48 |
+| Steel | 100% | `dm_of` | 1529 | 3195 | 3029 | 2057 | 3932 | 160 | 2918 | 22.880 | 27 | 150/lps52 |
+| Steel | 100% | `dm_nf` | 1520 | 3875 | 2912 | 2173 | 3663 | 171 | 2855 | 21.929 | 27 | 150/lps55 |
+| Steel | 100% | `bl_of` | 1632 | 2506 | 2856 | 2038 | 3658 | 112 | 2966 | 22.736 | 27 | 149/lps52 |
+| Steel | 90% | `h9b` | 2101 | 2261 | 2805 | 2854 | 3274 | 143 | 2390 | 22.888 | 27 | 144/lps21 |
+| Steel | 90% | `dir_m` | 873 | 2278 | 2785 | 1882 | 3832 | 128 | 2905 | 18.652 | 27 | 147/lps48 |
+| Steel | 90% | `dm_of` | 1103 | 2774 | 2752 | 1949 | 3705 | 161 | 2625 | 20.362 | 27 | 150/lps52 |
+| Steel | 90% | `dm_nf` | 1118 | 3292 | 2639 | 2055 | 3464 | 179 | 2560 | 19.423 | 27 | 150/lps55 |
+| Steel | 90% | `bl_of` | 1187 | 2076 | 2587 | 1918 | 3408 | 108 | 2689 | 20.352 | 27 | 149/lps52 |
+
+**Verdict:** `dm_of` and `dm_nf` both regressed behind `dir_m` overall (spikes/folds/Steel `Poke`), proving `feather_incl` helps globally even though it hurt 44 Steel verts on `PlusOnBaphometExact@1`. **`bl_of` (`bl_50` + original H9b feather) is a standout second finalist alongside `dir_m`:** on **Steel** it **beats H9b on `Spk` (`-921`), `Poke` (`-162`), `PenT` (`-266`), `Fold` (`-989`), `Crush` (`-64`), and `Peak` (`-2.794u`)** at both `100%` and `90%`; on **Gorget** it beats H9b on `Spk/Poke/PenT/Fold/Peak` (and cuts `Fold` `-152` vs `dir_m`); on **Cloak-main** it stays `calls=23`, `Spk 35→7 / 18→2`, `Fold 563→419 / 474→352`. Production H9b remains untouched.
+
+```powershell
+$root = ".dv_bench\runs"
+$out  = ".dv_bench\runs\feather_mode_20261222_213719"
+python -X utf8 tools/ws5_feather_mode_screen.py "$root/ws5_probe_20261220_004511_939_p34188" --archived-selection --output "$out/gorget.json"
+python -X utf8 tools/ws5_feather_mode_screen.py "$root/ws5_probe_20261220_004318_654_p10968" --archived-selection --output "$out/cloak_main.json"
+python -X utf8 tools/ws5_feather_mode_screen.py "$root/ws5_probe_20261220_052814_726_p29940" --archived-selection --output "$out/steel.json"
+```
+
+
 
 
 

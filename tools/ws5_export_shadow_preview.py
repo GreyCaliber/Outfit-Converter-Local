@@ -25,15 +25,20 @@ import ws5_native_slider_shadow as shadow
 import ws5_probe as probe
 import ws5_replay_cache as cache
 import ws5_clearance_restore_screen as restore_screen
+import ws5_feather_mode_screen as feather_screen
 import ws5_slider_fit as fit
 import ws5_smooth_split_screen as split_screen
 import ws5_upstream
 
-ALL_MODES = tuple(dict.fromkeys((*split_screen.ALL_MODES, *restore_screen.ALL_MODES)))
+ALL_MODES = tuple(dict.fromkeys((*split_screen.ALL_MODES, *restore_screen.ALL_MODES, *feather_screen.ALL_MODES)))
 
 
 def _arm_screen(mode):
-    return split_screen if mode in split_screen.ALL_MODES else restore_screen
+    if mode in split_screen.ALL_MODES:
+        return split_screen
+    if mode in restore_screen.ALL_MODES:
+        return restore_screen
+    return feather_screen
 
 
 def build_shadow_fields(state, mode, osd_path):
