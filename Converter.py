@@ -180,6 +180,8 @@ def compute_config_hash():
         "fwd_horiz": Config.FWD_DIR_HORIZONTAL_ONLY,
         "consistent_normals": Config.CONSISTENT_REST_NORMALS,
     }
+    if Config.ENABLE_STRESS_DIR_M_SMOOTH:
+        payload["enable_stress_dir_m_smooth"] = True
     raw = json.dumps(payload, sort_keys=True).encode("utf-8")
     return hashlib.sha256(raw).hexdigest()[:12]
 

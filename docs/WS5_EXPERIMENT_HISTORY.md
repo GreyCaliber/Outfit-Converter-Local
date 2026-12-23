@@ -2577,6 +2577,32 @@ python -X utf8 tools/ws5_feather_mode_screen.py "$root/ws5_probe_20261220_052814
 - **`Breastplate_Bouncy_bl_of_PREVIEW_SHADOW` (`WinterOnBustier 1.00x`, `PlusOnBaphomet 1.00x`):** `WinterOnBustier` stays completely solid. `PlusOnBaphomet` **regressed vs both `dir_m` and `bl_50`**: **both tiny nipple pokes returned** (plus a small lower-inner cleavage poke alongside the twin upper-inner ovals).
 - **Head-to-head verdict:** **`dir_m` beats `bl_of` visually** (`Cloak-main Winter` 0 holes vs 1, `Steel Plus` 1 tiny nipple poke vs 2 + lower poke) and has lower spikes everywhere (`Gorget 8 vs 15`, `Cloak-main 2 vs 7`, `Steel 1,343 vs 1,632`). Keep H9b in production; next verify `dir_m` on `Cloak-upper`, `T4`, and `S2`.
 
+**Owner visual review of remaining `dir_m` previews (2026-12-22, 100% weight — completes 6/6 sweep):**
+- **`Cloak-upper_dir_m_PREVIEW_SHADOW` (`WinterOnBustier`, `PlusOnBaphomet 1.00x`):** `WinterOnBustier` confirmed **fine/clean** by owner. `PlusOnBaphomet` keeps smooth outer petals and studded collar with zero spikes; the center-petal inverted-V skin-poke arch remains open (same `Plus` cleavage pattern as `Gorget`/`Cloak-main`/`Steel`).
+- **`T4_dir_m_PREVIEW_SHADOW` (3/4 views, owner confirmed unchanged):** Both cups remain **completely solid** with zero holes or spikes, crisp braided trim, intact center tie/knot, and clean wrap.
+- **`S2_dir_m_PREVIEW_SHADOW` (owner confirmed):** **Clean — nothing wrong.**
+- **Full 6/6 `dir_m` visual verdict:** **`6/6` clean on `WinterOnBustier (1.00x)`** (`Gorget`, `Cloak-main`, `Steel`, `Cloak-upper`, `T4`, `S2`) with zero giant spikes/wings on any shape at `PlusOnBaphomet (1.00x)`. **H9b remains untouched in production pending owner approval for any `MorphEngine.py` / `Converter.py` trial.**
+
+### Opt-in `dir_m` Flag (`ENABLE_STRESS_DIR_M_SMOOTH`, 2026-12-22)
+
+- **Owner approval:** Option 2 — add `dir_m` behind an opt-in config flag, off by default, H9b preserved for a real native canary test.
+- **Files edited:**
+  - `Config.py`: added `ENABLE_STRESS_DIR_M_SMOOTH = False` (all existing defaults unchanged: `ENABLE_COARSE_STRETCH_FIX = False`, `STRESS_SMOOTH_HOPS/ITERS/FACTOR = 3 / 3 / 0.35`, `STRESS_FEATHER_HOPS/ITERS = 2 / 2`).
+  - `MorphEngine.py`: imported `ENABLE_STRESS_DIR_M_SMOOTH` and gated `_compute_pushout_vector` smooth-direction magnitude restore and post-loop `feather_ring` inclusion behind it (`False` executes exact original H9b lines).
+  - `Converter.py`: `compute_config_hash()` adds `"enable_stress_dir_m_smooth": True` **only when enabled**, preserving the exact H9b `cfg_hash` when `False`.
+- **Verified `dir_m` canary profile (set temporarily in `Config.py`, revert after test):**
+  ```python
+  ENABLE_COARSE_STRETCH_FIX = True
+  STRESS_SMOOTH_HOPS = 4
+  STRESS_SMOOTH_ITERS = 6
+  STRESS_SMOOTH_FACTOR = 0.45
+  ENABLE_STRESS_DIR_M_SMOOTH = True
+  ```
+- **Static verification (Linux sandbox, no `numpy`/`scipy`):** `py_compile` + Python 3.10 `ast.parse(..., feature_version=(3, 10))` passed on `Config.py`, `MorphEngine.py`, `Converter.py`; stdlib check confirmed `cfg_hash` matches pre-change payload when `False` and changes when `True`. **Native Windows / visual canary pending owner run.**
+- **Note on frozen shadow scripts:** Historical `tools/ws5_*_screen.py` scripts match pre-flag H9b indentation/lines (do not expect exact-line patches against the flagged `MorphEngine.py`).
+
+
+
 
 
 

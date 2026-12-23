@@ -168,6 +168,14 @@ STRESS_SMOOTH_FACTOR = 0.35   # blend strength per iteration (0-1)
 STRESS_FEATHER_HOPS = 2       # rings of final feathering around the pushed area
 STRESS_FEATHER_ITERS = 2      # final feathering iterations
 
+# Opt-in dir_m stress smoothing (default False = exact H9b behaviour).
+# True  = Keep smoothed direction while restoring non-outlier magnitude on pushout,
+#         and include adjusted_mask vertices in the post-loop feather ring.
+# Verified dir_m canary profile also sets:
+#   ENABLE_COARSE_STRETCH_FIX = True
+#   STRESS_SMOOTH_HOPS = 4, STRESS_SMOOTH_ITERS = 6, STRESS_SMOOTH_FACTOR = 0.45
+ENABLE_STRESS_DIR_M_SMOOTH = False
+
 # Surface normal alignment threshold (0.0 to 1.0):
 # Prevents front-facing clothing from binding to back-facing body skin through thin geometry.
 NORMAL_ALIGNMENT_THRESHOLD = 0.25

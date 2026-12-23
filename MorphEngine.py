@@ -30,6 +30,7 @@ from Config import (
     STRESS_SMOOTH_FACTOR,
     STRESS_FEATHER_HOPS,
     STRESS_FEATHER_ITERS,
+    ENABLE_STRESS_DIR_M_SMOOTH,
     RIGID_CHARM_MAX_VERTS,
     RIGID_CHARM_MAX_EXTENT,
     ENABLE_CLOSED_CHARM_FIX,
@@ -2541,7 +2542,10 @@ class MorphConformEngine:
                         restore &= (~is_outlier)
                     if np.any(restore):
                         a_idx = np.where(smooth_adj)[0][restore]
-                        smoothed[a_idx] = pinned[restore]
+                        if ENABLE_STRESS_DIR_M_SMOOTH:
+                            smoothed[a_idx] = smoothed[a_idx] + (old_mag[restore] - new_proj[restore])[:, None] * p_dirs[restore]
+                        else:
+                            smoothed[a_idx] = pinned[restore]
                     total_push = sync_seam_push(rigidify_push(smoothed, topo, binding=binding), topo)
                     curr_armor = morphed_armor + total_push
 
@@ -2565,7 +2569,10 @@ class MorphConformEngine:
                     total_push[out_idx] = 0.5 * total_push[out_idx] + 0.5 * nb_mean[is_outlier]
 
         if topo is not None and np.any(adjusted_mask):
-            feather_ring = adjusted_ring(adjusted_mask, topo, hops=STRESS_FEATHER_HOPS, verts=armor_verts, max_edge_len=3.0) & (~adjusted_mask)
+            if ENABLE_STRESS_DIR_M_SMOOTH:
+                feather_ring = adjusted_ring(adjusted_mask, topo, hops=STRESS_FEATHER_HOPS, verts=armor_verts, max_edge_len=3.0)
+            else:
+                feather_ring = adjusted_ring(adjusted_mask, topo, hops=STRESS_FEATHER_HOPS, verts=armor_verts, max_edge_len=3.0) & (~adjusted_mask)
             if knot_mask is not None:
                 feather_ring &= (~knot_mask)
             if np.any(feather_ring):
