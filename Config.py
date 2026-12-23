@@ -159,20 +159,19 @@ SINGLE_SLIDER_MARGIN = 0.06   # Single-slider pass clearance
 KNOT_MAX_FORWARD = 4.0
 
 # Stress-pose push smoothing. When the calibration pushes buried cloth out of the skin, the push is blended into the
-# surrounding cloth so it doesn't leave a bump. These control how far and how strongly (the values below are the
-# previous hard-coded behaviour). More hops/iterations = a wider, smoother push (less streaky/smeared cloth, but
-# more of the outfit grows); fewer = a tighter push. Cleavage bow-knot vertices are never smoothed.
-STRESS_SMOOTH_HOPS = 4
-STRESS_SMOOTH_ITERS = 6
-STRESS_SMOOTH_FACTOR = 0.45
+# surrounding cloth so it doesn't leave a bump. H9b defaults are 3 / 3 / 0.35 (with both flags below False).
+# Canary #2 tested 4 / 6 / 0.45 (cut spikes/folds sharply, but visually puffed out Steel Breastplate and Imperial Light
+# T1-strap). Canary #3 tests tightening back to 3 / 3 / 0.35 with dir_m + crse still enabled.
+STRESS_SMOOTH_HOPS = 3
+STRESS_SMOOTH_ITERS = 3
+STRESS_SMOOTH_FACTOR = 0.35
 STRESS_FEATHER_HOPS = 2       # rings of final feathering around the pushed area
 STRESS_FEATHER_ITERS = 2      # final feathering iterations
 
-# Opt-in dir_m stress smoothing (default False = exact H9b behaviour).
+# Opt-in dir_m stress smoothing (H9b default: False).
 # True  = Keep smoothed direction while restoring non-outlier magnitude on pushout,
 #         and include adjusted_mask vertices in the post-loop feather ring.
-# Paired with STRESS_SMOOTH_HOPS=4, STRESS_SMOOTH_ITERS=6, STRESS_SMOOTH_FACTOR=0.45
-# (ENABLE_COARSE_STRETCH_FIX stays False at line 102 for the isolated canary).
+# Active Canary #3 test profile: ENABLE_COARSE_STRETCH_FIX=True, ENABLE_STRESS_DIR_M_SMOOTH=True, 3/3/0.35.
 ENABLE_STRESS_DIR_M_SMOOTH = True
 
 # Surface normal alignment threshold (0.0 to 1.0):

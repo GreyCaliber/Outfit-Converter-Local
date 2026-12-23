@@ -2601,6 +2601,45 @@ python -X utf8 tools/ws5_feather_mode_screen.py "$root/ws5_probe_20261220_052814
 - **Static verification (Linux sandbox, no `numpy`/`scipy`):** `py_compile` + Python 3.10 `ast.parse(..., feature_version=(3, 10))` passed on `Config.py`, `MorphEngine.py`, `Converter.py`; stdlib check confirmed `cfg_hash` matches pre-change payload when `False` and changes when `True`. **Native Windows / visual canary pending owner run.**
 - **Note on frozen shadow scripts:** Historical `tools/ws5_*_screen.py` scripts match pre-flag H9b indentation/lines (do not expect exact-line patches against the flagged `MorphEngine.py`).
 
+### Native 49-Shape Isolated `dir_m` Canary (`20261223_043632_946_p36104`, 2026-12-23)
+
+- **Comparison (exact apples-to-apples):**
+  - Baseline H9b: `20261223_041828_910_p33932` (`fp=40e79053e92f eng=1.0(110807) cfg=4b2789 in=1170d2 judge=1.4[fast:active](fe7505)`) — identical twin `20261223_025737_883_p39996`.
+  - Isolated `dir_m` canary (`ENABLE_COARSE_STRETCH_FIX=False`): `20261223_043632_946_p36104` (`fp=39b5acf3570e eng=1.0(110807) cfg=863c2f in=1170d2 judge=1.4[fast:active](fe7505)`).
+- **Totals (49 shapes, permanent presets):** `Conf 1894→1953 (+59)`, **`Poke 4874→4659 (-215)`**, **`Spikes 536→410 (-126, -23.5%)`**, **`Fold 3011→1939 (-1072, -35.6%)`**, `Crush 358→402 (+44)`, `Median Conf delta: +0.0`.
+- **Statuses:** `Better: 8 | Same: 2 | Drift: 2 | Mixed: 37 | Worse: 0 | Missing: 0 | New: 0 | Reg: 37`.
+- **Notable wins:** `Imp Light Cloak-main` (`Spk 5→0, Poke 2→0, Crsh 20→7, Conf 5→4`), `Steel Breastplate` (`Spk 121→82, MaxD 3.75→3.45`, tradeoff `Conf 18→37, Poke 100→148` with `crse=False`), `Blades B1` (`Spk 8→1, Poke 230→150`), `Imp Light B1-crotch` (`Spk 2→0, Poke 340→191`), `Nordic T3` (`Conf 40→14, Spk 1→0`), `Wench dress 4` (`Conf 85→73, Poke 513→370, Spk 55→49`), `Steel B4` (`Poke 213→90, MaxD 1.40→0.69`), `Nord Plate T11` (`Conf 8→6, Spk 10→6`), `Blades S1R [Devourment]` (`Conf 13→9, MaxD 2.87→1.45, Spk 1→0`).
+- **Notable tradeoffs:** `Steel Breastplate` (`Conf 18→37, Poke 100→148`), `Blades Tas1 [Devourment]` (`Spk 455→482, MaxD 21.46→24.43`, though `Conf 374→301`), `Imp Light Skirt` (`Spk 47→58, Poke 270→302`, `Conf 184→168`), `Imp Med Cloak-main` (`Spk 3→7`, `Conf 0`).
+- **Status:** Preview updated (`[NoDelete] DV Bench Preview`, 9 outfits). Keep default `False` until owner visual review and/or optional `ENABLE_COARSE_STRETCH_FIX=True` canary #2.
+
+### Native Canary #2: `dir_m` + `ENABLE_COARSE_STRETCH_FIX=True` (`20261223_060614_951_p34220`, 2026-12-23)
+
+- **Comparison (exact apples-to-apples):**
+  - Isolated `dir_m` (`crse=False`): `20261223_043632_946_p36104` (`fp=39b5acf3570e cfg=863c2f eng=110807 in=1170d2 judge=1.4(fe7505)`).
+  - `dir_m` + `ENABLE_COARSE_STRETCH_FIX=True`: `20261223_060614_951_p34220` (`fp=abc547f1ea06 cfg=056c0e eng=110807 in=1170d2 judge=1.4(fe7505)`).
+- **Totals vs isolated `dir_m` (49 shapes, permanent presets):** `Conf 1953→1962 (+9)`, `Poke 4659→4677 (+18)`, **`Spikes 410→335 (-75, -18.3%)`**, `Fold 1939→1943 (+4)`, `Crush 402→398 (-4)`, `Median Conf delta: +0.0`.
+- **Statuses:** `Better: 5 | Same: 24 | Drift: 0 | Mixed: 19 | Worse: 1 | Missing: 0 | New: 0 | Reg: 20`.
+- **Cumulative vs H9b (`20261223_041828_910_p33932`):** **`Spikes 536→335 (-201, -37.5%)`**, **`Fold 3011→1943 (-1068, -35.5%)`**, **`Poke 4874→4677 (-197, -4.0%)`**, `Conf 1894→1962 (+68)`, `Crush 358→398 (+40)`.
+- **Notable improvements:** `Queen Marika's Dress` (`Spk 159→131`), `Steel B4 [Dev]` (`Spk 56→47, Conf 232→230, Poke 306→300`), `Imp Light B1-belt` (`Spk 14→6`), `Blades G1 [Dev]` (`Spk 6→4`), `Imp Med Gorget` (`Spk 1→0`), `Steel Breastplate` (`MaxD 1.71→0.60, Conf 7→6, Poke 18→15` on shown pose), `Imp Light/Med Skirt` (`Spk 1→0`, `Conf 2→4`).
+- **Notable tradeoffs:** single `WORSE` row `Nordic B2 front` (`Conf 444→445, Poke 273→277, MaxD 16.64→17.03, Spk 97→100`); `Wench dress 4` (`Conf 14→23, Poke 128→159`), `Steel Tas 1 straps` (`Poke 210→239`), `Steel Tas 1 a...` (`Spk 4→7`).
+- **Direct H9b → `dir_m + crse` highlights:** **`Steel Breastplate` `Spk 121→50 (-59%, MaxD 3.75→3.24, Conf 18→29, Poke 100→167)`** *(was `82` with `dir_m` alone)*, **`Blades T4` `Spk 125→113`** *(was `124`)*, `Nord Plate T11 [Dev]` `Spk 22→10`, `Imp Light Cloak-main` `Spk 5→0, Poke 2→0, Crsh 20→7`, `DX Cassandra` `Spk 21→14`, `Blades B1` `Spk 8→1`, `Queen Marika` `Spk 9→5`, `Blades S1L` `Spk 2→0`, `Nordic T3` `Conf 40→14, Spk 1→0`. Only spike upticks vs H9b: `Steel Tas 1 a...` (`3→7`), `Nord Plate Tas 1 cloth` (`59→61`, `MaxD 27.14→25.69`), `Imp Light T1-strap` (`35→36`, `MaxD 1.91→2.58`).
+- **Status:** Held from promotion after visual review flagged over-expansion below.
+
+### Canary #2 Visual Review & Canary #3 Staging (2026-12-23)
+
+- **Owner confirmations:** BodySlide **`Fix Clipping` is always off (`0`)** (the hollow `Steel` side-view gap is real converter geometry, not preview push); the floating brown ring on `Imperial Light` (`WinterOnBustier`) is **`Top 1 - Zap Strap` (`T1-strap`)** (owner debated zapping it off, noting it looks better on normal body sizes).
+- **Visual findings (7 BodySlide preview screenshots, Canary #2):**
+  - **`Blades T4` (`bladesarmorf_0.nif`):** tight and clean on both `WinterOnBustier` and `PlusOnBaphomet`; no over-expansion.
+  - **`Steel Breastplate (Bouncy)` (`cuirass_0.nif`):** visibly puffed/ballooned off the breasts on both presets with flared lower lips and a wide hollow gap in the `Winter` side close-up (`Plus` retains twin upper-inner ovals + tiny lower-right speck). Matches earlier `clearance_restore` signal where `Steel Float` rose `2,661 → 3,134` (`+473`) across all `4/6/0.45` arms.
+  - **`Imperial Light`:** `Gorget`/`Cloak-main` solid on `Winter` (left-side hole/lift on `Plus`); **`T1-strap`** floats wide past both breasts with large empty air gaps on `Winter`.
+- **Canary #3 staged in `Config.py` (single change from Canary #2):**
+  - Changed **only** `STRESS_SMOOTH_HOPS / STRESS_SMOOTH_ITERS / STRESS_SMOOTH_FACTOR`: `4 / 6 / 0.45` → **`3 / 3 / 0.35`** (H9b smoothing width).
+  - Kept `ENABLE_COARSE_STRETCH_FIX = True` and `ENABLE_STRESS_DIR_M_SMOOTH = True`.
+  - **Hypothesis:** Tighter `3/3/0.35` push smoothing pulls curved shells (`Steel Breastplate`) and thin bands (`Imp Light T1-strap`) back toward the body while preserving most of `dir_m + crse`'s spike/fold reduction.
+- **Note:** H9b production defaults remain both flags `False` and `3/3/0.35`. Do not merge, adopt, or re-record goldens until owner approves.
+
+
+
 
 
 
