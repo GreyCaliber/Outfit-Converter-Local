@@ -177,6 +177,19 @@ class TestReporting(unittest.TestCase):
             self.assertEqual(items[0]["id"], "exp-001")
             self.assertEqual(items[0]["verdict"], "keep")
 
+    def test_dir_m_flag_fingerprint(self):
+        from types import SimpleNamespace
+        off_cfg = SimpleNamespace(ENABLE_STRESS_DIR_M_SMOOTH=False)
+        on_cfg = SimpleNamespace(ENABLE_STRESS_DIR_M_SMOOTH=True)
+        off_payload = Report.build_config_payload(config_mod=off_cfg)
+        on_payload = Report.build_config_payload(config_mod=on_cfg)
+        self.assertNotIn("ENABLE_STRESS_DIR_M_SMOOTH", off_payload)
+        self.assertIs(on_payload["ENABLE_STRESS_DIR_M_SMOOTH"], True)
+        self.assertNotEqual(
+            Report.build_fingerprint(config_mod=off_cfg)["config_hash"],
+            Report.build_fingerprint(config_mod=on_cfg)["config_hash"],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
