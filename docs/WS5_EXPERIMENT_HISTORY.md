@@ -2497,6 +2497,13 @@ python -X utf8 tools/ws5_clearance_restore_screen.py "$root/ws5_probe_20261220_0
 python -X utf8 tools/ws5_clearance_restore_screen.py "$root/ws5_probe_20261220_052814_726_p29940" --output "$out/steel.json"
 ```
 
+**Owner visual review of `bl_50` previews (2026-12-22, front views at 100% weight):**
+- **`Gorget_bl_50_PREVIEW_SHADOW` (`PlusOnBaphomet 1.00x`, `WinterOnBustier 1.00x`; `Zap Cloak` ON):** Clean collar, shoulders, rivets, and outer flaps with zero flying spikes. On `WinterOnBustier`, the two lower skin-poke slits narrowed noticeably versus `int_s` (one nearly closed, one thin sliver). On `PlusOnBaphomet`, the sharp center tongue dipping into cleavage remains similar to `int_s`.
+- **`Breastplate_Bouncy_bl_50_PREVIEW_SHADOW` (`WinterOnBustier` crop, `PlusOnBaphomet 1.00x`):** `WinterOnBustier` stays **completely solid** with cleaner lower-outer armor lip corners than `int_s`. On `PlusOnBaphomet`, **both nipple pokes and the lower-inner cleavage poke are completely gone**; remaining defects are the **two upper-inner oval skin-poke holes** (plus a tiny skin spot beside the viewer's-left inner scroll).
+- **`Cloak-main_bl_50_PREVIEW_SHADOW` (`PlusOnBaphomet 1.00x`, `WinterOnBustier 1.00x`; `Zap Gorget` ON):** Outer petals stay smooth and spike-free with intact rivets. On `WinterOnBustier`, the two inner-petal oval holes **shrank sharply into narrow vertical slits** vs `int_s`. On `PlusOnBaphomet`, the wide inner arch narrowed slightly while remaining open, with the tiny downward center tip and small collar crests still visible.
+
+
+
 
 
 
