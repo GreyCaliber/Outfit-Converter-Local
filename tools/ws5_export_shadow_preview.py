@@ -24,9 +24,16 @@ import ws5_native_context as context
 import ws5_native_slider_shadow as shadow
 import ws5_probe as probe
 import ws5_replay_cache as cache
+import ws5_clearance_restore_screen as restore_screen
 import ws5_slider_fit as fit
 import ws5_smooth_split_screen as split_screen
 import ws5_upstream
+
+ALL_MODES = tuple(dict.fromkeys((*split_screen.ALL_MODES, *restore_screen.ALL_MODES)))
+
+
+def _arm_screen(mode):
+    return split_screen if mode in split_screen.ALL_MODES else restore_screen
 
 
 def build_shadow_fields(state, mode, osd_path):
@@ -35,10 +42,11 @@ def build_shadow_fields(state, mode, osd_path):
     editable = set(capture["editable"])
     blocked = context.tier3_sliders(capture["stress"])
 
-    control_replayed, control_stats = split_screen.replay_arm(converter, morph, state, mode=None)
+    screen = _arm_screen(mode)
+    control_replayed, control_stats = screen.replay_arm(converter, morph, state, mode=None)
     ws5_upstream.require_parity(control_replayed, capture["legacy"])
 
-    replayed, arm_stats = split_screen.replay_arm(converter, morph, state, mode=mode)
+    replayed, arm_stats = screen.replay_arm(converter, morph, state, mode=mode)
     final, changes = context.materialize(
         replayed,
         capture["fields"],
@@ -159,9 +167,17 @@ def export_preview(directory, traced, capture, report, scoring, state, mode, bui
         preview_only=True,
         not_for_production=True,
         mode=mode,
-        config=split_screen.ARM_CONFIGS[mode],
+        config=(
+            split_screen.ARM_CONFIGS[mode]
+            if mode in split_screen.ALL_MODES
+            else restore_screen.INT_S_CONFIG
+        ),
         coarse_stretch_fix=True,
-        pushout_patch="both (no_restore + feather_incl)",
+        pushout_patch=(
+            "both (no_restore + feather_incl)"
+            if mode in split_screen.ALL_MODES
+            else f"clearance_restore:{mode} + feather_incl"
+        ),
         control_stats=built["control_stats"],
         arm_stats=built["arm_stats"],
         changed_sliders=patched,
@@ -186,9 +202,9 @@ def main():
     parser.add_argument("capture", type=Path, help="Captured ws5_probe_* run directory")
     parser.add_argument(
         "--mode",
-        choices=split_screen.ALL_MODES,
+        choices=ALL_MODES,
         default="int_s",
-        help="smooth_split arm to export (default: int_s)",
+        help="smooth_split or clearance_restore arm to export (default: int_s)",
     )
     parser.add_argument(
         "--verify-zaps",

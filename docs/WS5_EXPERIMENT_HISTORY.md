@@ -2444,6 +2444,60 @@ python -X utf8 tools/ws5_smooth_split_screen.py "$root/ws5_probe_20261220_052814
 - **`T4_int_s_PREVIEW_SHADOW` (`PlusOnBaphomet`, `WinterOnBustier`; Outfit Studio, `T4` isolated):** Both presets are **solid and wearable** with **zero oval skin-poke holes** on the cups, crisp braided trim, intact center tie/knot, and clean top neck loop. `PlusOnBaphomet` shows only minor bottom-band rippling/texture stretch across the bust and tight cleavage contact at the center tie string.
 - **`S2_int_s_PREVIEW_SHADOW` (both presets, owner confirmed):** **Clean / fine** — solid carved metal plates, clean shoulders/neckline/trim, no baked spikes or skin-poke holes (center collar loop and dark strap lines match the armor design).
 
+## Clearance-safe restore screen (100% / 90%)
+
+Run: `clearance_restore_20261222_183238` (`tools/ws5_clearance_restore_screen.py`, read-only shadow, exact H9b control parity on all 3 shapes, production H9b untouched). All arms share `int_s` (`4/6/0.45 | 2/2`, `ENABLE_COARSE_STRETCH_FIX=True`, `feather_incl`). `d_ref` is relative to `int_s`.
+
+| Shape | Scale | Arm | Spk | Poke | PenT | Fold | Smear | Crush | Float | Peak (u) | >4u | Calls/lps |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Gorget | 100% | `h9b` | 37 | 152 | 1069 | 308 | 2400 | 59 | 0 | 9.801 | 21 | 49/lps5 |
+| Gorget | 100% | `int_s` | 4 | 147 | 1254 | 231 | 2097 | 52 | 11 | 6.440 | 13 | 23/lps0 |
+| Gorget | 100% | `dir_m` | 8 | 135 | 1017 | 415 | 2372 | 75 | 22 | 8.862 | 19 | 45/lps4 |
+| Gorget | 100% | `slk_5` | 5 | 149 | 1254 | 229 | 2118 | 52 | 11 | 6.476 | 14 | 23/lps0 |
+| Gorget | 100% | `bl_50` | 9 | 141 | 1158 | 223 | 2304 | 57 | 13 | 7.418 | 16 | 23/lps0 |
+| Gorget | 100% | `dir_f` | 19 | 133 | 1060 | 285 | 2250 | 54 | 6 | 8.792 | 20 | 43/lps5 |
+| Gorget | 90% | `h9b` | 24 | 102 | 778 | 228 | 2198 | 38 | 1 | 8.805 | 19 | 49/lps5 |
+| Gorget | 90% | `int_s` | 0 | 103 | 926 | 157 | 1824 | 49 | 11 | 5.780 | 9 | 23/lps0 |
+| Gorget | 90% | `dir_m` | 2 | 86 | 749 | 314 | 2177 | 70 | 26 | 7.955 | 16 | 45/lps4 |
+| Gorget | 90% | `slk_5` | 0 | 101 | 930 | 156 | 1850 | 53 | 11 | 5.812 | 10 | 23/lps0 |
+| Gorget | 90% | `bl_50` | 2 | 102 | 851 | 135 | 2050 | 53 | 14 | 6.659 | 14 | 23/lps0 |
+| Gorget | 90% | `dir_f` | 13 | 84 | 799 | 190 | 2033 | 40 | 7 | 7.891 | 18 | 43/lps5 |
+| Cloak-main | 100% | `h9b` | 35 | 244 | 1163 | 563 | 3156 | 437 | 3 | 12.366 | 25 | 44/lps5 |
+| Cloak-main | 100% | `int_s` | 2 | 263 | 1228 | 227 | 2001 | 186 | 65 | 7.608 | 19 | 24/lps0 |
+| Cloak-main | 100% | `dir_m` | 2 | 244 | 1128 | 312 | 2379 | 209 | 38 | 9.512 | 22 | 24/lps0 |
+| Cloak-main | 100% | `slk_5` | 2 | 272 | 1222 | 222 | 2059 | 187 | 42 | 8.183 | 20 | 24/lps0 |
+| Cloak-main | 100% | `bl_50` | 3 | 249 | 1177 | 276 | 2259 | 187 | 42 | 8.497 | 20 | 24/lps0 |
+| Cloak-main | 100% | `dir_f` | 14 | 227 | 1093 | 442 | 2645 | 305 | 26 | 11.039 | 24 | 43/lps4 |
+| Cloak-main | 90% | `h9b` | 18 | 172 | 980 | 474 | 2713 | 333 | 1 | 11.101 | 23 | 44/lps5 |
+| Cloak-main | 90% | `int_s` | 0 | 205 | 1015 | 183 | 1591 | 128 | 31 | 6.826 | 15 | 24/lps0 |
+| Cloak-main | 90% | `dir_m` | 1 | 183 | 957 | 255 | 1923 | 142 | 24 | 8.537 | 19 | 24/lps0 |
+| Cloak-main | 90% | `slk_5` | 0 | 212 | 1010 | 180 | 1651 | 129 | 20 | 7.343 | 16 | 24/lps0 |
+| Cloak-main | 90% | `bl_50` | 1 | 192 | 979 | 234 | 1813 | 130 | 19 | 7.625 | 16 | 24/lps0 |
+| Cloak-main | 90% | `dir_f` | 6 | 171 | 921 | 380 | 2230 | 228 | 12 | 9.908 | 21 | 43/lps4 |
+| Steel | 100% | `h9b` | 2553 | 2668 | 3122 | 3027 | 3464 | 176 | 2661 | 25.530 | 27 | 144/lps21 |
+| Steel | 100% | `int_s` | 1162 | 3312 | 2967 | 1335 | 3610 | 77 | 3135 | 20.141 | 27 | 148/lps46 |
+| Steel | 100% | `dir_m` | 1343 | 2838 | 3029 | 1973 | 4067 | 118 | 3134 | 20.957 | 27 | 147/lps48 |
+| Steel | 100% | `slk_5` | 1338 | 4025 | 2998 | 1878 | 3665 | 106 | 3101 | 19.822 | 27 | 144/lps51 |
+| Steel | 100% | `bl_50` | 1303 | 2972 | 2971 | 1896 | 3903 | 106 | 3124 | 20.600 | 27 | 149/lps50 |
+| Steel | 100% | `dir_f` | 1452 | 4332 | 2861 | 2040 | 3899 | 156 | 3032 | 23.814 | 27 | 151/lps53 |
+| Steel | 90% | `h9b` | 2101 | 2261 | 2805 | 2854 | 3274 | 143 | 2390 | 22.888 | 27 | 144/lps21 |
+| Steel | 90% | `int_s` | 719 | 2543 | 2693 | 1249 | 3421 | 80 | 2914 | 17.957 | 27 | 148/lps46 |
+| Steel | 90% | `dir_m` | 873 | 2278 | 2785 | 1882 | 3832 | 128 | 2905 | 18.652 | 27 | 147/lps48 |
+| Steel | 90% | `slk_5` | 865 | 3359 | 2745 | 1810 | 3464 | 105 | 2866 | 17.584 | 27 | 144/lps51 |
+| Steel | 90% | `bl_50` | 840 | 2330 | 2698 | 1810 | 3700 | 105 | 2898 | 18.330 | 27 | 149/lps50 |
+| Steel | 90% | `dir_f` | 1034 | 3779 | 2619 | 1927 | 3687 | 149 | 2755 | 21.131 | 27 | 151/lps53 |
+
+**Verdict:** `dir_m` (strongest clearance recovery — beats H9b on Gorget `Poke`/`PenT` and Cloak-main `PenT`, cuts Steel `Poke` `-474`) and `bl_50` (best balance — keeps `calls=23/24`, improves Gorget `Fold` below `int_s`, lowers Cloak-main `Float` `65→42`, cuts Steel `Poke` `-340`) are the two finalists. `slk_5` (Steel `Poke +713`, Gorget `PenT +0`) and `dir_f` (over-restores spikes/stretch/Steel `Poke +1,020`) are ruled out. Production H9b remains untouched.
+
+```powershell
+$root = ".dv_bench\runs"
+$out  = ".dv_bench\runs\clearance_restore_20261222_183238"
+python -X utf8 tools/ws5_clearance_restore_screen.py "$root/ws5_probe_20261220_004511_939_p34188" --output "$out/gorget.json"
+python -X utf8 tools/ws5_clearance_restore_screen.py "$root/ws5_probe_20261220_004318_654_p10968" --archived-selection --output "$out/cloak_main.json"
+python -X utf8 tools/ws5_clearance_restore_screen.py "$root/ws5_probe_20261220_052814_726_p29940" --output "$out/steel.json"
+```
+
+
 
 
 
