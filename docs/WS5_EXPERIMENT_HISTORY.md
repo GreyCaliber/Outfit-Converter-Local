@@ -2571,6 +2571,13 @@ python -X utf8 tools/ws5_feather_mode_screen.py "$root/ws5_probe_20261220_004318
 python -X utf8 tools/ws5_feather_mode_screen.py "$root/ws5_probe_20261220_052814_726_p29940" --archived-selection --output "$out/steel.json"
 ```
 
+**Owner visual review of `bl_of` previews (2026-12-22, front views at 100% weight):**
+- **`Gorget_bl_of_PREVIEW_SHADOW` (`PlusOnBaphomet 1.00x`, `WinterOnBustier 1.00x`; `Zap Cloak` ON):** `WinterOnBustier` stays **100% closed** (matches `dir_m`). `PlusOnBaphomet` clean collar/flaps, center cleavage tongue unchanged.
+- **`Cloak-main_bl_of_PREVIEW_SHADOW` (`WinterOnBustier 1.00x`, `PlusOnBaphomet 1.00x`; `Zap Gorget` ON):** **Regressed vs `dir_m`:** one small **skin-poke slit reopened** on the viewer's-left inner petal on `WinterOnBustier` (`dir_m` was 100% solid across all 6 petals). `PlusOnBaphomet` wide arch unchanged.
+- **`Breastplate_Bouncy_bl_of_PREVIEW_SHADOW` (`WinterOnBustier 1.00x`, `PlusOnBaphomet 1.00x`):** `WinterOnBustier` stays completely solid. `PlusOnBaphomet` **regressed vs both `dir_m` and `bl_50`**: **both tiny nipple pokes returned** (plus a small lower-inner cleavage poke alongside the twin upper-inner ovals).
+- **Head-to-head verdict:** **`dir_m` beats `bl_of` visually** (`Cloak-main Winter` 0 holes vs 1, `Steel Plus` 1 tiny nipple poke vs 2 + lower poke) and has lower spikes everywhere (`Gorget 8 vs 15`, `Cloak-main 2 vs 7`, `Steel 1,343 vs 1,632`). Keep H9b in production; next verify `dir_m` on `Cloak-upper`, `T4`, and `S2`.
+
+
 
 
 
