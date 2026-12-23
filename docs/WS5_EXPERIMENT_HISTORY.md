@@ -2507,6 +2507,24 @@ python -X utf8 tools/ws5_clearance_restore_screen.py "$root/ws5_probe_20261220_0
 - **`Breastplate_Bouncy_dir_m_PREVIEW_SHADOW` (`PlusOnBaphomet 1.00x`, `WinterOnBustier 1.00x`):** `WinterOnBustier` stays **completely solid** with clean lower edges. On `PlusOnBaphomet`, the viewer's-left nipple poke is gone, **one tiny viewer's-right nipple poke returned** (vs zero nipple pokes in `bl_50`), and the **two upper-inner oval holes stayed nearly identical across `int_s`, `bl_50`, and `dir_m`** — strongly suggesting those ovals (and Gorget's `Plus` center tongue) are **not** caused by in-loop `no_restore`.
 - **`Cloak-main_dir_m_PREVIEW_SHADOW` (`WinterOnBustier 1.00x`, `PlusOnBaphomet 1.00x`; `Zap Gorget` ON):** On `WinterOnBustier`, **both inner-petal oval holes are 100% closed** (clean progression: `int_s` big ovals → `bl_50` narrow slits → `dir_m` completely solid across all 6 petals, smooth drape, intact rivets, zero spikes). On `PlusOnBaphomet`, outer petals are smooth and spike-free, while the **wide symmetrical inner arch remains nearly unchanged** across `int_s`/`bl_50`/`dir_m` (same pattern as Gorget's `Plus` center tongue and Steel's `Plus` upper-inner ovals). **Current milestone: `dir_m` is visually clean on all reviewed `WinterOnBustier` views (`Gorget`, `Cloak-main`, `Steel`, plus `int_s`-verified `Cloak-upper`/`T4`/`S2`).** Production H9b remains untouched.
 
+## PlusOnBaphomet hole diagnostic
+
+Run: `plus_holes_diag_20261222_205505` (`tools/ws5_plus_holes_diag.py`, read-only `Metrics.query_signed_distance` on `PlusOnBaphometExact@1`, exact H9b control parity on all 3 shapes, production H9b untouched).
+
+| Shape | `pre` Bur/Conf (MaxD) | `h9b` Bur/Conf (MaxD) | `int_s` Bur/Conf (MaxD) | `bl_50` Bur/Conf (MaxD) | `dir_m` Bur/Conf (MaxD) | `nofth` Bur/Conf (MaxD) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Gorget | 144/135 (3.311) | 111/103 (3.311) | 110/103 (3.311) | 111/103 (3.311) | 108/101 (3.311) | 112/106 (3.311) |
+| Cloak-main | 60/67 (1.123) | 40/46 (0.532) | 41/45 (0.732) | 41/46 (0.666) | 41/46 (0.578) | 41/45 (0.527) |
+| Steel | 127/117 (3.699) | 49/45 (4.092) | 70/68 (2.927) | 60/54 (3.284) | 77/58 (3.391) | 53/44 (3.686) |
+
+**Root-cause findings:**
+- **Gorget:** `108/108` buried verts in `dir_m` were **already buried in `pre`** (`106/108` in `h9b`); all 8 deepest (`vid=1925, 974, 838, 973, 836, 976, 835, 840` at `|x|<=1.0, z=113.0–113.5`) have identical depth (`2.19–3.31u`) across every arm. `dir_m` already beats H9b (`108/101` vs `111/103`).
+- **Cloak-main:** `41/41` buried verts in `dir_m` were **already buried in `pre`** (`39/41` in `h9b`); all 8 deepest (`|x|=0.9–2.0, z=101.1–102.8`) are the inner arch, buried `0.71–1.12u` in `pre`, `0.41–0.53u` in `h9b`, `0.53–0.58u` in `dir_m`, and **`0.35–0.53u` in `nofth` (beats H9b on 6/8 verts)**.
+- **Steel (`feather_incl` inversion bug caught!):** `44/77` buried verts in `dir_m` were **not** buried in `h9b` (`Conf 58` vs `h9b 45`). Deepest verts (`vid=441, 479, 474, 475, 148, 182, 473, 316` at `|x|=8.7–9.5, z=92.4–95.8`) flipped from **`-3.60u` outside in `nofth` (`-2.40u` in `h9b`) to `+3.39u` buried in `dir_m`**. Removing `feather_incl` (`nofth`) cut Steel `Conf` **`58→44` (beating H9b `45`)** and `Bur>.05` **`77→53`**.
+- Note: `call=None` occurred because `PlusOnBaphometExact@1` is a guard pose rather than the training pose `PlusOnBaphomet@1`, so internal pushout flags did not match; `query_signed_distance` oracle results are exact.
+- Next: run `tools/ws5_feather_mode_screen.py` (`dir_m`, `dm_of`, `dm_nf`, `bl_of`) to test restoring H9b's original `feather_ring & (~adjusted_mask)` vs `nofth`.
+
+
 
 
 
