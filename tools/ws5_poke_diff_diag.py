@@ -112,14 +112,14 @@ def _tri_ctrl_reason(metrics_mod, ctrl_verts, body_surf, tri_vids, b_pt, b_norm,
     """Classify why control did NOT count this body vertex on the same triangle."""
     t_v = ctrl_verts[tri_vids]
     cp, bu, bv, bw = metrics_mod.closest_points_on_triangles(
-        b_pt[None, :], t_v[0][None, :], t_v[1][None, :], t_v[2][None, :]
+        b_pt[None, :], t_v[0][None, None, :], t_v[1][None, None, :], t_v[2][None, None, :]
     )
-    diff = b_pt - cp[0]
+    diff = b_pt - cp[0, 0]
     dist = float(np.linalg.norm(diff))
     cn = metrics_mod.compute_face_normals(t_v, np.array([[0, 1, 2]], dtype=np.int32))[0]
     sd = float(np.dot(diff, cn))
     bdot = float(np.dot(b_norm, cn))
-    interior = (float(bu[0]) > 0.02) and (float(bv[0]) > 0.02) and (float(bw[0]) > 0.02)
+    interior = (float(bu[0, 0]) > 0.02) and (float(bv[0, 0]) > 0.02) and (float(bw[0, 0]) > 0.02)
     if dist >= max_dist:
         return "entered_max_dist", dist, sd, bdot
     if sd <= eps:
