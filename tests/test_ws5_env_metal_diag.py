@@ -133,6 +133,24 @@ class TestWS5EnvMetalDiag(unittest.TestCase):
             self.assertTrue(info["is_metal_env"])
             self.assertEqual(info["shader_type"], "EnvironmentMap")
 
+    def test_solid_only_noop_when_no_solid_components(self):
+        # Coincident vertices on a large quad (0 solid components): solid_only must not mutate fields.
+        verts = np.array([
+            [0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [10.0, 10.0, 0.0], [0.0, 10.0, 0.0],
+            [0.0, 0.0, 0.0], [0.0, 10.0, 0.0], [-10.0, 10.0, 0.0], [-10.0, 0.0, 0.0],
+        ], dtype=np.float64)
+        tris = np.array([[0, 1, 2], [0, 2, 3], [4, 5, 6], [4, 6, 7]], dtype=np.int32)
+        comps, _, summary = metal_diag.classify_components(verts, tris, solid_max_extent=3.0)
+        self.assertEqual(summary["solid_components"], 0)
+        raw = np.zeros((len(verts), 3), dtype=np.float32)
+        raw[0, 1] = 1.0
+        raw[4, 1] = 0.0
+        out, chg = metal_diag.rigidify_editable_fields(
+            verts, {"S": raw}, {"S"}, set(), comps, smooth_rounds=0, apply_smooth=False, sync_seams=True,
+        )
+        self.assertEqual(chg, 0)
+        np.testing.assert_array_equal(out["S"], raw)
+
 
 if __name__ == "__main__":
     unittest.main()

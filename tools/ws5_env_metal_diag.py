@@ -19,7 +19,9 @@ original mod folder. Preserves ws5_replay_cache validation strictly.
 """
 import argparse
 from datetime import datetime
+import importlib
 import json
+import os
 from pathlib import Path
 import sys
 from time import perf_counter
@@ -228,12 +230,15 @@ def rigidify_editable_fields(
             rest_verts, raw, components,
             smooth_rounds=smooth_rounds, alpha=alpha, apply_smooth=apply_smooth,
         )
-        if sync_seams:
-            cand = sync_coincident_delta(rest_verts, cand)
-        cand = cand.astype(raw.dtype)
-        if not np.array_equal(cand, raw):
-            changed_sliders += 1
-        out[name] = cand
+        if not np.array_equal(cand, np.asarray(raw, dtype=np.float64)):
+            if sync_seams:
+                cand = sync_coincident_delta(rest_verts, cand)
+            cand = cand.astype(raw.dtype)
+            if not np.array_equal(cand, raw):
+                changed_sliders += 1
+            out[name] = cand
+        else:
+            out[name] = raw.copy()
     return out, changed_sliders
 
 
@@ -263,6 +268,32 @@ def _relief_reduction_pct(ctrl_val, arm_val):
     if ctrl_val <= 1e-12:
         return 0.0
     return round(100.0 * (arm_val - ctrl_val) / ctrl_val, 2)
+
+
+_REAL_NIF_FILE_CLS = None
+
+
+def _resolve_nif_file_cls(morph):
+    """Return real NifFile class even when ws5_cached stubbed morph.pynifly."""
+    global _REAL_NIF_FILE_CLS
+    cls = getattr(getattr(morph, "pynifly", None), "NifFile", None)
+    if cls is not None:
+        return cls
+    if _REAL_NIF_FILE_CLS is not None:
+        return _REAL_NIF_FILE_CLS
+    for sub in (ROOT / "io_scene_nifly", ROOT / "io_scene_nifly" / "pyn"):
+        if sub.exists():
+            sub_str = str(sub)
+            if sub_str not in sys.path:
+                sys.path.insert(0, sub_str)
+            if hasattr(os, "add_dll_directory"):
+                try:
+                    os.add_dll_directory(sub_str)
+                except OSError:
+                    pass
+    mod = importlib.import_module("io_scene_nifly.pyn.pynifly")
+    _REAL_NIF_FILE_CLS = mod.NifFile
+    return _REAL_NIF_FILE_CLS
 
 
 def inspect_source_nif_material(converter, morph, target):
@@ -308,7 +339,8 @@ def inspect_source_nif_material(converter, morph, target):
             if sh.text == target_name:
                 nif_shape_candidates.add(sh.text)
 
-        nif = morph.pynifly.NifFile(str(nif_path))
+        nif_file_cls = _resolve_nif_file_cls(morph)
+        nif = nif_file_cls(str(nif_path))
         matched = next((s for s in nif.shapes if s.name in nif_shape_candidates), None)
         if matched is None:
             info["error"] = f"Shape {sorted(nif_shape_candidates)} not in {nif_path.name}"
@@ -343,7 +375,7 @@ def inspect_source_nif_material(converter, morph, target):
 
 
 def run_capture(folder, verify_zaps, archived_selection, *, solid_max_extent=SOLID_BBOX_MAX,
-                include_pre_replay=False, allow_non_c2=False):
+                include_pre_replay=False, inspect_only=False, allow_non_c2=False):
     import ws5_native_context
     import ws5_quality_review as quality
     import ws5_upstream
@@ -374,6 +406,19 @@ def run_capture(folder, verify_zaps, archived_selection, *, solid_max_extent=SOL
     components, adj, comp_summary = classify_components(
         rest_verts, tris, solid_max_extent=solid_max_extent
     )
+    if inspect_only:
+        return {
+            "capture": folder.name,
+            "shape": sname,
+            "sliderset": sset,
+            "config": actual_cfg,
+            "zaps": zaps,
+            "material": material,
+            "components": comp_summary,
+            "seconds": round(perf_counter() - started, 3),
+            "peak_rss_bytes": ube_bc.peak_rss_bytes(),
+            "arms": {},
+        }
 
     editable = set(capture["editable"])
     excluded = set(ws5_native_context.tier3_sliders(capture["stress"]))
@@ -558,6 +603,9 @@ def print_report(results, arm_order):
             for k, v in sorted(mat["env_slots"].items()):
                 print(f"  -> {k}: {v}")
 
+    if not arm_order:
+        return
+
     print("\n=== Shadow Rigidification Diagnostic (Editable Non-Tier-3 Fields) ===")
     hdr = (
         f"{'Shape':18} {'Arm':12} | {'Chg':>3} {'Rel%':>6} | "
@@ -594,11 +642,14 @@ def main(argv=None):
     p.add_argument("--archived-selection", action="store_true")
     p.add_argument("--solid-max-extent", type=float, default=SOLID_BBOX_MAX)
     p.add_argument("--pre-replay", action="store_true", help="Also run pre_rigid4 before ws5_upstream.replay (slower)")
+    p.add_argument("--inspect-only", action="store_true", help="Inspect EnvMap/EnvMask and components only (skip shadow arms)")
     p.add_argument("--allow-non-c2-config", action="store_true")
     p.add_argument("--out", default="", help="Optional metal_diag.json output path")
     args = p.parse_args(argv)
 
-    arm_order = ("control", "solid_only", "metal_rigid2", "metal_rigid4") + (("pre_rigid4",) if args.pre_replay else ())
+    arm_order = () if args.inspect_only else (
+        ("control", "solid_only", "metal_rigid2", "metal_rigid4") + (("pre_rigid4",) if args.pre_replay else ())
+    )
     results = [
         run_capture(
             Path(cap),
@@ -606,6 +657,7 @@ def main(argv=None):
             args.archived_selection,
             solid_max_extent=args.solid_max_extent,
             include_pre_replay=args.pre_replay,
+            inspect_only=args.inspect_only,
             allow_non_c2=args.allow_non_c2_config,
         )
         for cap in args.captures
