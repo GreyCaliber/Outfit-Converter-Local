@@ -2725,6 +2725,14 @@ python -X utf8 tools/ws5_feather_mode_screen.py "$root/ws5_probe_20261220_052814
     - `pre_rigid2`: `Spk 914 (-25%)`, `Fold 943 (-49%)`, `Crsh 98 (-37%)`, `Smear 4,701 (+16%)`, `Poke 3,203 (+4%)`, `UniqH=142`.
     - `pre_rigid4`: `Spk 901 (-26%)`, `Fold 880 (-52%)`, `PenT 2,643 (-7%)`, **but `Smear 5,302 (+31%)`, `Poke 3,943 (+28%)`, `Float 3,636 (+13%)`**, `UniqH=135`.
   - **Localization takeaway (`Steel`):** top harmed vertex pair in `pre_rigid1` (`vid=441, 479`: `+3.867→-3.863`, `drop=7.730`, `rec=14` @ `Plus@0.6`) and `148, 182` (`+4.022→-3.966`, `drop=7.988`) match the **exact `feather_incl` bifurcation pair (`vid 441, 479`)** from `plus_holes_diag_20261222_205505`. Pre-stress perturbations trigger a discrete pushout/triangle sign flip rather than gradual shrinkage.
+  - **Serialized materialized `B` / `C` / `B+C` re-score (`ws5_ube_bc_screen.py @caps --verify-zaps`):** confirmed every original rejection verdict under exact disk parity (`NewB/Deep/Lost/Resv`):
+    - `Breastplate (Bouncy)` (`control` `Spk 1,211 Poke 3,080 PenT 2,844 Fold 1,851 Smear 4,061 Crsh 155 Float 3,229 Peak 20.75`): `b_guard` **`REJ`** (`Spk 1,314 Poke 2,873 PenT 2,854 Fold 1,853 Smear 3,913 Float 3,181 Peak 21.21 NewB=173 Deep=276 Lost=0 Resv=274 Calls/Rev=150/10,687`); `c_incr` **`REJ`** (`Spk 2,099 Poke 2,893 PenT 2,971 Fold 2,458 Smear 3,587 Float 2,461 Peak 24.51 NewB=434 Deep=295 Resv=600 Calls/Rev=147/0`); `bc_both` **`REJ`** (`Spk 2,104 NewB=441 Deep=273 Resv=577 Calls/Rev=144/4,547`).
+    - `Gorget`: `b_guard` `REJ` (`7/97/0/2`), `c_incr` `REJ` (`39/251/0/8`), `bc_both` `REJ` (`40/251/0/8`).
+    - `Cloak-main`: `b_guard` `REJ` (`3/47/0/1`), `c_incr` `REJ` (`27/116/0/14`), `bc_both` `REJ` (`27/116/0/14`).
+    - `Cloak-upper`: `b_guard` `REJ` (`8/33/0/0, Calls/Rev=22/0`), `c_incr` `REJ` (`193/550/0/0`), `bc_both` `REJ` (`193/550/0/0`).
+    - `S2`: `b_guard`, `c_incr`, `bc_both` ALL `PASS` (`0/0/0/0`; `c_incr` `Fold 56→46, Float 5→3, Smear 260→279`).
+    - `T4`: `b_guard` `REJ` (`61/35/0/14, Calls/Rev=71/8,341`), `c_incr` `REJ` (`56/267/0/122`), `bc_both` `REJ` (`95/246/0/107`).
+
 
 
 

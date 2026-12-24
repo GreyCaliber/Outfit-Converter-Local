@@ -168,7 +168,7 @@ def fit_similarity_deltas(rest_pts, deltas):
     return fitted - p
 
 
-def smooth_component_deltas(deltas, local_nbr, rounds, alpha=SMOOTH_ALPHA):
+def smooth_component_deltas(deltas, local_nbr, rounds, alpha=SMOOTH_ALPHA, *, dir_preserve=False):
     """Uniform neighbor averaging of displacement deltas within one component."""
     cur = np.asarray(deltas, dtype=np.float64).copy()
     if rounds <= 0 or len(cur) == 0:
@@ -180,11 +180,31 @@ def smooth_component_deltas(deltas, local_nbr, rounds, alpha=SMOOTH_ALPHA):
     blend = float(alpha)
     for _ in range(int(rounds)):
         avg = (cur[safe_idx] * mask[..., None]).sum(axis=1) / deg
-        cur = np.where(has_nbr, (1.0 - blend) * cur + blend * avg, cur)
+        nxt = np.where(has_nbr, (1.0 - blend) * cur + blend * avg, cur)
+        if dir_preserve:
+            old_mag = np.linalg.norm(cur, axis=1)
+            active = old_mag > 1e-6
+            if np.any(active):
+                p_dirs = np.zeros_like(cur)
+                p_dirs[active] = cur[active] / old_mag[active, None]
+                new_proj = np.einsum("ij,ij->i", nxt, p_dirs)
+                restore = active & (new_proj < old_mag)
+                if np.any(restore):
+                    nxt[restore] = nxt[restore] + (old_mag[restore] - new_proj[restore])[:, None] * p_dirs[restore]
+        cur = nxt
     return cur
 
 
-def rigidify_delta_array(rest_verts, deltas, components, *, smooth_rounds=4, alpha=SMOOTH_ALPHA, apply_smooth=True):
+def rigidify_delta_array(
+    rest_verts,
+    deltas,
+    components,
+    *,
+    smooth_rounds=4,
+    alpha=SMOOTH_ALPHA,
+    apply_smooth=True,
+    dir_preserve=False,
+):
     """Return rigidified copy of a single slider displacement field."""
     arr = np.asarray(deltas, dtype=np.float64)
     if not components or float(np.max(np.abs(arr))) <= 1e-12:
@@ -198,7 +218,9 @@ def rigidify_delta_array(rest_verts, deltas, components, *, smooth_rounds=4, alp
         if comp["mode"] == "solid":
             out[idx] = fit_similarity_deltas(rest_verts[idx], local_d)
         elif apply_smooth and smooth_rounds > 0:
-            out[idx] = smooth_component_deltas(local_d, comp["local_nbr"], smooth_rounds, alpha=alpha)
+            out[idx] = smooth_component_deltas(
+                local_d, comp["local_nbr"], smooth_rounds, alpha=alpha, dir_preserve=dir_preserve
+            )
     return out
 
 
@@ -229,6 +251,7 @@ def rigidify_editable_fields(
     alpha=SMOOTH_ALPHA,
     apply_smooth=True,
     sync_seams=True,
+    dir_preserve=False,
 ):
     """Apply clean-room rigidification only to editable non-excluded fields."""
     out = {}
@@ -239,7 +262,8 @@ def rigidify_editable_fields(
             continue
         cand = rigidify_delta_array(
             rest_verts, raw, components,
-            smooth_rounds=smooth_rounds, alpha=alpha, apply_smooth=apply_smooth,
+            smooth_rounds=smooth_rounds, alpha=alpha,
+            apply_smooth=apply_smooth, dir_preserve=dir_preserve,
         )
         if not np.array_equal(cand, np.asarray(raw, dtype=np.float64)):
             if sync_seams:
@@ -279,6 +303,95 @@ def _relief_reduction_pct(ctrl_val, arm_val):
     if ctrl_val <= 1e-12:
         return 0.0
     return round(100.0 * (arm_val - ctrl_val) / ctrl_val, 2)
+
+
+def _signed_on_body_tri(metrics_mod, point, surface, tri_idx):
+    indices = surface.tris[int(tri_idx)]
+    corners = surface.verts[indices]
+    pt = np.asarray(point, dtype=np.float64).reshape(1, 3)
+    closest, a, b, c = metrics_mod.closest_points_on_triangles(
+        pt,
+        corners[None, 0, None],
+        corners[None, 1, None],
+        corners[None, 2, None],
+    )
+    bary = np.array([float(a.ravel()[0]), float(b.ravel()[0]), float(c.ravel()[0])], dtype=np.float64)
+    normal = bary @ surface.vert_normals[indices]
+    norm_len = float(np.linalg.norm(normal))
+    if norm_len < 1e-8:
+        normal = surface.face_normals[int(tri_idx)]
+    else:
+        normal = normal / norm_len
+    return float(np.dot(pt[0] - closest[0, 0], normal))
+
+
+def attribute_harm_witnesses(
+    metrics_mod,
+    rest_verts,
+    pose_by_key,
+    pose_surfs,
+    stack_fn,
+    pre_ctrl_fields,
+    pre_arm_fields,
+    post_ctrl_fields,
+    post_arm_fields,
+    top_harmed,
+    *,
+    eps=0.05,
+    max_items=6,
+):
+    """Distinguish pre-stress shrinkage from discrete pushout/triangle bifurcation."""
+    witnesses = []
+    for entry in (top_harmed or [])[:max_items]:
+        vi = int(entry["vid"])
+        pk = entry["worst_pose"]
+        spec = pose_by_key.get(pk)
+        surf = pose_surfs.get(pk)
+        if spec is None or surf is None:
+            continue
+        w = spec["weights"]
+        pt0 = np.asarray(rest_verts[vi], dtype=np.float64)
+        pre_c = pt0 + np.asarray(stack_fn(pre_ctrl_fields, w, rest_verts)[vi], dtype=np.float64)
+        pre_a = pt0 + np.asarray(stack_fn(pre_arm_fields, w, rest_verts)[vi], dtype=np.float64)
+        post_c = pt0 + np.asarray(stack_fn(post_ctrl_fields, w, rest_verts)[vi], dtype=np.float64)
+        post_a = pt0 + np.asarray(stack_fn(post_arm_fields, w, rest_verts)[vi], dtype=np.float64)
+
+        q_pre_c = metrics_mod.query_signed_distance(pre_c[None, :], surf, eps=eps)
+        q_pre_a = metrics_mod.query_signed_distance(pre_a[None, :], surf, eps=eps)
+        q_post_c = metrics_mod.query_signed_distance(post_c[None, :], surf, eps=eps)
+        q_post_a = metrics_mod.query_signed_distance(post_a[None, :], surf, eps=eps)
+
+        tri_c = int(q_post_c["nearest_tri"][0])
+        tri_a = int(q_post_a["nearest_tri"][0])
+        pre_move = float(np.linalg.norm(pre_a - pre_c))
+        post_move = float(np.linalg.norm(post_a - post_c))
+        pre_sd_c = float(q_pre_c["signed_dist"][0])
+        pre_sd_a = float(q_pre_a["signed_dist"][0])
+        post_sd_c = float(q_post_c["signed_dist"][0])
+        post_sd_a = float(q_post_a["signed_dist"][0])
+        old_tri_sd = _signed_on_body_tri(metrics_mod, post_a, surf, tri_c)
+        switched = tri_c != tri_a
+        if post_move > max(0.5, 3.0 * pre_move) or (switched and old_tri_sd >= -0.05 and post_sd_a < -0.05):
+            cause = "pushout_bifurcation"
+        else:
+            cause = "pre_stress_shrinkage"
+
+        witnesses.append({
+            "vid": vi,
+            "pose": pk,
+            "pre_sd_ctrl": round(pre_sd_c, 4),
+            "pre_sd_arm": round(pre_sd_a, 4),
+            "post_sd_ctrl": round(post_sd_c, 4),
+            "post_sd_arm": round(post_sd_a, 4),
+            "pre_move": round(pre_move, 4),
+            "post_move": round(post_move, 4),
+            "tri_ctrl": tri_c,
+            "tri_arm": tri_a,
+            "tri_switched": switched,
+            "old_tri_sd_at_arm": round(old_tri_sd, 4),
+            "cause": cause,
+        })
+    return witnesses
 
 
 _REAL_NIF_FILE_CLS = None
@@ -391,6 +504,7 @@ def inspect_source_nif_material(converter, morph, target):
 
 def run_capture(folder, verify_zaps, archived_selection, *, solid_max_extent=SOLID_BBOX_MAX,
                 pre_rounds=PRE_STRESS_ROUNDS, include_post_rigid=False,
+                include_dir_preserve=False, trace_bifurcation=False,
                 include_pre_replay=False, inspect_only=False, allow_non_c2=False):
     import ws5_native_context
     import ws5_pass_a_screen as pass_a
@@ -533,7 +647,9 @@ def run_capture(folder, verify_zaps, archived_selection, *, solid_max_extent=SOL
         }
     }
 
-    def evaluate_arm(name, arm_fields, changed_sliders, elapsed, *, mat_info=None):
+    pose_by_key = {spec["pose_key"]: spec for spec in guards}
+
+    def evaluate_arm(name, arm_fields, changed_sliders, elapsed, *, mat_info=None, pre_fields=None):
         arm_scores = score_fields(arm_fields)
         arm_relief = mean_focus_relief(arm_fields)
         arm_sd = {
@@ -547,6 +663,13 @@ def run_capture(folder, verify_zaps, archived_selection, *, solid_max_extent=SOL
         no_harm = ube_bc.evaluate_shape_no_harm_detailed(
             ctrl_sd, arm_sd, ctrl_scores, arm_scores, guard_keys
         )
+        if trace_bifurcation and pre_fields is not None and no_harm.get("top_harmed_verts"):
+            no_harm["witnesses"] = attribute_harm_witnesses(
+                metrics_mod, rest_verts, pose_by_key, pose_surfs,
+                morph.stack_weighted_deltas, capture["fields"], pre_fields,
+                ctrl_fields, arm_fields, no_harm["top_harmed_verts"],
+                eps=eps_val,
+            )
         arm_sum = ube_bc._summarize_guard_panel(arm_scores)
         arm_reports[name] = {
             "seconds": round(elapsed, 3),
@@ -578,7 +701,30 @@ def run_capture(folder, verify_zaps, archived_selection, *, solid_max_extent=SOL
         arm_fields, mat_info = ube_bc.materialize_candidate_fields(
             ws5_native_context, state, morph, replayed_pre
         )
-        evaluate_arm(f"pre_rigid{int(r_cnt)}", arm_fields, pre_chg, perf_counter() - t0, mat_info=mat_info)
+        evaluate_arm(
+            f"pre_rigid{int(r_cnt)}", arm_fields, pre_chg, perf_counter() - t0,
+            mat_info=mat_info, pre_fields=pre_rigid,
+        )
+
+    if include_dir_preserve:
+        t0 = perf_counter()
+        pre_dir, pre_dir_chg = rigidify_editable_fields(
+            rest_verts, capture["fields"], editable, excluded, components,
+            smooth_rounds=1, apply_smooth=True, dir_preserve=True,
+        )
+        pre_sg = copy.deepcopy(capture["pre_sg"])
+        engine = pass_a.make_engine(morph, state)
+        with redirect_stdout(io.StringIO()):
+            replayed_dir = ws5_upstream.replay(
+                converter, engine, pre_sg, pre_dir, editable, capture["stress"]
+            )
+        arm_fields, mat_info = ube_bc.materialize_candidate_fields(
+            ws5_native_context, state, morph, replayed_dir
+        )
+        evaluate_arm(
+            "pre_rigid1_dir", arm_fields, pre_dir_chg, perf_counter() - t0,
+            mat_info=mat_info, pre_fields=pre_dir,
+        )
 
     # Optional legacy comparison arms on post-replay editable fields (also materialized onto disk).
     if include_post_rigid:
@@ -704,6 +850,12 @@ def print_report(results, arm_order):
                     f"  vid={v['vid']:5d} {v['kind']:12s} rec={v['pose_recurrence']:2d} "
                     f"{v['before_sd']:+6.3f}->{v['after_sd']:+6.3f} (drop={v['worst_sd_drop']:6.3f}) @ {v['worst_pose']}"
                 )
+            for w in (nh.get("witnesses") or [])[:4]:
+                print(
+                    f"  wit vid={w['vid']:5d} {w['cause']:20s} pre_mv={w['pre_move']:.3f} post_mv={w['post_move']:.3f} "
+                    f"pre_sd={w['pre_sd_ctrl']:+.3f}->{w['pre_sd_arm']:+.3f} "
+                    f"tri={w['tri_ctrl']}->{w['tri_arm']} old_tri_sd={w['old_tri_sd_at_arm']:+.3f}"
+                )
 
 
 def _parse_int_tuple(raw):
@@ -722,6 +874,8 @@ def main(argv=None):
     p.add_argument("--archived-selection", action="store_true")
     p.add_argument("--solid-max-extent", type=float, default=SOLID_BBOX_MAX)
     p.add_argument("--pre-rounds", default="1,2,4", help="Comma-separated pre-stress smoothing rounds (default: 1,2,4)")
+    p.add_argument("--include-dir-preserve", action="store_true", help="Also run clean-room pre_rigid1_dir (1-round dir_m magnitude-preserving smooth)")
+    p.add_argument("--trace-bifurcation", action="store_true", help="Trace pre-move vs post-move triangle switch on harmed verts")
     p.add_argument("--include-post-rigid", action="store_true", help="Also run optional post-replay solid_only/metal_rigid2/metal_rigid4 arms")
     p.add_argument("--pre-replay", action="store_true", help="Legacy compatibility flag (pre-stress 1/2/4 sweep is active by default)")
     p.add_argument("--inspect-only", action="store_true", help="Inspect EnvMap/EnvMask and components only (skip shadow arms)")
@@ -734,6 +888,8 @@ def main(argv=None):
         arm_order = ()
     else:
         arm_order = ("control",) + tuple(f"pre_rigid{r}" for r in pre_rounds)
+        if args.include_dir_preserve:
+            arm_order = arm_order + ("pre_rigid1_dir",)
         if args.include_post_rigid:
             arm_order = arm_order + ("solid_only",) + tuple(f"metal_rigid{r}" for r in DEFAULT_SMOOTH_ROUNDS)
 
@@ -745,6 +901,8 @@ def main(argv=None):
             solid_max_extent=args.solid_max_extent,
             pre_rounds=pre_rounds,
             include_post_rigid=args.include_post_rigid,
+            include_dir_preserve=args.include_dir_preserve,
+            trace_bifurcation=args.trace_bifurcation,
             include_pre_replay=args.pre_replay,
             inspect_only=args.inspect_only,
             allow_non_c2=args.allow_non_c2_config,

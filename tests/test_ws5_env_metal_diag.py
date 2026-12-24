@@ -213,6 +213,58 @@ class TestWS5EnvMetalDiag(unittest.TestCase):
         self.assertIn("vid=  123", out)
         self.assertIn("PlusOnBaphomet@0", out)
 
+    def test_dir_preserve_smooth_retains_radial_magnitude(self):
+        verts = np.array([
+            [0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [10.0, 10.0, 0.0], [0.0, 10.0, 0.0],
+        ], dtype=np.float64)
+        tris = np.array([[0, 1, 2], [0, 2, 3]], dtype=np.int32)
+        comps, _, _ = metal_diag.classify_components(verts, tris, solid_max_extent=3.0)
+        peak = np.array([
+            [0.0, 4.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [0.0, 1.0, 0.0],
+        ], dtype=np.float64)
+        sm_plain = metal_diag.smooth_component_deltas(peak, comps[0]["local_nbr"], rounds=1, alpha=0.5, dir_preserve=False)
+        sm_dir = metal_diag.smooth_component_deltas(peak, comps[0]["local_nbr"], rounds=1, alpha=0.5, dir_preserve=True)
+        self.assertLess(np.linalg.norm(sm_plain[0]), 3.9)
+        self.assertGreaterEqual(np.linalg.norm(sm_dir[0]), 3.999)
+
+    def test_attribute_harm_witnesses_distinguishes_bifurcation_vs_shrinkage(self):
+        class _FakeMetrics:
+            @staticmethod
+            def closest_points_on_triangles(pts, a, b, c):
+                z = np.zeros((len(pts), 1), dtype=np.float64)
+                return a.copy(), np.ones_like(z), z, z
+
+            @staticmethod
+            def query_signed_distance(pts, surf, eps=0.05):
+                # Positive y above z=0 is outside on tri 0; negative y is inside on tri 1.
+                y = pts[:, 1]
+                nt = np.where(y >= 0.0, 0, 1).astype(np.int32)
+                return {"signed_dist": y.copy(), "nearest_tri": nt}
+
+        surf = SimpleNamespace(
+            tris=np.array([[0, 1, 2], [0, 1, 2]], dtype=np.int32),
+            verts=np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]], dtype=np.float64),
+            vert_normals=np.array([[0.0, 1.0, 0.0], [0.0, 1.0, 0.0], [0.0, 1.0, 0.0]], dtype=np.float64),
+            face_normals=np.array([[0.0, 1.0, 0.0], [0.0, 1.0, 0.0]], dtype=np.float64),
+        )
+        rest = np.zeros((2, 3), dtype=np.float64)
+        pre_c = {"S": np.array([[0.0, 0.4, 0.0], [0.0, 0.2, 0.0]], dtype=np.float64)}
+        pre_a = {"S": np.array([[0.0, 0.35, 0.0], [0.0, -0.25, 0.0]], dtype=np.float64)}
+        post_c = {"S": np.array([[0.0, 3.8, 0.0], [0.0, 0.2, 0.0]], dtype=np.float64)}
+        post_a = {"S": np.array([[0.0, -3.8, 0.0], [0.0, -0.25, 0.0]], dtype=np.float64)}
+        stack = lambda fields, w, r: w["S"] * fields["S"]
+        poses = {"P1": {"pose_key": "P1", "weights": {"S": 1.0}}}
+        surfs = {"P1": surf}
+        wits = metal_diag.attribute_harm_witnesses(
+            _FakeMetrics(), rest, poses, surfs, stack, pre_c, pre_a, post_c, post_a,
+            [{"vid": 0, "worst_pose": "P1"}, {"vid": 1, "worst_pose": "P1"}],
+        )
+        self.assertEqual(wits[0]["cause"], "pushout_bifurcation")
+        self.assertEqual(wits[1]["cause"], "pre_stress_shrinkage")
+
 
 if __name__ == "__main__":
     unittest.main()
