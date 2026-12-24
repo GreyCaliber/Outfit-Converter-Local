@@ -2657,6 +2657,38 @@ python -X utf8 tools/ws5_feather_mode_screen.py "$root/ws5_probe_20261220_052814
 - **Caveats confirmed by code audit:** (1) `MorphEngine.py:2632` invokes `_compute_pushout_vector(..., num_iters=1)` during single-slider conformation, so `dir_m` runs *before* cached pre-stress — all 6 existing H9b caches are stale vs Canary #2. (2) `scorecard.json` headline `float_n`/`grow` switched worst poses between runs (`Winter` vs `Plus`), and `per_pose` omits both fields; Stage 0 must compute matched-pose `float_n`/`grow` against original authored deltas.
 - **Decision:** Close Canary #3; restore **Canary #2 (`4/6/0.45`, `dir_m=True`, `crse=True`)** as the experimental baseline (H9b stays production default). Approved next sequence: Stage 0 (matched captures + pose-matched `float_n`/`grow`) → Stage 1 (**B**: coupled no-harm guard + step halving) → Stage 2 (**C**: smooth incremental correction delta) → Stage 3 (**B+C**) → Stage 4 (**A**, bounded multi-preset correction) → Stage 5 (opt-in native canary + WW sweep, keeping `T1-strap` in regression checks).
 
+### Stage 0b & Stages 1–3: Matched Canary #2 Captures + UBE B/C Shadow Screen (`2026-12-23`)
+
+- **Fresh matched Canary #2 captures (`eng=110807`, `4/6/0.45`, `dir_m=True`, `crse=True`):**
+  - `Breastplate (Bouncy)`: `ws5_probe_20261223_212616_021_p34732` (RSS 1,510 MiB)
+  - `Gorget`: `ws5_probe_20261223_213623_597_p10380` (RSS 1,165 MiB)
+  - `Cloak-main`: `ws5_probe_20261223_213815_191_p36652` (RSS 1,142 MiB)
+  - `Cloak-upper`: `ws5_probe_20261223_214005_617_p34960` (RSS 1,008 MiB)
+  - `S2`: `ws5_probe_20261223_214109_548_p34348` (RSS 1,117 MiB)
+  - `T4`: `ws5_probe_20261223_214358_213_p36428` (RSS 1,534 MiB)
+- **Script fixes before run:** fixed `state["cloth"]["sg"]` → `cloth["v"]/cloth["t_active"]`, `scoring.get(...)` with `judge_snapshot` defaults (`test_pack.json` omits `exclude_overhang`/`overhang_dz`), `Metrics.EPS_REST` → `Metrics.DEFAULT_EPS_REST`, and `<Shape target="...">` lookup in `tools/ws5_matched_pose_diag.py` and `tools/ws5_ube_bc_screen.py`.
+- **Stage 0b matched-pose diagnostic (`ws5_matched_pose_20261223_222306/matched_pose.json`, disk OSD/NIF vs original authored deltas):**
+  - `Breastplate (Bouncy)`: `WinterExact@1` `float=173 grow=1.323 conf=23 poke=50 spk=88 fold=63 crsh=3 maxD=3.72 peak=16.45` | `Plus@1` `float=115 grow=1.885 conf=26 poke=187 spk=123 fold=93 crsh=7 maxD=2.25 peak=20.47`.
+  - `Gorget`: `WinterExact@1` `float=1 grow=0.000 conf=0 poke=0 spk=1 fold=28` | `Plus@1` `float=0 grow=0.000 conf=80 poke=28 spk=2 fold=30`.
+  - `Cloak-main`: `WinterExact@1` `float=1 grow=0.000 conf=2 poke=0 spk=0 fold=20` | `Plus@1` `float=0 grow=0.000 conf=44 poke=45 spk=0 fold=14`.
+  - `Cloak-upper`: `WinterExact@1` `float=0 grow=0.171 conf=5` | `Plus@1` `float=0 grow=0.541 conf=3`.
+  - `S2`: `WinterExact@1` `float=0 grow=0.100 conf=0` | `Plus@1` `float=0 grow=1.506 conf=0`.
+  - `T4`: `WinterExact@1` `float=203 grow=0.000 conf=39 poke=18 spk=113 fold=340` | `Plus@1` `float=27 grow=0.000 conf=50 poke=8 spk=188 fold=340`.
+  - *(Note: `matched_pose_diag` scores serialized disk `cloth["fields"]`, whereas `ws5_ube_bc_screen` scores in-memory `ws5_upstream.replay` output, which matches `capture["legacy"]` bitwise.)*
+- **Stages 1–3 shadow screen (`ws5_ube_bc_20261223_223144/screening.json`, 27 native guards per shape):**
+  - **`b_guard` — REJ (5/6 `REJ`, `S2` `PASS`):**
+    - `Steel`: `Spk 1,125→1,238`, `Poke 3,390→2,764 (-626)`, `PenT 3,222→2,898`, `Fold 1,898→1,854`, `Float 2,852→2,641`, `NewBur=156 Deep=270`, `Calls/Rev=150/10,687` (`Plus conf 25→30`).
+    - `Gorget`: `Spk 6→25`, `Fold 410→312`, `NewBur=6 Deep=42`, `Calls/Rev=45/4`.
+    - `Cloak-main`: `Spk 2→10`, `Fold 254→307`, `NewBur=1 Deep=13`, `Calls/Rev=24/1`.
+    - `Cloak-upper`: `NewBur=4 Deep=35`, `Calls/Rev=22/0` — *zero groups reverted yet still diverged due to halved groups (`0 < sc < 1`, not counted in `Rev`) and/or unconditional post-feather `_apply_coupling_finalize` against ref body vs native body evaluation.*
+    - `T4`: `Spk 1,638→1,642`, `Fold 7,259→7,450`, `NewBur=75 Deep=49`, `Calls/Rev=71/8,341`.
+    - Per-call ref-body feather guarding did **not** guarantee shape-level no-harm across 27 native guard poses and introduced step-edge spikes where groups were reverted/halved.
+  - **`c_incr` — CLEAR REJ (6/6 `REJ`):**
+    - Cut outward ballooning sharply (`Steel Float 2,852→1,852`, `Winter grow 1.105→0.738`, `Plus grow 1.906→1.761`, `Poke 3,390→2,525`; `Gorget`/`Cloak-main` `Float → 0`; `T4 Float 1,002→807`).
+    - Severely regressed smoothness on every shape because prior accumulated pushes stayed unsmoothed: `Steel Spk 1,125→2,025 (+80%)`, `Fold 1,898→2,499`, `Peak 20.48→23.89`, `NewBur=457 Deep=293`; `Gorget Spk 6→67`, `PenT 469→684`, `NewBur=39 Deep=82`; `Cloak-main Spk 2→30`, `Fold 254→573`, `Crush 150→417`, `NewBur=46 Deep=67`; `Cloak-upper Fold 0→135`, `NewBur=201 Deep=600`; `T4 Poke 1,164→1,493`, `Fold 7,259→8,065`, `NewBur=280 Deep=393`.
+  - **`bc_both` — CLEAR REJ (6/6 `REJ`):** nearly identical to `c_incr` (`Steel Spk 2,024`, `Fold 2,532`, `NewBur=447 Deep=282`, `Calls/Rev=144/4,547`).
+- **Decision:** Reject `b_guard`, `c_incr`, and `bc_both` as implemented. Keep **Canary #2 (`4/6/0.45`, `dir_m=True`, `crse=True`)** as the experimental baseline and **H9b** in production. Next gate: Stage 4 (**A**: bounded multi-preset active-set correction with explicit infeasibility reporting & outward penalty) and/or optional separate `EnvMap`/`EnvMask` (`F`) metal diagnostic for `Steel`, reusing the 6 fresh Canary #2 caches.
+
 
 
 
