@@ -39,6 +39,12 @@ DEFAULT_TIER3_SLIDERS = frozenset((
 DEFAULT_EDGE_SLACK = 0.05
 DEFAULT_MAX_ROUNDS = 2
 DEFAULT_RAMP_STEPS = (0.0, 0.25, 0.5, 0.7, 0.85, 1.0)
+TRI_MIN_AREA = 0.02
+TRI_VALID_AREA_POSED = 1e-4
+CRUSH_MIN_SCALE = 0.20
+CRUSH_WORSE_EPS = 0.01
+FOLD_FLIP_DOT = -0.1736
+SMOOTH_REST_DOT = 0.35
 
 
 def _normalize_rows(arr):
@@ -396,6 +402,237 @@ def _edge_safety_ok(rest_verts, cand_grp_posed, base_posed, ctrl_posed, members,
     return True
 
 
+def _tri_areas_and_normals(verts, tris):
+    if len(tris) == 0:
+        return np.zeros(0, dtype=np.float64), np.zeros((0, 3), dtype=np.float64)
+    cr = np.cross(verts[tris[:, 1]] - verts[tris[:, 0]], verts[tris[:, 2]] - verts[tris[:, 0]])
+    dbl = np.linalg.norm(cr, axis=1)
+    fn = np.divide(cr, dbl[:, None], out=np.zeros_like(cr), where=dbl[:, None] > 1e-12)
+    return 0.5 * dbl, fn
+
+
+def _tri_frames(verts, tris):
+    e1 = verts[tris[:, 1]] - verts[tris[:, 0]]
+    e2 = verts[tris[:, 2]] - verts[tris[:, 0]]
+    l1 = np.maximum(np.linalg.norm(e1, axis=1), 1e-9)
+    u = e1 / l1[:, None]
+    b = np.einsum("ij,ij->i", e2, u)
+    c = np.linalg.norm(e2 - b[:, None] * u, axis=1)
+    return l1, b, c
+
+
+def _tri_min_scales_batch(posed_verts, tris, a0, b0, c0):
+    a1, b1, c1 = _tri_frames(posed_verts, tris)
+    f00 = a1 / a0
+    f01 = (b1 - f00 * b0) / c0
+    f11 = c1 / c0
+    s1 = f00 * f00 + f01 * f01 + f11 * f11
+    s2 = np.sqrt((f00 * f00 + f01 * f01 - f11 * f11) ** 2 + 4.0 * (f01 * f11) ** 2)
+    return np.sqrt(np.maximum((s1 - s2) * 0.5, 0.0))
+
+
+def _precompute_fold_crush_topo(rest_verts, tris):
+    t = np.asarray(tris, dtype=np.int32)
+    n_verts = len(rest_verts)
+    m = len(t)
+    if m == 0:
+        return {
+            "tris": t,
+            "valid_rest": np.zeros(0, dtype=bool),
+            "rest_fn": np.zeros((0, 3), dtype=np.float64),
+            "a0": np.zeros(0, dtype=np.float64),
+            "b0": np.zeros(0, dtype=np.float64),
+            "c0": np.zeros(0, dtype=np.float64),
+            "inc_tris": [() for _ in range(n_verts)],
+            "pair_a": np.zeros(0, dtype=np.int32),
+            "pair_b": np.zeros(0, dtype=np.int32),
+            "pair_smooth": np.zeros(0, dtype=bool),
+            "tri_pairs": [() for _ in range(m)],
+        }
+
+    area0, rest_fn = _tri_areas_and_normals(rest_verts, t)
+    valid_rest = area0 > TRI_MIN_AREA
+    a0, b0, c0_raw = _tri_frames(rest_verts, t)
+    c0 = np.maximum(c0_raw, 1e-9)
+
+    inc_lists = [[] for _ in range(n_verts)]
+    for ti, (v0, v1, v2) in enumerate(t.tolist()):
+        inc_lists[v0].append(ti)
+        inc_lists[v1].append(ti)
+        inc_lists[v2].append(ti)
+
+    e = np.vstack((t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]))
+    t_ids = np.tile(np.arange(m, dtype=np.int32), 3)
+    keep = e[:, 0] != e[:, 1]
+    e, t_ids = e[keep], t_ids[keep]
+    tri_pair_lists = [[] for _ in range(m)]
+    if len(e) >= 2:
+        e.sort(axis=1)
+        order = np.lexsort((t_ids, e[:, 1], e[:, 0]))
+        es = e[order]
+        ts = t_ids[order]
+        same = (es[:-1, 0] == es[1:, 0]) & (es[:-1, 1] == es[1:, 1]) & (ts[:-1] != ts[1:])
+        pair_a = ts[:-1][same].astype(np.int32)
+        pair_b = ts[1:][same].astype(np.int32)
+        d0 = np.einsum("ij,ij->i", rest_fn[pair_a], rest_fn[pair_b])
+        pair_smooth = d0 > SMOOTH_REST_DOT
+        for pi_idx, (ta, tb) in enumerate(zip(pair_a.tolist(), pair_b.tolist())):
+            tri_pair_lists[ta].append(pi_idx)
+            tri_pair_lists[tb].append(pi_idx)
+    else:
+        pair_a = np.zeros(0, dtype=np.int32)
+        pair_b = np.zeros(0, dtype=np.int32)
+        pair_smooth = np.zeros(0, dtype=bool)
+
+    return {
+        "tris": t,
+        "valid_rest": valid_rest,
+        "rest_fn": rest_fn,
+        "a0": a0,
+        "b0": b0,
+        "c0": c0,
+        "inc_tris": [tuple(x) for x in inc_lists],
+        "pair_a": pair_a,
+        "pair_b": pair_b,
+        "pair_smooth": pair_smooth,
+        "tri_pairs": [tuple(x) for x in tri_pair_lists],
+    }
+
+
+def _fold_flags_local(verts, fc_topo, sub_tris, sub_pairs):
+    """Exact Judge 1.4 fold/flip/crease logic (minus vert_dev gate) on a local triangle patch."""
+    n_sub = len(sub_tris)
+    if n_sub == 0:
+        return np.zeros(0, dtype=bool)
+    t_all = fc_topo["tris"]
+    valid_rest = fc_topo["valid_rest"]
+    rest_fn = fc_topo["rest_fn"]
+
+    if len(sub_pairs) > 0:
+        pa = fc_topo["pair_a"][sub_pairs]
+        pb = fc_topo["pair_b"][sub_pairs]
+        ps = fc_topo["pair_smooth"][sub_pairs]
+        ext_tris = np.unique(np.concatenate((sub_tris, pa, pb)))
+    else:
+        pa = pb = ps = None
+        ext_tris = sub_tris
+
+    area1, fn1 = _tri_areas_and_normals(verts, t_all[ext_tris])
+    valid1 = valid_rest[ext_tris] & (area1 > TRI_VALID_AREA_POSED)
+    pos_of = {int(t): i for i, t in enumerate(ext_tris.tolist())}
+    sub_pos = np.fromiter((pos_of[int(t)] for t in sub_tris), dtype=np.int32, count=n_sub)
+
+    fold_ext = np.zeros(len(ext_tris), dtype=bool)
+    has_kink = np.zeros(len(ext_tris), dtype=bool)
+    if pa is not None and len(pa) > 0:
+        ia = np.fromiter((pos_of[int(t)] for t in pa), dtype=np.int32, count=len(pa))
+        ib = np.fromiter((pos_of[int(t)] for t in pb), dtype=np.int32, count=len(pb))
+        valid_e = valid1[ia] & valid1[ib]
+        if np.any(valid_e):
+            ia_v, ib_v, ps_v = ia[valid_e], ib[valid_e], ps[valid_e]
+            d1 = np.einsum("ij,ij->i", fn1[ia_v], fn1[ib_v])
+            new_crease = ps_v & (d1 < FOLD_FLIP_DOT)
+            if np.any(new_crease):
+                fold_ext[ia_v[new_crease]] = True
+                fold_ext[ib_v[new_crease]] = True
+            kink = d1 < 0.0
+            if np.any(kink):
+                has_kink[ia_v[kink]] = True
+                has_kink[ib_v[kink]] = True
+
+    flip_vs_rest = np.einsum("ij,ij->i", rest_fn[ext_tris], fn1) < FOLD_FLIP_DOT
+    fold_ext |= (valid1 & flip_vs_rest & has_kink)
+    return fold_ext[sub_pos]
+
+
+def _fold_crush_ok(fc_topo, cand_grp_posed, base_posed, ctrl_posed, members, inc_tris):
+    """Reject any candidate move that creates a new fold/crease, creates crush, or deepens crush/collapse."""
+    if len(inc_tris) == 0:
+        return True, None
+    t_all = fc_topo["tris"]
+    valid_rest = fc_topo["valid_rest"]
+    chk_tris = np.asarray([ti for ti in inc_tris if valid_rest[ti]], dtype=np.int32)
+    if len(chk_tris) == 0:
+        return True, None
+
+    pair_set = set()
+    for ti in chk_tris.tolist():
+        pair_set.update(fc_topo["tri_pairs"][ti])
+    sub_pairs = np.asarray(sorted(pair_set), dtype=np.int32) if pair_set else np.zeros(0, dtype=np.int32)
+    if len(sub_pairs) > 0:
+        fold_tris = np.unique(np.concatenate((chk_tris, fc_topo["pair_a"][sub_pairs], fc_topo["pair_b"][sub_pairs])))
+    else:
+        fold_tris = chk_tris
+
+    a0 = fc_topo["a0"][chk_tris]
+    b0 = fc_topo["b0"][chk_tris]
+    c0 = fc_topo["c0"][chk_tris]
+    local_t = t_all[chk_tris]
+
+    # Collect unique vertex ids touching fold_tris so we remap only a tiny vertex slice.
+    uniq_v, inv_v = np.unique(t_all[fold_tris], return_inverse=True)
+    # Build inverse maps for local_t / fold_tris into uniq_v.
+    v_to_local = {int(v): i for i, v in enumerate(uniq_v.tolist())}
+    chk_t_local = np.array([[v_to_local[int(v)] for v in row] for row in local_t.tolist()], dtype=np.int32)
+    fold_t_local = inv_v.reshape(len(fold_tris), 3).astype(np.int32)
+    m_pos = {int(m): idx for idx, m in enumerate(members.tolist())}
+    mem_slots = [(v_to_local[int(v)], m_pos[int(v)]) for v in uniq_v.tolist() if int(v) in m_pos]
+
+    # Remap strictly onto patch size (O(|patch|), never O(|mesh|)).
+    t_to_local = {int(t): i for i, t in enumerate(fold_tris.tolist())}
+    remapped_sub_tris = np.arange(len(fold_tris), dtype=np.int32)
+    remapped_sub_pairs = np.arange(len(sub_pairs), dtype=np.int32)
+    if len(sub_pairs) > 0:
+        r_pa = np.fromiter((t_to_local[int(t)] for t in fc_topo["pair_a"][sub_pairs]), dtype=np.int32, count=len(sub_pairs))
+        r_pb = np.fromiter((t_to_local[int(t)] for t in fc_topo["pair_b"][sub_pairs]), dtype=np.int32, count=len(sub_pairs))
+        r_ps = fc_topo["pair_smooth"][sub_pairs]
+    else:
+        r_pa = np.zeros(0, dtype=np.int32)
+        r_pb = np.zeros(0, dtype=np.int32)
+        r_ps = np.zeros(0, dtype=bool)
+    remapped_topo = {
+        "tris": fold_t_local,
+        "valid_rest": valid_rest[fold_tris],
+        "rest_fn": fc_topo["rest_fn"][fold_tris],
+        "pair_a": r_pa,
+        "pair_b": r_pb,
+        "pair_smooth": r_ps,
+    }
+
+    for pi, grp_pts in enumerate(cand_grp_posed):
+        bp = base_posed[pi]
+        cp = ctrl_posed[pi]
+        base_u = bp[uniq_v]
+        ctrl_u = cp[uniq_v]
+        cand_u = base_u.copy()
+        for loc_i, grp_i in mem_slots:
+            cand_u[loc_i] = grp_pts[grp_i]
+
+        s_cand = _tri_min_scales_batch(cand_u, chk_t_local, a0, b0, c0)
+        s_base = _tri_min_scales_batch(base_u, chk_t_local, a0, b0, c0)
+        s_ctrl = _tri_min_scales_batch(ctrl_u, chk_t_local, a0, b0, c0)
+        cr_cand = s_cand < CRUSH_MIN_SCALE
+        if np.any(cr_cand):
+            ref_min = np.minimum(s_base, s_ctrl)
+            bad_cr = cr_cand & ((s_base >= CRUSH_MIN_SCALE) | (s_ctrl >= CRUSH_MIN_SCALE) | (s_cand < ref_min - CRUSH_WORSE_EPS))
+            if np.any(bad_cr):
+                return False, "crush"
+
+        area_cand, _ = _tri_areas_and_normals(cand_u, chk_t_local)
+        area_base, _ = _tri_areas_and_normals(base_u, chk_t_local)
+        area_ctrl, _ = _tri_areas_and_normals(ctrl_u, chk_t_local)
+        if np.any((area_cand <= TRI_VALID_AREA_POSED) & ((area_base > TRI_VALID_AREA_POSED) | (area_ctrl > TRI_VALID_AREA_POSED))):
+            return False, "crush"
+
+        f_cand = _fold_flags_local(cand_u, remapped_topo, remapped_sub_tris, remapped_sub_pairs)
+        if np.any(f_cand):
+            f_base = _fold_flags_local(base_u, remapped_topo, remapped_sub_tris, remapped_sub_pairs)
+            f_ctrl = _fold_flags_local(ctrl_u, remapped_topo, remapped_sub_tris, remapped_sub_pairs)
+            if np.any(f_cand & (~(f_base & f_ctrl))):
+                return False, "fold"
+    return True, None
+
+
 def _pose_normal_row(w_row, nvec, freeze_x):
     row = np.zeros(3 * len(w_row), dtype=np.float64)
     for si in range(len(w_row)):
@@ -585,6 +822,7 @@ def apply_active_set_clear(
     max_rounds=DEFAULT_MAX_ROUNDS,
     eps=0.05,
     float_margin=1.5,
+    fold_crush_guard=True,
 ):
     """Run opt-in Stage 5 `a_clr_sl` clearance pass in-place-safe fashion on one shape.
 
@@ -593,7 +831,7 @@ def apply_active_set_clear(
     """
     t0 = time.perf_counter()
     if sg.is_body or sg.topo is None or sg.binding is None or not stress_poses or not editable_sliders:
-        return shape_deltas, {"solved": 0, "changed": 0, "seconds": 0.0}
+        return shape_deltas, {"solved": 0, "changed": 0, "rej_fold": 0, "rej_crush": 0, "seconds": 0.0}
 
     guards = build_guard_schedule(stress_poses)
     if not guards:
@@ -635,6 +873,7 @@ def apply_active_set_clear(
         for u, v in zip(eu.tolist(), ev.tolist()):
             adj_edges[u].append((u, v))
             adj_edges[v].append((u, v))
+    fc_topo = _precompute_fold_crush_topo(rest_verts, tris) if fold_crush_guard and len(tris) else None
 
     tier3_mask = np.array(
         [
@@ -666,6 +905,8 @@ def apply_active_set_clear(
     work_norm = [n.copy() for n in ctrl_norm]
 
     solved = 0
+    rej_fold = 0
+    rej_crush = 0
     for _rnd in range(int(max_rounds)):
         sd_arr = np.stack(work_sd, axis=0)
         buried_roots = sorted({int(roots[vi]) for vi in np.flatnonzero(np.any(sd_arr < INSIDE_EPS, axis=0))})
@@ -736,6 +977,15 @@ def apply_active_set_clear(
                     continue
                 if not _edge_safety_ok(rest_verts, cand_grp_posed, work_posed, ctrl_posed, members, inc_edges, edge_slack=edge_slack):
                     continue
+                if fc_topo is not None:
+                    inc_tris = sorted({ti for m in members.tolist() for ti in fc_topo["inc_tris"][m]})
+                    fc_ok, fc_reason = _fold_crush_ok(fc_topo, cand_grp_posed, work_posed, ctrl_posed, members, inc_tris)
+                    if not fc_ok:
+                        if fc_reason == "crush":
+                            rej_crush += 1
+                        else:
+                            rej_fold += 1
+                        continue
 
                 for si, sname in enumerate(active_sliders):
                     dv = scaled[si]
@@ -757,5 +1007,7 @@ def apply_active_set_clear(
     return work_fields, {
         "solved": int(solved),
         "changed": int(changed),
+        "rej_fold": int(rej_fold),
+        "rej_crush": int(rej_crush),
         "seconds": round(time.perf_counter() - t0, 3),
     }
