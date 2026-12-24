@@ -2706,6 +2706,27 @@ python -X utf8 tools/ws5_feather_mode_screen.py "$root/ws5_probe_20261220_052814
   - *(Audit note: that earlier full run had a harmless `solid_only` seam-sync-on-noop bug on `S2` only (`Chg=11`, `Fold 59→51`, no other metric change), subsequently fixed in `tools/ws5_env_metal_diag.py` with a unit test; all `metal_rigid*` and `pre_rigid4` numbers are unaffected.)*
 - **Takeaway:** `EnvMap`/`EnvMask` cleanly isolates shiny metal plates (`Steel`, `S2`) from multi-part straps (`T4`). Post-stress rigidification fails badly; **pre-stress** `EnvMap`/`EnvMask` smoothing (`pre_rigid4`) is a promising opt-in candidate for curved metal plates (`Spk`/`Fold`/`PenT` down) though it still leaves `Steel` `Plus` holes/poke tradeoffs (`conf 25→33`, `NewBur=301`). Next options (pending Astra review): `pre_rigid` round sweep (`1`/`2` vs `4`) and `EnvMap` vs component-size gating question, or Stage 4 (bounded multi-preset active-set `A` against residual `Steel`/`Gorget`/`Cloak-main` clips).
 
+### Priorities 1–3: Materialized Disk Parity, 4-Endpoint Stage 0, & Option 1 `pre_rigid` 1/2/4 Sweep (`2026-12-24`)
+
+- **Methodology upgrades (`tests/test_reporting.py`, `tests/test_ws5_ube_bc_screen.py`, `tests/test_ws5_env_metal_diag.py` — 27/27 PASS):**
+  - Materialized all candidate editable deltas onto full serialized disk fields (`ws5_native_context.materialize`) preserving omitted fixed morphs (`VanillaSSELo`, sparse OSD/`xf` round-trip) and asserted bitwise `control` parity across `cloth["fields"]`.
+  - Enforced `lost_meas_verts == 0` in aggregate `shape_guard_passed`, added `Smear` totals, unique vs. occurrence counts, resolved contacts, before/after signed depths, pose recurrence, and per-pose deltas (`evaluate_shape_no_harm_detailed`).
+  - Upgraded `tools/ws5_matched_pose_diag.py` to all 4 canonical endpoints (`WinterOnBustierExact@1`, `BustierXL@1`, `PlusOnBaphometExact@1`, `PlusOnBaphomet@1`), preventing scorecard `BustierXL@1` (`0%` WW) / `PlusOnBaphomet@1` (`75%`) mis-aliasing, and fixed `inspect_converted` (`pynifly.NifFile`, `<Shape target>`, `pack["scoring"]`).
+- **Stage 0 4-endpoint run (`ws5_matched_pose_20261224_014333/matched_pose.json`, H9b/C2/C3 scorecards + 6 C2 caches):**
+  - `Breastplate (Bouncy)` calibrated scorecards (`Winter70%`): H9b `float=141 grow=1.211 conf=28 penT=94 poke=151 spk=148 fold=142 smear=139 maxD=5.64 peak=20.17` vs C2 `conf=24 penT=85 poke=63 spk=88 fold=63 smear=151 maxD=3.81 peak=16.45` (`cache: float=173 grow=1.323`) vs C3 `float=159 grow=1.159 conf=27 penT=89 poke=70 spk=100 fold=88 smear=149 maxD=3.32 peak=18.80`.
+  - `Breastplate (Bouncy)` C2 full 4-endpoint cache profile: `Winter70%` `173/1.323 conf=23 poke=50`, `Winter100%` `178/1.537 conf=35 poke=161`, `Plus75%` `106/1.749 conf=31 poke=155`, `Plus100%` `115/1.885 conf=26 poke=187`.
+  - `Imp Light T1-strap` calibrated scorecards: `Winter70%` `float 25→29→26`, `grow 2.840→2.838→3.316`; `Plus75%` `poke 44→1,167→9`, `conf 2→1→0`.
+- **Serialized `pre_rigid` 1/2/4 sweep (`ws5_env_metal_diag.py @caps --verify-zaps`):**
+  - **Control disk parity verified 6/6:** `Breastplate` (`3,080` poke, `2,844` penT), `Gorget` (`135/1,019`), `Cloak-main` (`233/1,129`), `Cloak-upper` (`0/194`), `S2` (`0/8`), `T4` (`271/3,978`).
+  - **`S2` (`METAL=YES`) — PASS 27/27 at `pre_rigid1`, `pre_rigid2`, AND `pre_rigid4`:** `Fold 56→52→20→2 (-96%)`, `Smear 260→127→52→23 (-91%)`, `Crsh 116→58→12→8 (-93%)`, `PenT=8`, `Poke=0`, `Spk=0`, `Float 5→24→32→40`, `NewB=0`, `Deep=0`, `Lost=0`, `UniqH=0`. Earlier `Plus@0%` 4 hits disappeared under serialized disk parity.
+  - **All 4 non-metal shapes (`Gorget`, `Cloak-main`, `Cloak-upper`, `T4`) — REJ across `1/2/4`:** confirms `EnvMap`/`EnvMask` selector (`Gorget UniqH=55/60/61`, `Cloak-main 28/34/44`, `Cloak-upper 21/24/30`, `T4 316/367/425`).
+  - **`Breastplate (Bouncy)` (`METAL=YES`) — REJ (`UniqH=146/142/135`), strong `pre_rigid1` smoothness separation:**
+    - `pre_rigid1`: `Spk 1,211→1,105 (-9%)`, `Fold 1,851→1,121 (-39%)`, `Crsh 155→103 (-34%)`, `PenT 2,844→2,709`, `Float 3,229→3,189`, `Smear 4,061→4,074 (+0.3%!)`, `Winter70% grow 1.323→1.335`, `Plus75% 1.749→1.747`, `Plus100% 1.885→1.810`, `uniq_resv=110 (551 occ)`, `UniqH=146 (new=97, deep=85; NewB=299 Deep=257)`.
+    - `pre_rigid2`: `Spk 914 (-25%)`, `Fold 943 (-49%)`, `Crsh 98 (-37%)`, `Smear 4,701 (+16%)`, `Poke 3,203 (+4%)`, `UniqH=142`.
+    - `pre_rigid4`: `Spk 901 (-26%)`, `Fold 880 (-52%)`, `PenT 2,643 (-7%)`, **but `Smear 5,302 (+31%)`, `Poke 3,943 (+28%)`, `Float 3,636 (+13%)`**, `UniqH=135`.
+  - **Localization takeaway (`Steel`):** top harmed vertex pair in `pre_rigid1` (`vid=441, 479`: `+3.867→-3.863`, `drop=7.730`, `rec=14` @ `Plus@0.6`) and `148, 182` (`+4.022→-3.966`, `drop=7.988`) match the **exact `feather_incl` bifurcation pair (`vid 441, 479`)** from `plus_holes_diag_20261222_205505`. Pre-stress perturbations trigger a discrete pushout/triangle sign flip rather than gradual shrinkage.
+
+
 
 
 

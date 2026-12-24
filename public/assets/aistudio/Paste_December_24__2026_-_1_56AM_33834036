@@ -1,0 +1,275 @@
+=== Shadow Rigidification Sweep (Serialized Materialized Disk Parity) ===
+Shape              Arm          | Chg   Rel% |   Spk  Poke  PenT  Fold Smear Crsh Float |   Peak  NewB Deep Lost Resv UniqH Guard
+---------------------------------------------------------------------------------------------------------------------------------
+Breastplate (Bounc control      |   0   +0.0 |  1211  3080  2844  1851  4061  155  3229 |  20.75     0    0    0    0     0  PASS
+  -> Winter70% WinterOnBustierExact@1 float= 173 grow= 1.323 conf=  23 poke=  50 spk= 88 fold=  63 smear= 151
+  -> Winter100% BustierXL@1            float= 178 grow= 1.537 conf=  35 poke= 161 spk=144 fold=  73 smear= 164
+  -> Plus75%   PlusOnBaphometExact@1  float= 106 grow= 1.749 conf=  31 poke= 155 spk= 50 fold=  89 smear= 178
+  -> Plus100%  PlusOnBaphomet@1       float= 115 grow= 1.885 conf=  26 poke= 187 spk=123 fold=  93 smear= 183
+Breastplate (Bounc pre_rigid1   |  85   -4.2 |  1105  3108  2709  1121  4074  103  3189 |  21.02   299  257    0  551   146   REJ
+  -> Winter70% WinterOnBustierExact@1 float= 170 grow= 1.335 conf=  22 poke=  69 spk= 80 fold=  45 smear= 150
+  -> Winter100% BustierXL@1            float= 178 grow= 1.565 conf=  33 poke= 146 spk=139 fold=  48 smear= 161
+  -> Plus75%   PlusOnBaphometExact@1  float= 109 grow= 1.747 conf=  29 poke= 115 spk= 51 fold=  38 smear= 200
+  -> Plus100%  PlusOnBaphomet@1       float= 113 grow= 1.810 conf=  47 poke= 270 spk= 91 fold=  45 smear= 209
+Breastplate (Bounc pre_rigid2   |  85   -9.1 |   914  3203  2726   943  4701   98  3250 |  19.01   333  245    0  534   142   REJ
+  -> Winter70% WinterOnBustierExact@1 float= 167 grow= 1.363 conf=  24 poke=  84 spk= 71 fold=  33 smear= 171
+  -> Winter100% BustierXL@1            float= 177 grow= 1.592 conf=  42 poke= 195 spk=129 fold=  26 smear= 183
+  -> Plus75%   PlusOnBaphometExact@1  float= 110 grow= 1.700 conf=  31 poke= 141 spk= 31 fold=  38 smear= 219
+  -> Plus100%  PlusOnBaphomet@1       float= 117 grow= 1.782 conf=  55 poke= 252 spk= 73 fold=  39 smear= 233
+Breastplate (Bounc pre_rigid4   |  85   -7.7 |   901  3943  2643   880  5302  122  3636 |  19.16   297  192    0  621   135   REJ
+  -> Winter70% WinterOnBustierExact@1 float= 184 grow= 1.618 conf=  15 poke= 168 spk= 73 fold=  25 smear= 201
+  -> Winter100% BustierXL@1            float= 193 grow= 1.933 conf=  12 poke=  48 spk=126 fold=  28 smear= 221
+  -> Plus75%   PlusOnBaphometExact@1  float= 112 grow= 1.760 conf=  53 poke= 234 spk= 30 fold=  39 smear= 238
+  -> Plus100%  PlusOnBaphomet@1       float= 114 grow= 1.872 conf=  41 poke= 281 spk= 63 fold=  41 smear= 246
+Gorget             control      |   0   +0.0 |     9   135  1019   421  2380   75    23 |   8.87     0    0    0    0     0  PASS
+  -> Winter70% WinterOnBustierExact@1 float=   1 grow= 0.000 conf=   0 poke=   0 spk=  1 fold=  28 smear= 123
+  -> Winter100% BustierXL@1            float=   0 grow= 0.000 conf=   0 poke=   0 spk=  2 fold=  34 smear= 144
+  -> Plus75%   PlusOnBaphometExact@1  float=   0 grow= 0.000 conf=  62 poke=  20 spk=  0 fold=  15 smear=  81
+  -> Plus100%  PlusOnBaphomet@1       float=   0 grow= 0.000 conf=  80 poke=  28 spk=  2 fold=  30 smear=  93
+Gorget             pre_rigid1   |  54  -22.0 |     5   156  1094     1  2171   55     4 |   7.22    49  229    0   12    55   REJ
+  -> Winter70% WinterOnBustierExact@1 float=   0 grow= 0.000 conf=   0 poke=   0 spk=  0 fold=   0 smear= 101
+  -> Winter100% BustierXL@1            float=   0 grow= 0.000 conf=   3 poke=   0 spk=  2 fold=   0 smear= 122
+  -> Plus75%   PlusOnBaphometExact@1  float=   0 grow= 0.000 conf=  64 poke=  21 spk=  0 fold=   0 smear=  89
+  -> Plus100%  PlusOnBaphomet@1       float=   0 grow= 0.000 conf=  84 poke=  33 spk=  1 fold=   0 smear= 110
+Gorget             pre_rigid2   |  54  -30.9 |     6   164  1114     0  2259   34     2 |   6.56    72  226    0   21    60   REJ
+  -> Winter70% WinterOnBustierExact@1 float=   0 grow= 0.000 conf=   0 poke=   0 spk=  0 fold=   0 smear= 112
+  -> Winter100% BustierXL@1            float=   0 grow= 0.000 conf=   2 poke=   0 spk=  2 fold=   0 smear= 131
+  -> Plus75%   PlusOnBaphometExact@1  float=   0 grow= 0.000 conf=  66 poke=  24 spk=  0 fold=   0 smear=  99
+  -> Plus100%  PlusOnBaphomet@1       float=   0 grow= 0.000 conf=  86 poke=  34 spk=  1 fold=   0 smear= 126
+Gorget             pre_rigid4   |  54  -39.5 |     6   175  1131     6  2444   69     2 |   5.72    83  234    0   25    61   REJ
+  -> Winter70% WinterOnBustierExact@1 float=   0 grow= 0.000 conf=   0 poke=   0 spk=  0 fold=   0 smear= 118
+  -> Winter100% BustierXL@1            float=   0 grow= 0.000 conf=   3 poke=   0 spk=  2 fold=   0 smear= 153
+  -> Plus75%   PlusOnBaphometExact@1  float=   0 grow= 0.000 conf=  67 poke=  25 spk=  0 fold=   1 smear= 114
+  -> Plus100%  PlusOnBaphomet@1       float=   0 grow= 0.000 conf=  86 poke=  35 spk=  1 fold=   2 smear= 143
+Cloak-main         control      |   0   +0.0 |     2   233  1129   281  2305  178    31 |   9.48     0    0    0    0     0  PASS
+  -> Winter70% WinterOnBustierExact@1 float=   1 grow= 0.000 conf=   2 poke=   0 spk=  0 fold=  20 smear= 135
+  -> Winter100% BustierXL@1            float=   7 grow= 0.000 conf=   4 poke=   1 spk=  1 fold=  28 smear= 166
+  -> Plus75%   PlusOnBaphometExact@1  float=   0 grow= 0.000 conf=  44 poke=  28 spk=  0 fold=   8 smear= 103
+  -> Plus100%  PlusOnBaphomet@1       float=   0 grow= 0.000 conf=  44 poke=  45 spk=  0 fold=  14 smear= 139
+Cloak-main         pre_rigid1   |  56  -24.0 |     1   270  1104   172  1928  148     7 |   7.74    28   97    0   26    28   REJ
+  -> Winter70% WinterOnBustierExact@1 float=   0 grow= 0.000 conf=   2 poke=   0 spk=  0 fold=  15 smear= 109
+  -> Winter100% BustierXL@1            float=   2 grow= 0.000 conf=   4 poke=   1 spk=  1 fold=  22 smear= 139
+  -> Plus75%   PlusOnBaphometExact@1  float=   0 grow= 0.000 conf=  42 poke=  37 spk=  0 fold=   7 smear=  77
+  -> Plus100%  PlusOnBaphomet@1       float=   0 grow= 0.000 conf=  44 poke=  46 spk=  0 fold=   8 smear= 119
+Cloak-main         pre_rigid2   |  56  -34.4 |     2   284  1117   103  1889  153     6 |   7.08    50  105    0   41    34   REJ
+  -> Winter70% WinterOnBustierExact@1 float=   0 grow= 0.000 conf=   2 poke=   0 spk=  0 fold=  10 smear= 104
+  -> Winter100% BustierXL@1            float=   1 grow= 0.000 conf=   2 poke=   0 spk=  1 fold=  17 smear= 128
+  -> Plus75%   PlusOnBaphometExact@1  float=   0 grow= 0.000 conf=  45 poke=  42 spk=  0 fold=   0 smear=  80
+  -> Plus100%  PlusOnBaphomet@1       float=   0 grow= 0.000 conf=  51 poke=  52 spk=  0 fold=  10 smear= 129
+Cloak-main         pre_rigid4   |  56  -45.5 |     0   285  1155     6  1853  124     8 |   5.72    98  107    0   59    44   REJ
+  -> Winter70% WinterOnBustierExact@1 float=   0 grow= 0.000 conf=   1 poke=   0 spk=  0 fold=   0 smear=  94
+  -> Winter100% BustierXL@1            float=   0 grow= 0.000 conf=   1 poke=   1 spk=  0 fold=   4 smear= 136
+  -> Plus75%   PlusOnBaphometExact@1  float=   0 grow= 0.000 conf=  53 poke=  40 spk=  0 fold=   0 smear=  78
+  -> Plus100%  PlusOnBaphomet@1       float=   0 grow= 0.000 conf=  56 poke=  50 spk=  0 fold=   0 smear= 130
+Cloak-upper        control      |   0   +0.0 |     0     0   194     0   188  104     0 |   0.00     0    0    0    0     0  PASS
+  -> Winter70% WinterOnBustierExact@1 float=   0 grow= 0.171 conf=   5 poke=   0 spk=  0 fold=   0 smear=   8
+  -> Winter100% BustierXL@1            float=   0 grow= 0.205 conf=   4 poke=   0 spk=  0 fold=   0 smear=  12
+  -> Plus75%   PlusOnBaphometExact@1  float=   0 grow= 0.458 conf=   4 poke=   0 spk=  0 fold=   0 smear=   9
+  -> Plus100%  PlusOnBaphomet@1       float=   0 grow= 0.541 conf=   3 poke=   0 spk=  0 fold=   0 smear=   8
+Cloak-upper        pre_rigid1   |  44  -24.9 |     0     0   218     0   178  121     0 |   0.00    33  103    0   39    21   REJ
+  -> Winter70% WinterOnBustierExact@1 float=   0 grow= 0.185 conf=   4 poke=   0 spk=  0 fold=   0 smear=   8
+  -> Winter100% BustierXL@1            float=   0 grow= 0.224 conf=   4 poke=   0 spk=  0 fold=   0 smear=  12
+  -> Plus75%   PlusOnBaphometExact@1  float=   0 grow= 0.475 conf=   5 poke=   0 spk=  0 fold=   0 smear=   6
+  -> Plus100%  PlusOnBaphomet@1       float=   0 grow= 0.561 conf=   4 poke=   0 spk=  0 fold=   0 smear=   4
+Cloak-upper        pre_rigid2   |  44  -35.0 |     0     0   227     0   171  116     0 |   0.00    53  197    0   66    24   REJ
+  -> Winter70% WinterOnBustierExact@1 float=   0 grow= 0.201 conf=   4 poke=   0 spk=  0 fold=   0 smear=   8
+  -> Winter100% BustierXL@1            float=   0 grow= 0.243 conf=   4 poke=   0 spk=  0 fold=   0 smear=  10
+  -> Plus75%   PlusOnBaphometExact@1  float=   0 grow= 0.492 conf=   5 poke=   0 spk=  0 fold=   0 smear=   8
+  -> Plus100%  PlusOnBaphomet@1       float=   0 grow= 0.580 conf=   5 poke=   0 spk=  0 fold=   0 smear=   5
+Cloak-upper        pre_rigid4   |  44  -42.7 |     0     0   224     0   150   86     0 |   0.00    88  287    0  111    30   REJ
+  -> Winter70% WinterOnBustierExact@1 float=   0 grow= 0.227 conf=   4 poke=   0 spk=  0 fold=   0 smear=   8
+  -> Winter100% BustierXL@1            float=   0 grow= 0.276 conf=   3 poke=   0 spk=  0 fold=   0 smear=   8
+  -> Plus75%   PlusOnBaphometExact@1  float=   0 grow= 0.518 conf=   5 poke=   0 spk=  0 fold=   0 smear=  11
+  -> Plus100%  PlusOnBaphomet@1       float=   0 grow= 0.612 conf=   5 poke=   0 spk=  0 fold=   0 smear=   9
+S2                 control      |   0   +0.0 |     0     0     8    56   260  116     5 |   0.00     0    0    0    0     0  PASS
+  -> Winter70% WinterOnBustierExact@1 float=   0 grow= 0.100 conf=   0 poke=   0 spk=  0 fold=   2 smear=  14
+  -> Winter100% BustierXL@1            float=   4 grow= 0.123 conf=   0 poke=   0 spk=  0 fold=   4 smear=  14
+  -> Plus75%   PlusOnBaphometExact@1  float=   0 grow= 1.299 conf=   0 poke=   0 spk=  0 fold=   3 smear=  15
+  -> Plus100%  PlusOnBaphomet@1       float=   0 grow= 1.506 conf=   0 poke=   0 spk=  0 fold=   8 smear=  14
+S2                 pre_rigid1   |  50  -35.0 |     0     0     8    52   127   58    24 |   0.00     0    0    0    0     0  PASS
+  -> Winter70% WinterOnBustierExact@1 float=   0 grow= 0.117 conf=   0 poke=   0 spk=  0 fold=   4 smear=   9
+  -> Winter100% BustierXL@1            float=  12 grow= 0.147 conf=   0 poke=   0 spk=  0 fold=   4 smear=  11
+  -> Plus75%   PlusOnBaphometExact@1  float=   0 grow= 1.305 conf=   0 poke=   0 spk=  0 fold=   4 smear=   5
+  -> Plus100%  PlusOnBaphomet@1       float=   0 grow= 1.513 conf=   0 poke=   0 spk=  0 fold=   4 smear=  15
+S2                 pre_rigid2   |  50  -49.7 |     0     0     8    20    52   12    32 |   0.00     0    0    0    0     0  PASS
+  -> Winter70% WinterOnBustierExact@1 float=   0 grow= 0.129 conf=   0 poke=   0 spk=  0 fold=   0 smear=   1
+  -> Winter100% BustierXL@1            float=  16 grow= 0.163 conf=   0 poke=   0 spk=  0 fold=   4 smear=   9
+  -> Plus75%   PlusOnBaphometExact@1  float=   0 grow= 1.310 conf=   0 poke=   0 spk=  0 fold=   2 smear=   2
+  -> Plus100%  PlusOnBaphomet@1       float=   0 grow= 1.519 conf=   0 poke=   0 spk=  0 fold=   4 smear=   9
+S2                 pre_rigid4   |  50  -63.7 |     0     0     8     2    23    8    40 |   0.00     0    0    0    0     0  PASS
+  -> Winter70% WinterOnBustierExact@1 float=   2 grow= 0.145 conf=   0 poke=   0 spk=  0 fold=   0 smear=   0
+  -> Winter100% BustierXL@1            float=  13 grow= 0.183 conf=   0 poke=   0 spk=  0 fold=   0 smear=   3
+  -> Plus75%   PlusOnBaphometExact@1  float=   0 grow= 1.318 conf=   0 poke=   0 spk=  0 fold=   0 smear=   3
+  -> Plus100%  PlusOnBaphomet@1       float=   0 grow= 1.529 conf=   0 poke=   0 spk=  0 fold=   0 smear=   4
+T4                 control      |   0   +0.0 |  1740   271  3978  7260  8420  396  2759 |  11.42     0    0    0    0     0  PASS
+  -> Winter70% WinterOnBustierExact@1 float= 203 grow= 0.000 conf=  39 poke=  18 spk=113 fold= 340 smear= 347
+  -> Winter100% BustierXL@1            float= 448 grow= 0.000 conf=  41 poke=   3 spk=237 fold= 385 smear= 389
+  -> Plus75%   PlusOnBaphometExact@1  float=  12 grow= 0.000 conf=  33 poke=   9 spk= 77 fold= 319 smear= 386
+  -> Plus100%  PlusOnBaphomet@1       float=  27 grow= 0.000 conf=  50 poke=   8 spk=188 fold= 340 smear= 470
+T4                 pre_rigid1   |  76   -0.4 |  1971   251  4119  4905  7628  312  3372 |  11.99   210  564    0  167   316   REJ
+  -> Winter70% WinterOnBustierExact@1 float= 282 grow= 0.000 conf=  43 poke=  11 spk=124 fold= 244 smear= 280
+  -> Winter100% BustierXL@1            float= 537 grow= 0.000 conf=  47 poke=   8 spk=264 fold= 266 smear= 313
+  -> Plus75%   PlusOnBaphometExact@1  float=  19 grow= 0.000 conf=  38 poke=  11 spk= 96 fold= 212 smear= 372
+  -> Plus100%  PlusOnBaphomet@1       float=  30 grow= 0.000 conf=  59 poke=   4 spk=205 fold= 243 smear= 436
+T4                 pre_rigid2   |  76   +0.5 |  2219   253  4207  4068  9041  326  3614 |  12.01   362  575    0  224   367   REJ
+  -> Winter70% WinterOnBustierExact@1 float= 300 grow= 0.000 conf=  37 poke=  14 spk=136 fold= 204 smear= 332
+  -> Winter100% BustierXL@1            float= 557 grow= 0.000 conf=  44 poke=  10 spk=278 fold= 252 smear= 360
+  -> Plus75%   PlusOnBaphometExact@1  float=  31 grow= 0.000 conf=  47 poke=   8 spk=111 fold= 172 smear= 427
+  -> Plus100%  PlusOnBaphomet@1       float=  43 grow= 0.000 conf=  62 poke=   8 spk=240 fold= 203 smear= 476
+T4                 pre_rigid4   |  76   +3.6 |  2698   267  4568  3072 10623  351  4201 |  12.10   594  553    0  301   425   REJ
+  -> Winter70% WinterOnBustierExact@1 float= 352 grow= 0.000 conf=  33 poke=  13 spk=179 fold= 164 smear= 386
+  -> Winter100% BustierXL@1            float= 628 grow= 0.000 conf=  51 poke=  10 spk=300 fold= 184 smear= 431
+  -> Plus75%   PlusOnBaphometExact@1  float=  50 grow= 0.000 conf=  60 poke=   9 spk=142 fold= 105 smear= 519
+  -> Plus100%  PlusOnBaphomet@1       float=  62 grow= 0.000 conf=  81 poke=   3 spk=266 fold= 117 smear= 571
+
+=== Residual Harm & Burial Localization (Top Unique Vertices) ===
+Breastplate (Bouncy) [pre_rigid1] uniq_harm=146 (new=97, deep=85, lost=0), uniq_resv=110, max_drop=7.730 @ PlusOnBaphomet@0.6
+  pose PlusOnBaphomet@1      : new= 42 deep= 14 lost= 0 resv= 17 drop= 4.518 dSmear= +26 dPoke= +83
+  pose Tier3:BVore           : new= 10 deep= 43 lost= 0 resv=  3 drop= 0.828 dSmear=  -1 dPoke=  -3
+  pose PlusOnBaphomet@0.9    : new= 29 deep= 11 lost= 0 resv= 23 drop= 4.380 dSmear= +23 dPoke= +15
+  pose Tier3:DevourmentBelly : new= 23 deep= 16 lost= 0 resv= 44 drop= 7.178 dSmear= +10 dPoke= -34
+  vid=  441 newly_buried rec=14 +3.867->-3.863 (drop= 7.730) @ PlusOnBaphomet@0.6
+  vid=  479 newly_buried rec=14 +3.867->-3.863 (drop= 7.730) @ PlusOnBaphomet@0.6
+  vid=  105 newly_buried rec= 1 +3.704->-3.474 (drop= 7.178) @ Tier3:DevourmentBelly
+  vid=  533 newly_buried rec=20 +1.171->-3.347 (drop= 4.518) @ PlusOnBaphomet@1
+  vid=  233 newly_buried rec=24 +1.707->-2.673 (drop= 4.380) @ PlusOnBaphomet@0.9
+Breastplate (Bouncy) [pre_rigid2] uniq_harm=142 (new=107, deep=78, lost=0), uniq_resv=106, max_drop=7.988 @ PlusOnBaphomet@0.5
+  pose PlusOnBaphomet@1      : new= 57 deep=  7 lost= 0 resv= 15 drop= 3.597 dSmear= +50 dPoke= +65
+  pose PlusOnBaphomet@0.9    : new= 49 deep=  4 lost= 0 resv= 24 drop= 3.456 dSmear= +44 dPoke= +12
+  pose Tier3:DevourmentBelly : new= 19 deep= 26 lost= 0 resv= 40 drop= 6.558 dSmear= +30 dPoke= -26
+  pose Tier3:BVore           : new=  6 deep= 29 lost= 0 resv=  4 drop= 0.949 dSmear=  +3 dPoke= -52
+  vid=  148 newly_buried rec=13 +4.022->-3.966 (drop= 7.988) @ PlusOnBaphomet@0.5
+  vid=  182 newly_buried rec=13 +4.022->-3.966 (drop= 7.988) @ PlusOnBaphomet@0.5
+  vid=  441 newly_buried rec=17 +3.592->-3.726 (drop= 7.318) @ PlusOnBaphomet@0.5
+  vid=  479 newly_buried rec=17 +3.592->-3.726 (drop= 7.318) @ PlusOnBaphomet@0.5
+  vid=  225 newly_buried rec= 1 +2.822->-3.736 (drop= 6.558) @ Tier3:DevourmentBelly
+Breastplate (Bouncy) [pre_rigid4] uniq_harm=135 (new=97, deep=72, lost=0), uniq_resv=127, max_drop=7.605 @ Tier3:DevourmentBelly
+  pose PlusOnBaphomet@1      : new= 54 deep=  4 lost= 0 resv= 39 drop= 4.019 dSmear= +63 dPoke= +94
+  pose PlusOnBaphomet@0.9    : new= 51 deep=  1 lost= 0 resv= 33 drop= 3.989 dSmear= +62 dPoke=+101
+  pose Tier3:BVore           : new=  6 deep= 29 lost= 0 resv=  8 drop= 0.596 dSmear=  +5 dPoke= -86
+  pose PlusOnBaphomet@0.8    : new= 28 deep=  2 lost= 0 resv= 16 drop= 2.933 dSmear= +61 dPoke= +96
+  vid=  105 newly_buried rec= 1 +3.704->-3.901 (drop= 7.605) @ Tier3:DevourmentBelly
+  vid=  225 newly_buried rec= 1 +2.822->-4.617 (drop= 7.439) @ Tier3:DevourmentBelly
+  vid=  148 newly_buried rec=14 +3.360->-3.982 (drop= 7.342) @ PlusOnBaphomet@0.3
+  vid=  182 newly_buried rec=14 +3.360->-3.982 (drop= 7.342) @ PlusOnBaphomet@0.3
+  vid=  441 newly_buried rec=15 +3.034->-3.513 (drop= 6.547) @ PlusOnBaphomet@0.3
+Gorget               [pre_rigid1] uniq_harm=55 (new=40, deep=46, lost=0), uniq_resv=9, max_drop=0.815 @ BustierXL@1
+  pose PlusOnBaphomet@0.9    : new=  2 deep= 41 lost= 0 resv=  0 drop= 0.266 dSmear= +12 dPoke=  +4
+  pose PlusOnBaphomet@1      : new=  6 deep= 36 lost= 0 resv=  1 drop= 0.267 dSmear= +17 dPoke=  +5
+  pose PlusOnBaphomet@0.8    : new=  3 deep= 35 lost= 0 resv=  1 drop= 0.265 dSmear= +12 dPoke=  +3
+  pose PlusOnBaphometExact@1 : new=  5 deep= 31 lost= 0 resv=  3 drop= 0.264 dSmear=  +8 dPoke=  +1
+  vid= 1931 deepened     rec= 8 -0.875->-1.142 (drop= 0.267) @ PlusOnBaphomet@1
+  vid= 2022 deepened     rec= 8 -0.875->-1.142 (drop= 0.267) @ PlusOnBaphomet@1
+  vid= 1503 deepened     rec= 7 -0.797->-1.029 (drop= 0.232) @ PlusOnBaphomet@1
+  vid= 1581 newly_buried rec= 2 -0.024->-0.245 (drop= 0.221) @ PlusOnBaphomet@1
+  vid= 1898 newly_buried rec= 2 -0.024->-0.245 (drop= 0.221) @ PlusOnBaphomet@1
+Gorget               [pre_rigid2] uniq_harm=60 (new=46, deep=49, lost=0), uniq_resv=16, max_drop=1.540 @ PlusOnBaphomet@1
+  pose PlusOnBaphomet@1      : new= 11 deep= 35 lost= 0 resv=  1 drop= 1.540 dSmear= +33 dPoke=  +6
+  pose PlusOnBaphomet@0.9    : new=  5 deep= 35 lost= 0 resv=  1 drop= 0.301 dSmear= +28 dPoke=  +8
+  pose PlusOnBaphomet@0.8    : new=  5 deep= 34 lost= 0 resv=  4 drop= 0.294 dSmear= +20 dPoke=  +3
+  pose PlusOnBaphometExact@1 : new= 10 deep= 29 lost= 0 resv=  3 drop= 0.293 dSmear= +18 dPoke=  +4
+  vid=  873 newly_buried rec= 2 +0.779->-0.761 (drop= 1.540) @ PlusOnBaphomet@1
+  vid= 1581 newly_buried rec= 4 -0.024->-0.330 (drop= 0.306) @ PlusOnBaphomet@1
+  vid= 1898 newly_buried rec= 4 -0.024->-0.330 (drop= 0.306) @ PlusOnBaphomet@1
+  vid= 1931 deepened     rec= 8 -0.670->-0.965 (drop= 0.295) @ PlusOnBaphomet@0.9
+  vid= 2022 deepened     rec= 8 -0.670->-0.965 (drop= 0.295) @ PlusOnBaphomet@0.9
+Gorget               [pre_rigid4] uniq_harm=61 (new=48, deep=50, lost=0), uniq_resv=19, max_drop=1.451 @ PlusOnBaphomet@1
+  pose PlusOnBaphomet@1      : new= 11 deep= 38 lost= 0 resv=  1 drop= 1.451 dSmear= +50 dPoke=  +7
+  pose PlusOnBaphomet@0.9    : new=  8 deep= 36 lost= 0 resv=  2 drop= 0.452 dSmear= +40 dPoke=  +6
+  pose PlusOnBaphomet@0.8    : new=  7 deep= 32 lost= 0 resv=  4 drop= 0.430 dSmear= +32 dPoke=  +3
+  pose PlusOnBaphometExact@1 : new= 11 deep= 27 lost= 0 resv=  3 drop= 0.418 dSmear= +33 dPoke=  +5
+  vid=  873 newly_buried rec= 1 +0.779->-0.672 (drop= 1.451) @ PlusOnBaphomet@1
+  vid= 1581 newly_buried rec= 4 -0.024->-0.393 (drop= 0.369) @ PlusOnBaphomet@1
+  vid= 1898 newly_buried rec= 4 -0.024->-0.393 (drop= 0.369) @ PlusOnBaphomet@1
+  vid= 1931 newly_buried rec= 8 +0.133->-0.187 (drop= 0.320) @ PlusOnBaphomet@0.5
+  vid= 2022 newly_buried rec= 8 +0.133->-0.187 (drop= 0.320) @ PlusOnBaphomet@0.5
+Cloak-main           [pre_rigid1] uniq_harm=28 (new=22, deep=21, lost=0), uniq_resv=11, max_drop=0.974 @ PlusOnBaphomet@0.9
+  pose PlusOnBaphomet@0.9    : new=  7 deep= 17 lost= 0 resv=  2 drop= 0.974 dSmear= -20 dPoke=  +3
+  pose PlusOnBaphomet@1      : new=  2 deep= 21 lost= 0 resv=  0 drop= 0.296 dSmear= -20 dPoke=  +1
+  pose PlusOnBaphomet@0.8    : new=  1 deep= 16 lost= 0 resv=  3 drop= 0.258 dSmear= -19 dPoke= +10
+  pose PlusOnBaphometExact@1 : new=  2 deep= 14 lost= 0 resv=  1 drop= 0.250 dSmear= -26 dPoke=  +9
+  vid= 1271 newly_buried rec= 1 +0.472->-0.502 (drop= 0.974) @ PlusOnBaphomet@0.9
+  vid= 1097 newly_buried rec= 1 +0.259->-0.312 (drop= 0.571) @ PlusOnBaphomet@0.9
+  vid= 1305 newly_buried rec= 2 +0.130->-0.161 (drop= 0.291) @ PlusOnBaphomet@1
+  vid=  633 deepened     rec= 7 -0.574->-0.813 (drop= 0.239) @ PlusOnBaphomet@1
+  vid= 1742 newly_buried rec= 1 +0.099->-0.132 (drop= 0.231) @ PlusOnBaphomet@0.9
+Cloak-main           [pre_rigid2] uniq_harm=34 (new=29, deep=21, lost=0), uniq_resv=21, max_drop=1.619 @ PlusOnBaphomet@1
+  pose PlusOnBaphomet@1      : new=  9 deep= 19 lost= 0 resv=  2 drop= 1.619 dSmear= -10 dPoke=  +7
+  pose PlusOnBaphomet@0.9    : new=  8 deep= 17 lost= 0 resv=  2 drop= 0.913 dSmear= -14 dPoke=  +8
+  pose PlusOnBaphomet@0.8    : new=  4 deep= 16 lost= 0 resv=  3 drop= 0.427 dSmear= -13 dPoke= +14
+  pose PlusOnBaphometExact@1 : new=  5 deep= 15 lost= 0 resv=  3 drop= 0.410 dSmear= -23 dPoke= +14
+  vid= 1624 newly_buried rec= 1 +0.801->-0.818 (drop= 1.619) @ PlusOnBaphomet@1
+  vid= 1537 newly_buried rec= 1 +0.645->-0.739 (drop= 1.384) @ PlusOnBaphomet@1
+  vid= 1271 newly_buried rec= 1 +0.472->-0.440 (drop= 0.912) @ PlusOnBaphomet@0.9
+  vid= 1097 newly_buried rec= 1 +0.259->-0.247 (drop= 0.507) @ PlusOnBaphomet@0.9
+  vid= 1305 newly_buried rec= 4 +0.130->-0.338 (drop= 0.468) @ PlusOnBaphomet@1
+Cloak-main           [pre_rigid4] uniq_harm=44 (new=42, deep=23, lost=0), uniq_resv=24, max_drop=1.494 @ PlusOnBaphomet@1
+  pose PlusOnBaphomet@1      : new= 19 deep= 19 lost= 0 resv=  3 drop= 1.494 dSmear=  -9 dPoke=  +5
+  pose PlusOnBaphomet@0.9    : new= 15 deep= 16 lost= 0 resv=  3 drop= 0.799 dSmear= -15 dPoke= +10
+  pose PlusOnBaphomet@0.8    : new= 11 deep= 17 lost= 0 resv=  5 drop= 0.671 dSmear= -19 dPoke= +12
+  pose PlusOnBaphometExact@1 : new= 10 deep= 14 lost= 0 resv=  6 drop= 0.645 dSmear= -25 dPoke= +12
+  vid= 1624 newly_buried rec= 1 +0.801->-0.693 (drop= 1.494) @ PlusOnBaphomet@1
+  vid= 1537 newly_buried rec= 1 +0.645->-0.627 (drop= 1.272) @ PlusOnBaphomet@1
+  vid= 1092 newly_buried rec= 1 +0.617->-0.644 (drop= 1.261) @ PlusOnBaphomet@1
+  vid= 1093 newly_buried rec= 1 +0.488->-0.599 (drop= 1.087) @ PlusOnBaphomet@1
+  vid= 1271 newly_buried rec= 2 +0.472->-0.327 (drop= 0.799) @ PlusOnBaphomet@0.9
+Cloak-upper          [pre_rigid1] uniq_harm=21 (new=7, deep=18, lost=0), uniq_resv=7, max_drop=0.211 @ BustierXL@1
+  pose PlusOnBaphomet@1      : new=  1 deep=  8 lost= 0 resv=  1 drop= 0.185 dSmear=  -4 dPoke=  +0
+  pose PlusOnBaphomet@0.9    : new=  1 deep=  8 lost= 0 resv=  3 drop= 0.176 dSmear=  -6 dPoke=  +0
+  pose PlusOnBaphomet@0.8    : new=  1 deep=  8 lost= 0 resv=  4 drop= 0.167 dSmear=  -4 dPoke=  +0
+  pose PlusOnBaphometExact@1 : new=  1 deep=  8 lost= 0 resv=  4 drop= 0.163 dSmear=  -3 dPoke=  +0
+  vid=   33 deepened     rec=11 -1.018->-1.081 (drop= 0.063) @ BustierXL@1
+  vid=   97 deepened     rec=10 -0.999->-1.060 (drop= 0.060) @ BustierXL@1
+  vid=  180 deepened     rec=11 -0.489->-0.532 (drop= 0.043) @ PlusOnBaphomet@1
+  vid=  128 deepened     rec= 9 -0.173->-0.212 (drop= 0.040) @ PlusOnBaphomet@1
+  vid=   59 deepened     rec= 9 -0.165->-0.204 (drop= 0.039) @ PlusOnBaphomet@1
+Cloak-upper          [pre_rigid2] uniq_harm=24 (new=8, deep=21, lost=0), uniq_resv=12, max_drop=0.319 @ BustierXL@1
+  pose PlusOnBaphomet@1      : new=  2 deep= 11 lost= 0 resv=  3 drop= 0.286 dSmear=  -3 dPoke=  +0
+  pose PlusOnBaphomet@0.9    : new=  2 deep= 11 lost= 0 resv=  4 drop= 0.271 dSmear=  -4 dPoke=  +0
+  pose PlusOnBaphomet@0.8    : new=  2 deep= 11 lost= 0 resv=  5 drop= 0.257 dSmear=  -4 dPoke=  +0
+  pose PlusOnBaphometExact@1 : new=  2 deep= 11 lost= 0 resv=  5 drop= 0.250 dSmear=  -1 dPoke=  +0
+  vid=   33 deepened     rec=12 -1.018->-1.114 (drop= 0.096) @ BustierXL@1
+  vid=   97 deepened     rec=12 -0.999->-1.091 (drop= 0.092) @ BustierXL@1
+  vid=   35 newly_buried rec=14 +0.007->-0.054 (drop= 0.061) @ PlusXLOnly@1
+  vid=   31 deepened     rec=24 -0.195->-0.249 (drop= 0.054) @ PlusOnBaphomet@1
+  vid=   98 deepened     rec=25 -0.171->-0.225 (drop= 0.053) @ PlusOnBaphomet@1
+Cloak-upper          [pre_rigid4] uniq_harm=30 (new=10, deep=26, lost=0), uniq_resv=14, max_drop=0.417 @ BustierXL@1
+  pose PlusOnBaphomet@0.4    : new=  5 deep= 12 lost= 0 resv=  3 drop= 0.275 dSmear=  -4 dPoke=  +0
+  pose PlusOnBaphomet@0.9    : new=  3 deep= 13 lost= 0 resv=  7 drop= 0.371 dSmear=  +1 dPoke=  +0
+  pose PlusOnBaphomet@0.3    : new=  2 deep= 14 lost= 0 resv=  3 drop= 0.254 dSmear=  -5 dPoke=  +0
+  pose PlusOnBaphomet@0.2    : new=  2 deep= 14 lost= 0 resv=  3 drop= 0.234 dSmear=  -9 dPoke=  +0
+  vid=   33 deepened     rec=13 -1.018->-1.148 (drop= 0.130) @ BustierXL@1
+  vid=   97 deepened     rec=13 -0.999->-1.125 (drop= 0.125) @ BustierXL@1
+  vid=   35 newly_buried rec=22 +0.034->-0.062 (drop= 0.097) @ PlusOnBaphomet@1
+  vid=   98 deepened     rec=26 -0.171->-0.257 (drop= 0.086) @ PlusOnBaphomet@1
+  vid=   31 deepened     rec=26 -0.195->-0.281 (drop= 0.086) @ PlusOnBaphomet@1
+T4                   [pre_rigid1] uniq_harm=316 (new=145, deep=227, lost=0), uniq_resv=122, max_drop=5.190 @ Tier3:DevourmentBelly
+  pose PlusOnBaphomet@0.4    : new= 16 deep=107 lost= 0 resv= 14 drop= 1.210 dSmear=  +6 dPoke=  +2
+  pose PlusOnBaphomet@0.5    : new= 15 deep= 77 lost= 0 resv= 18 drop= 2.849 dSmear=  -2 dPoke=  -7
+  pose PlusOnBaphomet@0.6    : new= 22 deep= 32 lost= 0 resv= 29 drop= 1.860 dSmear=  +3 dPoke=  +0
+  pose Tier3:DevourmentBelly : new= 17 deep= 30 lost= 0 resv= 11 drop= 5.190 dSmear= -62 dPoke=  -9
+  vid= 1713 newly_buried rec= 1 +2.843->-2.347 (drop= 5.190) @ Tier3:DevourmentBelly
+  vid= 1018 newly_buried rec= 1 +1.889->-1.656 (drop= 3.546) @ Tier3:DevourmentBelly
+  vid=  992 newly_buried rec= 1 +1.786->-1.598 (drop= 3.385) @ Tier3:DevourmentBelly
+  vid=  994 newly_buried rec= 1 +1.786->-1.598 (drop= 3.385) @ Tier3:DevourmentBelly
+  vid=  988 newly_buried rec= 1 +1.690->-1.667 (drop= 3.358) @ Tier3:DevourmentBelly
+T4                   [pre_rigid2] uniq_harm=367 (new=222, deep=220, lost=0), uniq_resv=162, max_drop=5.246 @ Tier3:DevourmentBelly
+  pose PlusOnBaphomet@0.4    : new= 32 deep=101 lost= 0 resv= 23 drop= 1.321 dSmear= +68 dPoke=  +2
+  pose PlusOnBaphomet@0.5    : new= 24 deep= 68 lost= 0 resv= 33 drop= 2.984 dSmear= +47 dPoke= -10
+  pose Tier3:DevourmentBelly : new= 26 deep= 34 lost= 0 resv= 13 drop= 5.246 dSmear= -14 dPoke=  -9
+  pose PlusOnBaphomet@0.6    : new= 30 deep= 27 lost= 0 resv= 37 drop= 1.838 dSmear= +60 dPoke=  -1
+  vid= 1704 newly_buried rec= 1 +2.717->-2.528 (drop= 5.246) @ Tier3:DevourmentBelly
+  vid= 1713 newly_buried rec= 1 +2.843->-2.201 (drop= 5.044) @ Tier3:DevourmentBelly
+  vid= 1585 newly_buried rec= 1 +1.967->-1.960 (drop= 3.928) @ Tier3:DevourmentBelly
+  vid= 1018 newly_buried rec= 1 +1.889->-1.636 (drop= 3.525) @ Tier3:DevourmentBelly
+  vid= 1056 newly_buried rec=10 +1.541->-1.946 (drop= 3.487) @ BustierXL@1
+T4                   [pre_rigid4] uniq_harm=425 (new=303, deep=208, lost=0), uniq_resv=211, max_drop=5.192 @ Tier3:DevourmentBelly
+  pose PlusOnBaphomet@0.4    : new= 41 deep= 91 lost= 0 resv= 39 drop= 3.044 dSmear=+125 dPoke= +12
+  pose PlusOnBaphomet@0.5    : new= 37 deep= 60 lost= 0 resv= 47 drop= 3.163 dSmear=+118 dPoke=  -7
+  pose PlusOnBaphomet@0.7    : new= 63 deep= 21 lost= 0 resv= 10 drop= 2.221 dSmear=+141 dPoke=  -5
+  pose PlusOnBaphomet@0.6    : new= 51 deep= 24 lost= 0 resv= 42 drop= 1.795 dSmear=+141 dPoke=  -5
+  vid= 1704 newly_buried rec= 1 +2.717->-2.474 (drop= 5.192) @ Tier3:DevourmentBelly
+  vid= 1713 newly_buried rec= 1 +2.843->-2.115 (drop= 4.958) @ Tier3:DevourmentBelly
+  vid= 1963 newly_buried rec=11 +1.458->-2.495 (drop= 3.953) @ BustierXL@1
+  vid= 1056 newly_buried rec=11 +1.541->-2.366 (drop= 3.907) @ BustierXL@1
+  vid= 1054 newly_buried rec=11 +1.414->-2.491 (drop= 3.905) @ BustierXL@1
