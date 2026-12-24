@@ -1,25 +1,35 @@
-"""Optional clean-room UBE Technique F diagnostic: EnvMap/EnvMask metal detection
-and rigid-delta smoothing screen on verified matched Canary #2 captures.
+"""Clean-room UBE Technique F diagnostic: EnvMap/EnvMask metal detection,
+pre-stress 1/2/4 rigidification sweep, and residual burial localization on
+verified matched Canary #2 captures.
 
 Inspects each captured shape's source NIF shader/texture slots (read-only) for
 environment maps (`EnvMap` / `EnvMask`) and measures connected-component sizing
-(`solid` bbox diag <= 3.0u vs `smooth` > 3.0u). Evaluates clean-room shadow
-arms on editable non-Tier-3 fields:
+(`solid` bbox diag <= 3.0u vs `smooth` > 3.0u).
 
-  - control      : unmodified Canary #2 replay (asserts bitwise parity)
-  - solid_only   : similarity transform (s*R*x + t) on small (<= 3.0u) parts
-  - metal_rigid2 : solid similarity + 2 rounds neighbor averaging on large parts
-  - metal_rigid4 : solid similarity + 4 rounds neighbor averaging on large parts
-  - pre_rigid4   : (optional --pre-replay) apply metal_rigid4 to pre-stress
-                   editable inputs before running ws5_upstream.replay
+Default Priority 2 sweep runs clean-room pre-stress rigidification before
+`ws5_upstream.replay`, materializes editable deltas onto full serialized disk
+fields (preserving all omitted fixed morphs), asserts exact disk parity on
+control, and evaluates the strict shape no-harm gate (`newly_buried == 0`,
+`deepened == 0`, `lost_meas == 0`):
+
+  - control      : unmodified Canary #2 replay (asserts serialized disk parity)
+  - pre_rigid1   : 1-round neighbor smoothing + solid similarity before replay
+  - pre_rigid2   : 2-round neighbor smoothing + solid similarity before replay
+  - pre_rigid4   : 4-round neighbor smoothing + solid similarity before replay
+
+Optional `--include-post-rigid` also runs `solid_only`, `metal_rigid2`, and
+`metal_rigid4` on post-replay editable fields (also materialized onto disk).
 
 Clean-room implementation of the mathematical concepts; no GPL source copied.
 Never modifies MorphEngine.py, Converter.py, Config.py, Metrics.py, or any
 original mod folder. Preserves ws5_replay_cache validation strictly.
 """
 import argparse
+from contextlib import redirect_stdout
+import copy
 from datetime import datetime
 import importlib
+import io
 import json
 import os
 from pathlib import Path
@@ -38,6 +48,7 @@ import ws5_ube_bc_screen as ube_bc
 
 
 SOLID_BBOX_MAX = 3.0
+PRE_STRESS_ROUNDS = (1, 2, 4)
 DEFAULT_SMOOTH_ROUNDS = (2, 4)
 SMOOTH_ALPHA = 0.5
 MIN_COMPONENT_VERTS = 4
@@ -379,10 +390,15 @@ def inspect_source_nif_material(converter, morph, target):
 
 
 def run_capture(folder, verify_zaps, archived_selection, *, solid_max_extent=SOLID_BBOX_MAX,
+                pre_rounds=PRE_STRESS_ROUNDS, include_post_rigid=False,
                 include_pre_replay=False, inspect_only=False, allow_non_c2=False):
     import ws5_native_context
+    import ws5_pass_a_screen as pass_a
     import ws5_quality_review as quality
     import ws5_upstream
+
+    if include_pre_replay and not pre_rounds:
+        pre_rounds = (4,)
 
     started = perf_counter()
     probe = quality.ws5_cached.load_probe()
@@ -427,8 +443,12 @@ def run_capture(folder, verify_zaps, archived_selection, *, solid_max_extent=SOL
     editable = set(capture["editable"])
     excluded = set(ws5_native_context.tier3_sliders(capture["stress"]))
 
-    ctrl_fields, ctrl_stats = ube_bc.replay_arm(converter, morph, metrics_mod, state, arm="control")
-    ws5_upstream.require_parity(ctrl_fields, capture["legacy"])
+    ctrl_replayed, ctrl_stats = ube_bc.replay_arm(converter, morph, metrics_mod, state, arm="control")
+    ws5_upstream.require_parity(ctrl_replayed, capture["legacy"])
+    ctrl_fields, ctrl_mat = ube_bc.materialize_candidate_fields(
+        ws5_native_context, state, morph, ctrl_replayed
+    )
+    ube_bc.require_disk_parity(ctrl_fields, cloth["fields"], label=f"{sname}:control")
 
     all_sliders = set(ctrl_fields)
     for spec in guards:
@@ -463,7 +483,8 @@ def run_capture(folder, verify_zaps, archived_selection, *, solid_max_extent=SOL
             exclude_overhang=exclude_overhang_val, overhang_dz=overhang_dz_val,
         )
 
-    focus_specs = matched_diag._match_pose_specs(guards, matched_diag.DEFAULT_POSES)
+    guard_keys = [spec["pose_key"] for spec in guards]
+    focus_specs = matched_diag._match_pose_specs(guards, matched_diag.FOUR_ENDPOINTS)
     focus_poses = [spec["pose_key"] for spec in focus_specs]
 
     def mean_focus_relief(fields):
@@ -483,92 +504,104 @@ def run_capture(folder, verify_zaps, archived_selection, *, solid_max_extent=SOL
         )["signed_dist"]
         for spec in guards
     }
+    ctrl_sum = ube_bc._summarize_guard_panel(ctrl_scores)
 
     arm_reports = {
         "control": {
             "seconds": round(perf_counter() - started, 3),
+            "disk_parity_verified": True,
+            "materialization": ctrl_mat,
             "changed_sliders": 0,
             "relief_rms": round(ctrl_relief, 5),
             "relief_pct_vs_ctrl": 0.0,
-            "summary": ube_bc._summarize_guard_panel(ctrl_scores),
+            "summary": ctrl_sum,
             "matched_poses": {pk: ctrl_scores[pk] for pk in focus_poses if pk in ctrl_scores},
-            "no_harm_vs_control": {"passed": True, "newly_buried_verts": 0, "deepened_verts": 0, "max_sd_regression": 0.0, "worst_pose": None},
+            "no_harm_vs_control": {
+                "passed": True,
+                "newly_buried_verts": 0,
+                "deepened_verts": 0,
+                "lost_meas_verts": 0,
+                "resolved_buried_occ": 0,
+                "unique_harmed_verts": 0,
+                "unique_resolved_buried_verts": 0,
+                "max_sd_regression": 0.0,
+                "worst_pose": None,
+                "top_harmed_verts": [],
+            },
             "shape_guard_passed": True,
             "stats": ctrl_stats,
         }
     }
 
-    def evaluate_arm(name, arm_fields, changed_sliders, elapsed):
+    def evaluate_arm(name, arm_fields, changed_sliders, elapsed, *, mat_info=None):
         arm_scores = score_fields(arm_fields)
         arm_relief = mean_focus_relief(arm_fields)
-        total_new_buried = 0
-        total_deepened = 0
-        worst_reg = 0.0
-        worst_reg_pose = None
-        pose_harm = {}
-        for spec in guards:
-            pk = spec["pose_key"]
-            a_sd = metrics_mod.query_signed_distance(
+        arm_sd = {
+            spec["pose_key"]: metrics_mod.query_signed_distance(
                 rest_verts + morph.stack_weighted_deltas(arm_fields, spec["weights"], rest_verts),
-                pose_surfs[pk],
+                pose_surfs[spec["pose_key"]],
                 eps=eps_val,
             )["signed_dist"]
-            res = ube_bc.evaluate_pose_no_harm(ctrl_sd[pk], a_sd)
-            pose_harm[pk] = res
-            total_new_buried += res["newly_buried_verts"]
-            total_deepened += res["deepened_verts"]
-            if res["max_sd_regression"] > worst_reg:
-                worst_reg = res["max_sd_regression"]
-                worst_reg_pose = pk
-        shape_guard_ok = (total_new_buried == 0) and (total_deepened == 0)
+            for spec in guards
+        }
+        no_harm = ube_bc.evaluate_shape_no_harm_detailed(
+            ctrl_sd, arm_sd, ctrl_scores, arm_scores, guard_keys
+        )
+        arm_sum = ube_bc._summarize_guard_panel(arm_scores)
         arm_reports[name] = {
             "seconds": round(elapsed, 3),
+            "disk_parity_verified": True,
+            "materialization": mat_info or {},
             "changed_sliders": int(changed_sliders),
             "relief_rms": round(arm_relief, 5),
             "relief_pct_vs_ctrl": _relief_reduction_pct(ctrl_relief, arm_relief),
-            "summary": ube_bc._summarize_guard_panel(arm_scores),
+            "summary": arm_sum,
+            "delta_vs_control": {k: arm_sum["totals"][k] - ctrl_sum["totals"][k] for k in ube_bc.SUM_KEYS},
             "matched_poses": {pk: arm_scores[pk] for pk in focus_poses if pk in arm_scores},
-            "no_harm_vs_control": {
-                "passed": shape_guard_ok,
-                "newly_buried_verts": total_new_buried,
-                "deepened_verts": total_deepened,
-                "max_sd_regression": round(worst_reg, 5),
-                "worst_pose": worst_reg_pose,
-                "by_pose": {pk: v for pk, v in pose_harm.items() if not v["passed"]},
-            },
-            "shape_guard_passed": shape_guard_ok,
+            "no_harm_vs_control": no_harm,
+            "shape_guard_passed": no_harm["passed"],
         }
 
-    # Arm 1: solid similarity only (<= 3.0u parts) on output editable fields.
-    t0 = perf_counter()
-    solid_fields, solid_chg = rigidify_editable_fields(
-        rest_verts, ctrl_fields, editable, excluded, components,
-        smooth_rounds=0, apply_smooth=False,
-    )
-    evaluate_arm("solid_only", solid_fields, solid_chg, perf_counter() - t0)
-
-    # Arms 2–3: clean-room solid similarity + 2 or 4 rounds smooth on large parts.
-    for r_cnt in DEFAULT_SMOOTH_ROUNDS:
-        t0 = perf_counter()
-        cand_fields, cand_chg = rigidify_editable_fields(
-            rest_verts, ctrl_fields, editable, excluded, components,
-            smooth_rounds=r_cnt, apply_smooth=True,
-        )
-        evaluate_arm(f"metal_rigid{r_cnt}", cand_fields, cand_chg, perf_counter() - t0)
-
-    # Optional Arm 4: rigidify pre-stress editable inputs before running replay (UBE order).
-    if include_pre_replay:
-        import copy
+    # Priority 2 (default): clean-room pre-stress rigidification sweep (1, 2, 4 rounds) before ws5_upstream.replay.
+    for r_cnt in tuple(pre_rounds):
         t0 = perf_counter()
         pre_rigid, pre_chg = rigidify_editable_fields(
             rest_verts, capture["fields"], editable, excluded, components,
-            smooth_rounds=4, apply_smooth=True,
+            smooth_rounds=int(r_cnt), apply_smooth=(int(r_cnt) > 0),
         )
         pre_sg = copy.deepcopy(capture["pre_sg"])
-        replayed_pre = ws5_upstream.replay(
-            converter, capture["engine"], pre_sg, pre_rigid, editable, capture["stress"]
+        engine = pass_a.make_engine(morph, state)
+        with redirect_stdout(io.StringIO()):
+            replayed_pre = ws5_upstream.replay(
+                converter, engine, pre_sg, pre_rigid, editable, capture["stress"]
+            )
+        arm_fields, mat_info = ube_bc.materialize_candidate_fields(
+            ws5_native_context, state, morph, replayed_pre
         )
-        evaluate_arm("pre_rigid4", replayed_pre, pre_chg, perf_counter() - t0)
+        evaluate_arm(f"pre_rigid{int(r_cnt)}", arm_fields, pre_chg, perf_counter() - t0, mat_info=mat_info)
+
+    # Optional legacy comparison arms on post-replay editable fields (also materialized onto disk).
+    if include_post_rigid:
+        t0 = perf_counter()
+        solid_replayed, solid_chg = rigidify_editable_fields(
+            rest_verts, ctrl_replayed, editable, excluded, components,
+            smooth_rounds=0, apply_smooth=False,
+        )
+        solid_fields, solid_mat = ube_bc.materialize_candidate_fields(
+            ws5_native_context, state, morph, solid_replayed
+        )
+        evaluate_arm("solid_only", solid_fields, solid_chg, perf_counter() - t0, mat_info=solid_mat)
+
+        for r_cnt in DEFAULT_SMOOTH_ROUNDS:
+            t0 = perf_counter()
+            cand_replayed, cand_chg = rigidify_editable_fields(
+                rest_verts, ctrl_replayed, editable, excluded, components,
+                smooth_rounds=r_cnt, apply_smooth=True,
+            )
+            cand_fields, cand_mat = ube_bc.materialize_candidate_fields(
+                ws5_native_context, state, morph, cand_replayed
+            )
+            evaluate_arm(f"metal_rigid{r_cnt}", cand_fields, cand_chg, perf_counter() - t0, mat_info=cand_mat)
 
     return {
         "capture": folder.name,
@@ -576,6 +609,8 @@ def run_capture(folder, verify_zaps, archived_selection, *, solid_max_extent=SOL
         "sliderset": sset,
         "config": actual_cfg,
         "orig_fields_loaded": orig_fields is not None,
+        "scoring_mode": "serialized_materialized_disk",
+        "guard_count": len(guards),
         "zaps": zaps,
         "material": material,
         "components": comp_summary,
@@ -610,14 +645,15 @@ def print_report(results, arm_order):
     if not arm_order:
         return
 
-    print("\n=== Shadow Rigidification Diagnostic (Editable Non-Tier-3 Fields) ===")
+    print("\n=== Shadow Rigidification Sweep (Serialized Materialized Disk Parity) ===")
     hdr = (
         f"{'Shape':18} {'Arm':12} | {'Chg':>3} {'Rel%':>6} | "
-        f"{'Spk':>5} {'Poke':>5} {'PenT':>5} {'Fold':>5} {'Crsh':>4} {'Float':>5} | "
-        f"{'Peak':>6} {'NewBur':>6} {'Deep':>5} {'Guard':>5}"
+        f"{'Spk':>5} {'Poke':>5} {'PenT':>5} {'Fold':>5} {'Smear':>5} {'Crsh':>4} {'Float':>5} | "
+        f"{'Peak':>6} {'NewB':>5} {'Deep':>4} {'Lost':>4} {'Resv':>4} {'UniqH':>5} {'Guard':>5}"
     )
     print(hdr)
     print("-" * len(hdr))
+    loc_lines = []
     for item in results:
         for arm in arm_order:
             if arm not in item["arms"]:
@@ -628,38 +664,87 @@ def print_report(results, arm_order):
             g_str = "PASS" if r["shape_guard_passed"] else "REJ"
             print(
                 f"{item['shape'][:18]:18} {arm:12} | {r['changed_sliders']:3d} {r['relief_pct_vs_ctrl']:+6.1f} | "
-                f"{t['spike_verts']:5d} {t['body_poke']:5d} {t['pen_tris']:5d} {t['fold_tris']:5d} {t['crush']:4d} {t['float_n']:5d} | "
-                f"{r['summary']['peak_stretch']:6.2f} {nh['newly_buried_verts']:6d} {nh['deepened_verts']:5d} {g_str:>5}"
+                f"{t['spike_verts']:5d} {t['body_poke']:5d} {t['pen_tris']:5d} {t['fold_tris']:5d} "
+                f"{t['smear']:5d} {t['crush']:4d} {t['float_n']:5d} | "
+                f"{r['summary']['peak_stretch']:6.2f} {nh['newly_buried_verts']:5d} {nh['deepened_verts']:4d} "
+                f"{nh.get('lost_meas_verts', 0):4d} {nh.get('resolved_buried_occ', 0):4d} "
+                f"{nh.get('unique_harmed_verts', 0):5d} {g_str:>5}"
             )
             for pk, mp in r["matched_poses"].items():
                 gr_str = f"{mp['grow']:6.3f}" if mp.get("grow") is not None else "   n/a"
+                endpt = matched_diag.endpoint_label_for_pose(pk, source="cache")
                 print(
-                    f"  -> {pk:22s} float={mp['float_n']:4d} grow={gr_str} "
-                    f"conf={mp['pen_confirmed']:4d} poke={mp['body_poke']:4d} spk={mp['spike_verts']:3d} fold={mp['fold_tris']:4d}"
+                    f"  -> {endpt:9s} {pk:22s} float={mp['float_n']:4d} grow={gr_str} "
+                    f"conf={mp['pen_confirmed']:4d} poke={mp['body_poke']:4d} spk={mp['spike_verts']:3d} "
+                    f"fold={mp['fold_tris']:4d} smear={mp['smear']:4d}"
+                )
+            if arm != "control" and (nh.get("unique_harmed_verts", 0) > 0 or nh.get("unique_resolved_buried_verts", 0) > 0):
+                loc_lines.append((item["shape"], arm, nh))
+
+    if loc_lines:
+        print("\n=== Residual Harm & Burial Localization (Top Unique Vertices) ===")
+        for sname, arm, nh in loc_lines:
+            print(
+                f"{sname[:20]:20} [{arm}] uniq_harm={nh.get('unique_harmed_verts', 0)} "
+                f"(new={nh.get('unique_newly_buried_verts', 0)}, deep={nh.get('unique_deepened_verts', 0)}, "
+                f"lost={nh.get('unique_lost_meas_verts', 0)}), "
+                f"uniq_resv={nh.get('unique_resolved_buried_verts', 0)}, "
+                f"max_drop={nh.get('max_sd_regression', 0.0):.3f} @ {nh.get('worst_pose')}"
+            )
+            harm_poses = [(pk, pv) for pk, pv in (nh.get("by_pose") or {}).items() if not pv.get("passed", True)]
+            harm_poses.sort(key=lambda kv: (-(kv[1]["newly_buried_verts"] + kv[1]["deepened_verts"] + kv[1]["lost_meas_verts"]), -kv[1]["max_sd_regression"]))
+            for pk, pv in harm_poses[:4]:
+                print(
+                    f"  pose {pk:22s}: new={pv['newly_buried_verts']:3d} deep={pv['deepened_verts']:3d} "
+                    f"lost={pv['lost_meas_verts']:2d} resv={pv['resolved_buried_verts']:3d} "
+                    f"drop={pv['max_sd_regression']:6.3f} dSmear={pv['smear_delta']:+4d} dPoke={pv['body_poke_delta']:+4d}"
+                )
+            for v in (nh.get("top_harmed_verts") or [])[:5]:
+                print(
+                    f"  vid={v['vid']:5d} {v['kind']:12s} rec={v['pose_recurrence']:2d} "
+                    f"{v['before_sd']:+6.3f}->{v['after_sd']:+6.3f} (drop={v['worst_sd_drop']:6.3f}) @ {v['worst_pose']}"
                 )
 
 
+def _parse_int_tuple(raw):
+    vals = []
+    for part in (raw or "").split(","):
+        p = part.strip()
+        if p:
+            vals.append(int(p))
+    return tuple(vals)
+
+
 def main(argv=None):
-    p = argparse.ArgumentParser(description="Optional UBE Technique F (EnvMap/EnvMask) metal diagnostic on matched Canary #2 caches")
+    p = argparse.ArgumentParser(description="UBE Technique F EnvMap/EnvMask + pre-stress 1/2/4 sweep on matched Canary #2 caches")
     p.add_argument("captures", nargs="+", help="Capture run directory path(s)")
     p.add_argument("--verify-zaps", action="store_true")
     p.add_argument("--archived-selection", action="store_true")
     p.add_argument("--solid-max-extent", type=float, default=SOLID_BBOX_MAX)
-    p.add_argument("--pre-replay", action="store_true", help="Also run pre_rigid4 before ws5_upstream.replay (slower)")
+    p.add_argument("--pre-rounds", default="1,2,4", help="Comma-separated pre-stress smoothing rounds (default: 1,2,4)")
+    p.add_argument("--include-post-rigid", action="store_true", help="Also run optional post-replay solid_only/metal_rigid2/metal_rigid4 arms")
+    p.add_argument("--pre-replay", action="store_true", help="Legacy compatibility flag (pre-stress 1/2/4 sweep is active by default)")
     p.add_argument("--inspect-only", action="store_true", help="Inspect EnvMap/EnvMask and components only (skip shadow arms)")
     p.add_argument("--allow-non-c2-config", action="store_true")
     p.add_argument("--out", default="", help="Optional metal_diag.json output path")
     args = p.parse_args(argv)
 
-    arm_order = () if args.inspect_only else (
-        ("control", "solid_only", "metal_rigid2", "metal_rigid4") + (("pre_rigid4",) if args.pre_replay else ())
-    )
+    pre_rounds = _parse_int_tuple(args.pre_rounds)
+    if args.inspect_only:
+        arm_order = ()
+    else:
+        arm_order = ("control",) + tuple(f"pre_rigid{r}" for r in pre_rounds)
+        if args.include_post_rigid:
+            arm_order = arm_order + ("solid_only",) + tuple(f"metal_rigid{r}" for r in DEFAULT_SMOOTH_ROUNDS)
+
     results = [
         run_capture(
             Path(cap),
             args.verify_zaps,
             args.archived_selection,
             solid_max_extent=args.solid_max_extent,
+            pre_rounds=pre_rounds,
+            include_post_rigid=args.include_post_rigid,
             include_pre_replay=args.pre_replay,
             inspect_only=args.inspect_only,
             allow_non_c2=args.allow_non_c2_config,
@@ -672,9 +757,10 @@ def main(argv=None):
     out_path = Path(args.out) if args.out else ROOT / ".dv_bench" / "runs" / f"ws5_env_metal_{ts}" / "metal_diag.json"
     out_path.parent.mkdir(parents=True, exist_ok=True)
     payload = {
-        "schema": 1,
+        "schema": 2,
         "solid_max_extent": args.solid_max_extent,
-        "pre_replay": bool(args.pre_replay),
+        "pre_rounds": list(pre_rounds),
+        "include_post_rigid": bool(args.include_post_rigid),
         "peak_rss_bytes": ube_bc.peak_rss_bytes(),
         "results": results,
     }

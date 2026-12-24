@@ -1,24 +1,29 @@
-"""Stage 0 matched-pose float_n & grow diagnostic (Judge 1.4 frozen).
+"""Stage 0 matched-pose float_n, grow & smear diagnostic (Judge 1.4 frozen).
 
-Measures identical poses (default: WinterOnBustier@1, PlusOnBaphomet@1)
-separately so headline worst-pose switching in Bench.py scorecards cannot
-obscure ballooning/over-expansion attribution. Uses Metrics.score_shape_pose
-with original authored deltas for exact Judge 1.4 `float_n` and `grow`.
+Measures all four canonical stress endpoints separately so headline worst-pose
+switching in Bench.py scorecards cannot obscure ballooning/over-expansion:
+  - WinterOnBustierExact@1 : Winter calibrated (70% WW stack)
+  - BustierXL@1            : Winter full (100% WW sweep endpoint)
+  - PlusOnBaphometExact@1  : Plus calibrated (75% WW stack)
+  - PlusOnBaphomet@1       : Plus full (100% WW sweep endpoint)
+
+Uses Metrics.score_shape_across_poses with original authored deltas for exact
+Judge 1.4 `float_n` and `grow`.
 
 Never modifies Metrics.py, Bench.py, MorphEngine.py, Converter.py, or any
 original mod folder. Writes verbose diagnostics to a run JSON file and prints
 a compact summary table.
 
 Usage examples:
-  # Inspect saved scorecards (notes where worst-pose differs / omits float_n & grow)
+  # Inspect saved scorecards (notes calibrated 70%/75% vs missing 100% sweep endpoints)
   py -3 tools\\ws5_matched_pose_diag.py --scorecard H9b=20261223_041828_910_p33932 ^
       --scorecard C2=20261223_060614_951_p34220 --scorecard C3=20261223_174713_117_p7292
 
-  # Measure exact matched-pose float_n & grow directly on converted OSP folders (--keep-converted / preview)
+  # Measure exact matched-pose metrics directly on converted OSP folders (--keep-converted)
   py -3 tools\\ws5_matched_pose_diag.py --converted C2=.dv_bench/runs/<run>/converted ^
       --shape "Breastplate (Bouncy)" --shape T1-strap --shape Gorget --shape Cloak-main
 
-  # Measure exact matched-pose float_n & grow on verified WS5 replay caches
+  # Measure exact matched-pose metrics across all 4 endpoints on verified WS5 replay caches
   py -3 tools\\ws5_matched_pose_diag.py --cache C2=.dv_bench/runs/<capture_run_id> --verify-zaps
 """
 import argparse
@@ -38,8 +43,26 @@ for _p in (str(ROOT), str(ROOT / "bench"), str(ROOT / "tools")):
         sys.path.insert(0, _p)
 
 
-DEFAULT_POSES = ("WinterOnBustier@1", "PlusOnBaphomet@1")
+FOUR_ENDPOINTS = (
+    "WinterOnBustierExact@1",
+    "BustierXL@1",
+    "PlusOnBaphometExact@1",
+    "PlusOnBaphomet@1",
+)
+DEFAULT_POSES = FOUR_ENDPOINTS
 DEFAULT_SHAPES = ("Breastplate (Bouncy)", "T1-strap", "Gorget", "Cloak-main", "Cloak-upper", "S2", "T4")
+ENDPOINT_LABELS = {
+    "WinterOnBustierExact@1": "Winter70%",
+    "WinterOnBustier@1": "Winter70%",
+    "BustierXL@1": "Winter100%",
+    "PlusOnBaphometExact@1": "Plus75%",
+    "PlusOnBaphomet@1": "Plus100%",
+}
+EXACT_STRESS_ALIASES = {
+    "WinterOnBustierExact": "WinterOnBustier",
+    "WinterOnBustier": "WinterOnBustier",
+    "PlusOnBaphometExact": "PlusOnBaphomet",
+}
 METRIC_KEYS = (
     "float_n",
     "grow",
@@ -53,6 +76,14 @@ METRIC_KEYS = (
     "pen_max",
     "worst_edge_stretch",
 )
+
+
+def endpoint_label_for_pose(pose_key, source="cache"):
+    if source == "scorecard" and pose_key == "PlusOnBaphomet@1":
+        return "Plus75%"
+    if source == "scorecard" and pose_key == "BustierXL@1":
+        return "Bustier0%"
+    return ENDPOINT_LABELS.get(pose_key, pose_key)
 
 
 def parse_labeled(items):
@@ -143,13 +174,41 @@ def score_matched_poses(
     return {s.pose_key: summarize_pose_score(s) for s in per_pose}
 
 
+def _scorecard_pose_lookup(requested_poses):
+    """Map canonical requested endpoint keys to Bench scorecard per_pose keys cleanly."""
+    req_set = set(requested_poses)
+    resolved = []
+    missing_warnings = []
+    for pk in requested_poses:
+        if pk == "WinterOnBustierExact@1":
+            resolved.append((pk, "WinterOnBustier@1", "Winter70%"))
+        elif pk == "PlusOnBaphometExact@1":
+            resolved.append((pk, "PlusOnBaphomet@1", "Plus75%"))
+        elif pk == "BustierXL@1":
+            missing_warnings.append(
+                "scorecard BustierXL@1 is 0% WW base (not Winter 100% sweep endpoint); "
+                "use --converted or --cache for BustierXL@1."
+            )
+        elif pk == "PlusOnBaphomet@1" and "PlusOnBaphometExact@1" in req_set:
+            missing_warnings.append(
+                "scorecard PlusOnBaphomet@1 is calibrated 75% (already mapped to PlusOnBaphometExact@1); "
+                "use --converted or --cache for Plus 100% sweep endpoint (PlusOnBaphomet@1)."
+            )
+        else:
+            resolved.append((pk, pk, endpoint_label_for_pose(pk, source="scorecard")))
+    return resolved, missing_warnings
+
+
 def inspect_scorecards(labeled_runs, bench_mod, poses, shape_filters):
     rows = []
     warnings = []
+    sc_pose_map, global_sc_warns = _scorecard_pose_lookup(poses)
     for label, ref in labeled_runs:
         sc_path = Path(bench_mod._resolve_run_file(ref))
         data = json.loads(sc_path.read_text(encoding="utf-8"))
         cfg_hash = data.get("fingerprint", {}).get("config_hash", "?")
+        for w in global_sc_warns:
+            warnings.append(f"{label}: {w}")
         for rec in data.get("records", []):
             sname = rec.get("shape", "")
             sset = rec.get("sliderset", "")
@@ -157,17 +216,17 @@ def inspect_scorecards(labeled_runs, bench_mod, poses, shape_filters):
                 continue
             headline_pose = rec.get("pose_key", "")
             per_pose_map = {p["pose_key"]: p for p in rec.get("per_pose", [])}
-            for pk in poses:
-                p = per_pose_map.get(pk)
+            for pk, sc_pk, endpt in sc_pose_map:
+                p = per_pose_map.get(sc_pk)
                 if p is None:
                     continue
-                is_headline = (pk == headline_pose)
+                is_headline = (sc_pk == headline_pose)
                 float_n = int(rec["float_n"]) if is_headline and "float_n" in rec else None
                 grow = round(float(rec["grow"]), 4) if is_headline and "grow" in rec else None
                 if not is_headline:
                     warnings.append(
-                        f"{label} {sname} {pk}: headline worst pose was {headline_pose}; "
-                        f"per_pose omits float_n/grow (re-score converted/cache to attribute)."
+                        f"{label} {sname} {pk} (scorecard {sc_pk}): headline worst pose was {headline_pose}; "
+                        f"per_pose omits float_n/grow (use --converted or --cache to attribute)."
                     )
                 rows.append({
                     "source": "scorecard",
@@ -177,6 +236,8 @@ def inspect_scorecards(labeled_runs, bench_mod, poses, shape_filters):
                     "sliderset": sset,
                     "shape": sname,
                     "pose_key": pk,
+                    "scorecard_pose_key": sc_pk,
+                    "endpoint": endpt,
                     "headline_pose": headline_pose,
                     "has_exact_float_grow": is_headline,
                     "float_n": float_n,
@@ -241,13 +302,19 @@ def _resolve_requested_poses_from_bench(converter, bench_mod, requested_poses):
     for pk in requested_poses:
         base_name, t_str = pk.split("@", 1) if "@" in pk else (pk, "1")
         t_val = float(t_str)
-        if base_name in by_name:
+        if base_name in EXACT_STRESS_ALIASES:
+            if abs(t_val - 1.0) > 1e-6:
+                raise ValueError(f"Calibrated exact pose {pk} only supports @1, got t={t_val}")
+            specs.append({"pose_key": pk, "weights": dict(stress_map[EXACT_STRESS_ALIASES[base_name]])})
+        elif base_name in by_name:
             b = by_name[base_name]
             weights = dict(b["base_weights"])
             for k, v in b["ww_weights"].items():
                 weights[k] = weights.get(k, 0.0) + t_val * v
             specs.append({"pose_key": pk, "weights": weights})
         elif base_name in stress_map:
+            if abs(t_val - 1.0) > 1e-6:
+                raise ValueError(f"Stress preset {pk} only supports @1, got t={t_val}")
             specs.append({"pose_key": pk, "weights": dict(stress_map[base_name])})
         else:
             raise ValueError(f"Unknown pose requested: {pk}")
@@ -331,6 +398,7 @@ def inspect_caches(labeled_caches, poses, shape_filters, verify_zaps, archived_s
                 "sliderset": sset,
                 "shape": sname,
                 "pose_key": pk,
+                "endpoint": endpoint_label_for_pose(pk, source="cache"),
                 "has_exact_float_grow": orig_fields is not None,
                 "orig_fields_loaded": orig_fields is not None,
                 **m,
@@ -346,6 +414,7 @@ def inspect_converted(labeled_dirs, poses, shape_filters):
     import MorphEngine
 
     pack = Bench.load_test_pack()
+    scoring_cfg = pack.get("scoring", {})
     entries = Bench.normalize_test_entries(pack)
     ref_lib = MorphEngine.ReferenceSliderLibrary(
         Converter.resolve_existing_osp(Config.REF_BODY_OSP_PATH),
@@ -387,6 +456,7 @@ def inspect_converted(labeled_dirs, poses, shape_filters):
                 nif_path = os.path.join(conv_sd, df, src_el.text.strip())
                 if not os.path.isfile(nif_path):
                     continue
+                conv_targets = {t.text: t.get("target") for t in sset.findall("Shape") if t.get("target") and t.text}
                 orig_sset = o_sets.get(sset_name)
                 orig_df = ""
                 orig_targets = {}
@@ -394,18 +464,19 @@ def inspect_converted(labeled_dirs, poses, shape_filters):
                     odf_el = orig_sset.find("DataFolder")
                     orig_df = odf_el.text.strip() if (odf_el is not None and odf_el.text) else ""
                     orig_targets = {t.text: t.get("target") for t in orig_sset.findall("Shape") if t.get("target") and t.text}
-                nif = MorphEngine.NifFile(nif_path)
+                nif = MorphEngine.pynifly.NifFile(nif_path)
                 for shape in nif.shapes:
                     s_name = shape.name
+                    t_name = conv_targets.get(s_name, s_name)
                     if not shape_matches(s_name, sset_name, shape_filters):
                         continue
                     verts, _, tris, applied_xf = MorphEngine.extract_shape_data(shape, ref_tree=ref_lib.base_tree)
                     if len(verts) == 0 or len(tris) == 0:
                         continue
-                    if Config.is_body_part_name(s_name, s_name) or MorphEngine.is_reference_body_shape(verts, ref_lib.base_tree):
+                    if Config.is_body_part_name(t_name, s_name) or MorphEngine.is_reference_body_shape(verts, ref_lib.base_tree):
                         continue
                     conv_deltas = Bench._read_osp_shape_deltas(
-                        sset, conv_sd, df, s_name, len(verts), applied_xf, needed_sliders, osd_cache
+                        sset, conv_sd, df, t_name, len(verts), applied_xf, needed_sliders, osd_cache
                     )
                     orig_deltas = None
                     if orig_sset is not None and s_name in orig_targets:
@@ -416,12 +487,12 @@ def inspect_converted(labeled_dirs, poses, shape_filters):
                         Metrics, verts.astype(np.float64), tris,
                         conv_deltas, orig_deltas, rest_surf, pose_specs, pose_surfs,
                         MorphEngine.stack_weighted_deltas,
-                        eps=float(pack.get("eps", Metrics.DEFAULT_VISIBILITY_EPS)),
-                        eps_rest=float(pack.get("eps_rest", Metrics.DEFAULT_EPS_REST)),
-                        contact_r=float(pack.get("contact_r", Metrics.DEFAULT_CONTACT_R)),
-                        float_margin=float(pack.get("float_margin", Metrics.DEFAULT_FLOAT_MARGIN)),
-                        exclude_overhang=bool(pack.get("exclude_overhang", True)),
-                        overhang_dz=float(pack.get("overhang_dz", Metrics.DEFAULT_OVERHANG_DZ)),
+                        eps=float(scoring_cfg.get("eps", Metrics.DEFAULT_VISIBILITY_EPS)),
+                        eps_rest=float(scoring_cfg.get("eps_rest", Metrics.DEFAULT_EPS_REST)),
+                        contact_r=float(scoring_cfg.get("contact_r", Metrics.DEFAULT_CONTACT_R)),
+                        float_margin=float(scoring_cfg.get("float_margin", Metrics.DEFAULT_FLOAT_MARGIN)),
+                        exclude_overhang=bool(scoring_cfg.get("exclude_overhang", True)),
+                        overhang_dz=float(scoring_cfg.get("overhang_dz", Metrics.DEFAULT_OVERHANG_DZ)),
                     )
                     for pk, m in scored.items():
                         rows.append({
@@ -431,6 +502,7 @@ def inspect_converted(labeled_dirs, poses, shape_filters):
                             "sliderset": sset_name,
                             "shape": s_name,
                             "pose_key": pk,
+                            "endpoint": endpoint_label_for_pose(pk, source="converted"),
                             "has_exact_float_grow": orig_deltas is not None,
                             "orig_fields_loaded": orig_deltas is not None,
                             **m,
@@ -454,29 +526,42 @@ def _find_converted_osp(conv_root, entry):
 
 def print_table(rows, warnings):
     header = (
-        f"{'Label':10} {'Shape':22} {'Pose':22} | "
-        f"{'Float':>6} {'Grow':>7} {'Conf':>5} {'PenT':>5} {'Poke':>5} {'Spk':>4} {'Fold':>5} {'Crsh':>4} {'MaxD':>6} {'Peak':>6}"
+        f"{'Label':8} {'Shape':21} {'Endpt':10} {'Pose':22} | "
+        f"{'Float':>6} {'Grow':>7} {'Conf':>5} {'PenT':>5} {'Poke':>5} {'Spk':>4} {'Fold':>5} {'Smear':>5} {'Crsh':>4} {'MaxD':>6} {'Peak':>6}"
     )
     print(header)
     print("-" * len(header))
     for r in rows:
         fl = f"{r['float_n']:6d}" if r["float_n"] is not None else "   n/a"
         gr = f"{r['grow']:7.3f}" if r["grow"] is not None else "    n/a"
+        endpt = r.get("endpoint") or endpoint_label_for_pose(r["pose_key"], source=r.get("source", "cache"))
         print(
-            f"{r['label'][:10]:10} {r['shape'][:22]:22} {r['pose_key'][:22]:22} | "
+            f"{r['label'][:8]:8} {r['shape'][:21]:21} {endpt[:10]:10} {r['pose_key'][:22]:22} | "
             f"{fl} {gr} {r['pen_confirmed']:5d} {r['pen_tris']:5d} {r['body_poke']:5d} "
-            f"{r['spike_verts']:4d} {r['fold_tris']:5d} {r['crush']:4d} {r['pen_max']:6.2f} {r['worst_edge_stretch']:6.2f}"
+            f"{r['spike_verts']:4d} {r['fold_tris']:5d} {r.get('smear', 0):5d} {r['crush']:4d} "
+            f"{r['pen_max']:6.2f} {r['worst_edge_stretch']:6.2f}"
         )
     if warnings:
-        print(f"\n[!] {len(warnings)} row(s) lacked exact float_n/grow on the requested pose (see JSON for details).")
+        print(f"\n[!] {len(warnings)} warning/omission note(s) (see JSON for details); first unique:")
+        seen = []
+        for w in warnings:
+            if w not in seen:
+                seen.append(w)
+            if len(seen) >= 4:
+                break
+        for w in seen:
+            print(f"    - {w}")
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(description="Stage 0 matched-pose float_n & grow diagnostic")
+    p = argparse.ArgumentParser(description="Stage 0 matched-pose float_n, grow & smear diagnostic")
     p.add_argument("--scorecard", action="append", default=[], help="LABEL=RUN_ID_OR_PATH")
     p.add_argument("--cache", action="append", default=[], help="LABEL=CAPTURE_RUN_DIR")
     p.add_argument("--converted", action="append", default=[], help="LABEL=CONVERTED_ROOT_DIR")
-    p.add_argument("--pose", action="append", default=[], help="Pose key (repeatable; default WinterOnBustier@1, PlusOnBaphomet@1)")
+    p.add_argument(
+        "--pose", action="append", default=[],
+        help="Pose key (repeatable; default all 4 endpoints: WinterOnBustierExact@1, BustierXL@1, PlusOnBaphometExact@1, PlusOnBaphomet@1)",
+    )
     p.add_argument("--shape", action="append", default=[], help="Shape/sliderset substring filter (repeatable)")
     p.add_argument("--verify-zaps", action="store_true")
     p.add_argument("--archived-selection", action="store_true")

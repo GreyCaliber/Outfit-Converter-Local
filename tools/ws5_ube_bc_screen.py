@@ -300,18 +300,199 @@ def evaluate_pose_no_harm(control_sd, arm_sd, inside_eps=INSIDE_EPS, worse_depth
     c = np.asarray(control_sd, dtype=np.float64)
     a = np.asarray(arm_sd, dtype=np.float64)
     ok = vertex_no_harm_ok(c, a, inside_eps=inside_eps, worse_depth=worse_depth)
-    newly_buried = int(np.sum((c >= inside_eps) & (a < inside_eps)))
-    deepened = int(np.sum((c < inside_eps) & (a < c - worse_depth)))
-    lost_meas = int(np.sum(np.isfinite(c) & (~np.isfinite(a))))
+    newly_buried_m = (c >= inside_eps) & (a < inside_eps)
+    deepened_m = (c < inside_eps) & (a < c - worse_depth)
+    lost_meas_m = np.isfinite(c) & (~np.isfinite(a))
+    resolved_m = (c < inside_eps) & (a >= inside_eps)
+    improved_m = (c < inside_eps) & (a > c + worse_depth)
     finite_both = np.isfinite(c) & np.isfinite(a)
     max_reg = float(np.max(c[finite_both] - a[finite_both])) if np.any(finite_both) else 0.0
     return {
         "harmed_verts": int(np.sum(~ok)),
-        "newly_buried_verts": newly_buried,
-        "deepened_verts": deepened,
-        "lost_meas_verts": lost_meas,
+        "newly_buried_verts": int(np.sum(newly_buried_m)),
+        "deepened_verts": int(np.sum(deepened_m)),
+        "lost_meas_verts": int(np.sum(lost_meas_m)),
+        "resolved_buried_verts": int(np.sum(resolved_m)),
+        "shallow_improved_verts": int(np.sum(improved_m)),
         "max_sd_regression": round(max(0.0, max_reg), 5),
         "passed": bool(np.all(ok)),
+    }
+
+
+def materialize_candidate_fields(context_mod, state, morph, replayed_fields):
+    """Materialize replayed editable fields onto full serialized disk fields (preserving all fixed morphs)."""
+    capture = state["capture"]
+    cloth = state["cloth"]
+    editable = set(capture["editable"])
+    blocked = context_mod.tier3_sliders(capture["stress"])
+    return context_mod.materialize(
+        replayed_fields,
+        capture["fields"],
+        capture["legacy"],
+        cloth["fields"],
+        editable,
+        blocked,
+        cloth["xf"],
+        morph,
+        retained_authored=state.get("retained_authored"),
+    )
+
+
+def require_disk_parity(materialized_fields, disk_fields, label="control"):
+    """Verify materialized control matches serialized capture disk fields across every slider."""
+    if set(materialized_fields) != set(disk_fields):
+        missing = sorted(set(disk_fields) - set(materialized_fields))
+        extra = sorted(set(materialized_fields) - set(disk_fields))
+        raise ValueError(f"{label} disk key mismatch: missing={missing[:5]}, extra={extra[:5]}")
+    for name in sorted(disk_fields):
+        if not np.array_equal(materialized_fields[name], disk_fields[name]):
+            diff = float(np.max(np.abs(materialized_fields[name] - disk_fields[name])))
+            raise ValueError(f"{label} disk parity mismatch on {name} (max_diff={diff:.6g})")
+
+
+def evaluate_shape_no_harm_detailed(
+    ctrl_sd_by_pose,
+    arm_sd_by_pose,
+    ctrl_scores,
+    arm_scores,
+    pose_keys,
+    *,
+    inside_eps=INSIDE_EPS,
+    worse_depth=WORSE_DEPTH,
+    top_k=12,
+):
+    """Aggregate pose-level & unique-vertex no-harm, burial depth, recurrence, and resolution metrics."""
+    n_verts = len(next(iter(ctrl_sd_by_pose.values()))) if pose_keys else 0
+    uniq_new = np.zeros(n_verts, dtype=bool)
+    uniq_deep = np.zeros(n_verts, dtype=bool)
+    uniq_lost = np.zeros(n_verts, dtype=bool)
+    uniq_harm = np.zeros(n_verts, dtype=bool)
+    uniq_resolved = np.zeros(n_verts, dtype=bool)
+    uniq_improved = np.zeros(n_verts, dtype=bool)
+    harm_pose_count = np.zeros(n_verts, dtype=np.int32)
+    resolved_pose_count = np.zeros(n_verts, dtype=np.int32)
+    worst_drop = np.full(n_verts, -1.0, dtype=np.float64)
+    worst_before = np.zeros(n_verts, dtype=np.float64)
+    worst_after = np.zeros(n_verts, dtype=np.float64)
+    worst_pose_for_v = [None] * n_verts
+    worst_kind_for_v = [None] * n_verts
+    poses_for_v = {}
+
+    total_new = 0
+    total_deep = 0
+    total_lost = 0
+    total_resolved = 0
+    total_improved = 0
+    worst_reg = 0.0
+    worst_reg_pose = None
+    pose_harm = {}
+
+    for pk in pose_keys:
+        c = np.asarray(ctrl_sd_by_pose[pk], dtype=np.float64)
+        a = np.asarray(arm_sd_by_pose[pk], dtype=np.float64)
+        ok = vertex_no_harm_ok(c, a, inside_eps=inside_eps, worse_depth=worse_depth)
+        nb = (c >= inside_eps) & (a < inside_eps)
+        dp = (c < inside_eps) & (a < c - worse_depth)
+        lm = np.isfinite(c) & (~np.isfinite(a))
+        rv = (c < inside_eps) & (a >= inside_eps)
+        im = (c < inside_eps) & (a > c + worse_depth)
+
+        n_nb = int(np.sum(nb))
+        n_dp = int(np.sum(dp))
+        n_lm = int(np.sum(lm))
+        n_rv = int(np.sum(rv))
+        n_im = int(np.sum(im))
+        finite_both = np.isfinite(c) & np.isfinite(a)
+        pose_reg = float(np.max(c[finite_both] - a[finite_both])) if np.any(finite_both) else 0.0
+        pose_reg = max(0.0, pose_reg)
+
+        cs = ctrl_scores[pk]
+        as_ = arm_scores[pk]
+        pose_harm[pk] = {
+            "harmed_verts": int(np.sum(~ok)),
+            "newly_buried_verts": n_nb,
+            "deepened_verts": n_dp,
+            "lost_meas_verts": n_lm,
+            "resolved_buried_verts": n_rv,
+            "shallow_improved_verts": n_im,
+            "max_sd_regression": round(pose_reg, 5),
+            "pen_confirmed_delta": int(as_["pen_confirmed"] - cs["pen_confirmed"]),
+            "pen_tris_delta": int(as_["pen_tris"] - cs["pen_tris"]),
+            "body_poke_delta": int(as_["body_poke"] - cs["body_poke"]),
+            "smear_delta": int(as_["smear"] - cs["smear"]),
+            "float_n_delta": int(as_["float_n"] - cs["float_n"]),
+            "passed": bool(np.all(ok)),
+        }
+
+        total_new += n_nb
+        total_deep += n_dp
+        total_lost += n_lm
+        total_resolved += n_rv
+        total_improved += n_im
+        if pose_reg > worst_reg:
+            worst_reg = pose_reg
+            worst_reg_pose = pk
+
+        uniq_new |= nb
+        uniq_deep |= dp
+        uniq_lost |= lm
+        harmed_here = ~ok
+        uniq_harm |= harmed_here
+        uniq_resolved |= rv
+        uniq_improved |= im
+        harm_pose_count[harmed_here] += 1
+        resolved_pose_count[rv] += 1
+
+        if np.any(harmed_here):
+            drop = np.where(finite_both, np.maximum(0.0, c - a), 999.0)
+            for vi in np.flatnonzero(harmed_here).tolist():
+                poses_for_v.setdefault(vi, []).append(pk)
+                d_val = float(drop[vi])
+                if d_val > worst_drop[vi]:
+                    worst_drop[vi] = d_val
+                    worst_before[vi] = float(c[vi]) if np.isfinite(c[vi]) else 999.0
+                    worst_after[vi] = float(a[vi]) if np.isfinite(a[vi]) else 999.0
+                    worst_pose_for_v[vi] = pk
+                    worst_kind_for_v[vi] = (
+                        "lost_meas" if lm[vi] else ("newly_buried" if nb[vi] else "deepened")
+                    )
+
+    harmed_vids = np.flatnonzero(uniq_harm).tolist()
+    harmed_vids.sort(key=lambda vi: (-worst_drop[vi], -harm_pose_count[vi], vi))
+    top_harmed = [
+        {
+            "vid": int(vi),
+            "kind": worst_kind_for_v[vi],
+            "pose_recurrence": int(harm_pose_count[vi]),
+            "worst_sd_drop": round(float(worst_drop[vi]), 4),
+            "before_sd": round(float(worst_before[vi]), 4),
+            "after_sd": round(float(worst_after[vi]), 4),
+            "worst_pose": worst_pose_for_v[vi],
+            "poses": poses_for_v[vi],
+        }
+        for vi in harmed_vids[:top_k]
+    ]
+
+    shape_guard_ok = (total_new == 0) and (total_deep == 0) and (total_lost == 0)
+    return {
+        "passed": shape_guard_ok,
+        "newly_buried_verts": int(total_new),
+        "deepened_verts": int(total_deep),
+        "lost_meas_verts": int(total_lost),
+        "resolved_buried_occ": int(total_resolved),
+        "shallow_improved_occ": int(total_improved),
+        "unique_newly_buried_verts": int(np.sum(uniq_new)),
+        "unique_deepened_verts": int(np.sum(uniq_deep)),
+        "unique_lost_meas_verts": int(np.sum(uniq_lost)),
+        "unique_harmed_verts": int(np.sum(uniq_harm)),
+        "unique_resolved_buried_verts": int(np.sum(uniq_resolved)),
+        "unique_shallow_improved_verts": int(np.sum(uniq_improved)),
+        "poses_harmed_count": sum(1 for v in pose_harm.values() if not v["passed"]),
+        "poses_resolved_count": sum(1 for v in pose_harm.values() if v["resolved_buried_verts"] > 0),
+        "max_sd_regression": round(worst_reg, 5),
+        "worst_pose": worst_reg_pose,
+        "top_harmed_verts": top_harmed,
+        "by_pose": {pk: v for pk, v in pose_harm.items() if (not v["passed"]) or v["resolved_buried_verts"] > 0},
     }
 
 
@@ -570,6 +751,7 @@ def _summarize_guard_panel(per_pose_map):
 
 
 def run_capture(folder, arms, verify_zaps, archived_selection, allow_non_c2=False):
+    import ws5_native_context as native_context
     import ws5_quality_review as quality
     import ws5_upstream
 
@@ -594,9 +776,11 @@ def run_capture(folder, arms, verify_zaps, archived_selection, allow_non_c2=Fals
     rest_verts = cloth["v"].astype(np.float64)
     tris = cloth["t_active"]
 
-    # Arm 0: unmodified Canary #2 baseline parity check.
-    ctrl_fields, ctrl_stats = replay_arm(converter, morph, metrics_mod, state, arm="control")
-    ws5_upstream.require_parity(ctrl_fields, state["capture"]["legacy"])
+    # Arm 0: unmodified Canary #2 baseline — replay parity + exact materialized disk parity.
+    ctrl_replayed, ctrl_stats = replay_arm(converter, morph, metrics_mod, state, arm="control")
+    ws5_upstream.require_parity(ctrl_replayed, state["capture"]["legacy"])
+    ctrl_fields, ctrl_mat = materialize_candidate_fields(native_context, state, morph, ctrl_replayed)
+    require_disk_parity(ctrl_fields, cloth["fields"], label=f"{sname}:control")
 
     # Load original authored deltas for exact Judge 1.4 `grow` attribution.
     all_sliders = set(ctrl_fields)
@@ -633,6 +817,7 @@ def run_capture(folder, arms, verify_zaps, archived_selection, allow_non_c2=Fals
             exclude_overhang=exclude_overhang_val, overhang_dz=overhang_dz_val,
         )
 
+    guard_keys = [spec["pose_key"] for spec in guards]
     ctrl_scores = score_fields(ctrl_fields)
     ctrl_sd = {
         spec["pose_key"]: metrics_mod.query_signed_distance(
@@ -647,10 +832,22 @@ def run_capture(folder, arms, verify_zaps, archived_selection, allow_non_c2=Fals
     arm_reports = {
         "control": {
             "seconds": round(perf_counter() - started, 3),
+            "disk_parity_verified": True,
+            "materialization": ctrl_mat,
             "stats": ctrl_stats,
             "summary": _summarize_guard_panel(ctrl_scores),
             "matched_poses": {pk: ctrl_scores[pk] for pk in focus_poses if pk in ctrl_scores},
-            "no_harm_vs_control": {"passed": True, "newly_buried_verts": 0, "deepened_verts": 0, "max_sd_regression": 0.0, "worst_pose": None},
+            "no_harm_vs_control": {
+                "passed": True,
+                "newly_buried_verts": 0,
+                "deepened_verts": 0,
+                "lost_meas_verts": 0,
+                "resolved_buried_occ": 0,
+                "unique_harmed_verts": 0,
+                "unique_resolved_buried_verts": 0,
+                "max_sd_regression": 0.0,
+                "worst_pose": None,
+            },
             "shape_guard_passed": True,
         }
     }
@@ -658,46 +855,31 @@ def run_capture(folder, arms, verify_zaps, archived_selection, allow_non_c2=Fals
     for arm in arms:
         t0 = perf_counter()
         replayed, arm_stats = replay_arm(converter, morph, metrics_mod, state, arm=arm)
-        arm_scores = score_fields(replayed)
-
-        pose_harm = {}
-        total_new_buried = 0
-        total_deepened = 0
-        worst_reg = 0.0
-        worst_reg_pose = None
-        for spec in guards:
-            pk = spec["pose_key"]
-            a_sd = metrics_mod.query_signed_distance(
-                rest_verts + morph.stack_weighted_deltas(replayed, spec["weights"], rest_verts),
-                pose_surfs[pk],
+        materialized, mat_info = materialize_candidate_fields(native_context, state, morph, replayed)
+        arm_scores = score_fields(materialized)
+        arm_sd = {
+            spec["pose_key"]: metrics_mod.query_signed_distance(
+                rest_verts + morph.stack_weighted_deltas(materialized, spec["weights"], rest_verts),
+                pose_surfs[spec["pose_key"]],
                 eps=eps_val,
             )["signed_dist"]
-            res = evaluate_pose_no_harm(ctrl_sd[pk], a_sd)
-            pose_harm[pk] = res
-            total_new_buried += res["newly_buried_verts"]
-            total_deepened += res["deepened_verts"]
-            if res["max_sd_regression"] > worst_reg:
-                worst_reg = res["max_sd_regression"]
-                worst_reg_pose = pk
-
+            for spec in guards
+        }
+        no_harm = evaluate_shape_no_harm_detailed(
+            ctrl_sd, arm_sd, ctrl_scores, arm_scores, guard_keys
+        )
         ctrl_sum = arm_reports["control"]["summary"]["totals"]
         arm_sum = _summarize_guard_panel(arm_scores)
-        shape_guard_ok = (total_new_buried == 0) and (total_deepened == 0)
         arm_reports[arm] = {
             "seconds": round(perf_counter() - t0, 3),
+            "disk_parity_verified": True,
+            "materialization": mat_info,
             "stats": arm_stats,
             "summary": arm_sum,
             "delta_vs_control": {k: arm_sum["totals"][k] - ctrl_sum[k] for k in SUM_KEYS},
             "matched_poses": {pk: arm_scores[pk] for pk in focus_poses if pk in arm_scores},
-            "no_harm_vs_control": {
-                "passed": shape_guard_ok,
-                "newly_buried_verts": total_new_buried,
-                "deepened_verts": total_deepened,
-                "max_sd_regression": round(worst_reg, 5),
-                "worst_pose": worst_reg_pose,
-                "by_pose": {pk: v for pk, v in pose_harm.items() if not v["passed"]},
-            },
-            "shape_guard_passed": shape_guard_ok,
+            "no_harm_vs_control": no_harm,
+            "shape_guard_passed": no_harm["passed"],
         }
 
     return {
@@ -706,6 +888,7 @@ def run_capture(folder, arms, verify_zaps, archived_selection, allow_non_c2=Fals
         "sliderset": sset,
         "config": actual_cfg,
         "orig_fields_loaded": orig_fields is not None,
+        "scoring_mode": "serialized_materialized_disk",
         "guard_count": len(guards),
         "zaps": zaps,
         "seconds": round(perf_counter() - started, 3),
@@ -718,8 +901,8 @@ def print_table(results, arms):
     order = ("control",) + tuple(arms)
     header = (
         f"{'Shape':18} {'Arm':8} | "
-        f"{'Spk':>5} {'Poke':>5} {'PenT':>5} {'Fold':>5} {'Crsh':>4} {'Float':>5} | "
-        f"{'Peak':>6} {'NewBur':>6} {'Deep':>5} {'Guard':>5} {'Calls/Rev':>9}"
+        f"{'Spk':>5} {'Poke':>5} {'PenT':>5} {'Fold':>5} {'Smear':>5} {'Crsh':>4} {'Float':>5} | "
+        f"{'Peak':>6} {'NewB':>5} {'Deep':>4} {'Lost':>4} {'Resv':>4} {'Guard':>5} {'Calls/Rev':>9}"
     )
     print(header)
     print("-" * len(header))
@@ -732,15 +915,17 @@ def print_table(results, arms):
             g_str = "PASS" if r["shape_guard_passed"] else "REJ"
             print(
                 f"{item['shape'][:18]:18} {arm:8} | "
-                f"{t['spike_verts']:5d} {t['body_poke']:5d} {t['pen_tris']:5d} {t['fold_tris']:5d} {t['crush']:4d} {t['float_n']:5d} | "
-                f"{r['summary']['peak_stretch']:6.2f} {nh['newly_buried_verts']:6d} {nh['deepened_verts']:5d} {g_str:>5} "
+                f"{t['spike_verts']:5d} {t['body_poke']:5d} {t['pen_tris']:5d} {t['fold_tris']:5d} {t['smear']:5d} {t['crush']:4d} {t['float_n']:5d} | "
+                f"{r['summary']['peak_stretch']:6.2f} {nh['newly_buried_verts']:5d} {nh['deepened_verts']:4d} "
+                f"{nh.get('lost_meas_verts', 0):4d} {nh.get('resolved_buried_occ', 0):4d} {g_str:>5} "
                 f"{st['calls']:4d}/{st['feather_groups_reverted']:<4d}"
             )
             for pk, mp in r["matched_poses"].items():
                 gr_str = f"{mp['grow']:6.3f}" if mp.get("grow") is not None else "   n/a"
                 print(
                     f"  -> {pk:22s} float={mp['float_n']:4d} grow={gr_str} "
-                    f"conf={mp['pen_confirmed']:4d} poke={mp['body_poke']:4d} spk={mp['spike_verts']:3d} fold={mp['fold_tris']:4d}"
+                    f"conf={mp['pen_confirmed']:4d} poke={mp['body_poke']:4d} spk={mp['spike_verts']:3d} "
+                    f"fold={mp['fold_tris']:4d} smear={mp['smear']:4d}"
                 )
 
 

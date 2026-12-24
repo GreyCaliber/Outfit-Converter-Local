@@ -151,6 +151,68 @@ class TestWS5EnvMetalDiag(unittest.TestCase):
         self.assertEqual(chg, 0)
         np.testing.assert_array_equal(out["S"], raw)
 
+    def test_pre_stress_defaults_and_report_localization(self):
+        from contextlib import redirect_stdout
+        import io
+
+        self.assertEqual(metal_diag.PRE_STRESS_ROUNDS, (1, 2, 4))
+        self.assertEqual(metal_diag._parse_int_tuple("1, 2, 4"), (1, 2, 4))
+
+        totals = {
+            "spike_verts": 10, "body_poke": 20, "pen_tris": 30,
+            "fold_tris": 40, "smear": 50, "crush": 2, "float_n": 100,
+        }
+        mp = {
+            "WinterOnBustierExact@1": {
+                "float_n": 10, "grow": 1.1, "pen_confirmed": 5,
+                "body_poke": 12, "spike_verts": 3, "fold_tris": 8, "smear": 15,
+            }
+        }
+        results = [{
+            "shape": "S2",
+            "material": {"is_metal_env": True, "has_env_map": True, "has_env_mask": True, "error": None, "env_slots": {}},
+            "components": {"component_count": 6, "solid_components": 0, "smooth_components": 6, "skipped_verts": 0, "largest_bbox_diag": 20.7},
+            "arms": {
+                "control": {
+                    "changed_sliders": 0, "relief_pct_vs_ctrl": 0.0,
+                    "summary": {"totals": totals, "peak_stretch": 2.5},
+                    "matched_poses": mp,
+                    "no_harm_vs_control": {"newly_buried_verts": 0, "deepened_verts": 0, "lost_meas_verts": 0, "resolved_buried_occ": 0, "unique_harmed_verts": 0, "passed": True},
+                    "shape_guard_passed": True,
+                },
+                "pre_rigid1": {
+                    "changed_sliders": 4, "relief_pct_vs_ctrl": -5.0,
+                    "summary": {"totals": totals, "peak_stretch": 2.4},
+                    "matched_poses": mp,
+                    "no_harm_vs_control": {
+                        "passed": False, "newly_buried_verts": 4, "deepened_verts": 0, "lost_meas_verts": 0,
+                        "resolved_buried_occ": 2, "unique_newly_buried_verts": 4, "unique_deepened_verts": 0,
+                        "unique_lost_meas_verts": 0, "unique_harmed_verts": 4, "unique_resolved_buried_verts": 2,
+                        "max_sd_regression": 0.35, "worst_pose": "PlusOnBaphomet@0",
+                        "by_pose": {
+                            "PlusOnBaphomet@0": {
+                                "passed": False, "newly_buried_verts": 4, "deepened_verts": 0, "lost_meas_verts": 0,
+                                "resolved_buried_verts": 0, "max_sd_regression": 0.35, "smear_delta": 3, "body_poke_delta": 1,
+                            }
+                        },
+                        "top_harmed_verts": [
+                            {"vid": 123, "kind": "newly_buried", "pose_recurrence": 1, "before_sd": 0.12, "after_sd": -0.23, "worst_sd_drop": 0.35, "worst_pose": "PlusOnBaphomet@0"}
+                        ],
+                    },
+                    "shape_guard_passed": False,
+                },
+            },
+        }]
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            metal_diag.print_report(results, ("control", "pre_rigid1"))
+        out = buf.getvalue()
+        self.assertIn("Smear", out)
+        self.assertIn("UniqH", out)
+        self.assertIn("Residual Harm & Burial Localization", out)
+        self.assertIn("vid=  123", out)
+        self.assertIn("PlusOnBaphomet@0", out)
+
 
 if __name__ == "__main__":
     unittest.main()

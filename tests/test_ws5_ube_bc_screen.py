@@ -201,6 +201,131 @@ class TestWS5UbeBCScreen(unittest.TestCase):
             self.assertTrue(by_pose["PlusOnBaphomet@1"]["has_exact_float_grow"])
             self.assertEqual(len(warns), 1)
 
+    def test_evaluate_shape_no_harm_detailed_enforces_lost_meas_and_localizes(self):
+        base_score = {
+            "pen_confirmed": 10, "pen_tris": 20, "body_poke": 30,
+            "smear": 40, "float_n": 5,
+        }
+        ctrl_scores = {"p0": dict(base_score), "p1": dict(base_score)}
+        arm_scores = {
+            "p0": {**base_score, "smear": 47, "body_poke": 28},
+            "p1": {**base_score, "smear": 43, "body_poke": 32},
+        }
+        ctrl_sd = {
+            "p0": np.array([0.20, -0.30, 0.50]),
+            "p1": np.array([0.20, -0.20, 0.40]),
+        }
+        arm_sd = {
+            "p0": np.array([-0.10, 0.10, 0.50]),
+            "p1": np.array([-0.25, -0.20, 0.40]),
+        }
+        rep = ube_bc.evaluate_shape_no_harm_detailed(ctrl_sd, arm_sd, ctrl_scores, arm_scores, ("p0", "p1"))
+        self.assertFalse(rep["passed"])
+        self.assertEqual(rep["newly_buried_verts"], 2)
+        self.assertEqual(rep["unique_newly_buried_verts"], 1)
+        self.assertEqual(rep["unique_harmed_verts"], 1)
+        self.assertEqual(rep["resolved_buried_occ"], 1)
+        self.assertEqual(rep["unique_resolved_buried_verts"], 1)
+        self.assertEqual(rep["top_harmed_verts"][0]["vid"], 0)
+        self.assertEqual(rep["top_harmed_verts"][0]["pose_recurrence"], 2)
+        self.assertAlmostEqual(rep["top_harmed_verts"][0]["before_sd"], 0.20, places=4)
+        self.assertAlmostEqual(rep["top_harmed_verts"][0]["after_sd"], -0.25, places=4)
+        self.assertEqual(rep["by_pose"]["p0"]["smear_delta"], 7)
+
+        # lost_meas_verts alone must fail the aggregate shape guard even when new==0 and deep==0.
+        lost_rep = ube_bc.evaluate_shape_no_harm_detailed(
+            {"p0": np.array([0.20, -0.30])},
+            {"p0": np.array([np.nan, -0.30])},
+            {"p0": base_score},
+            {"p0": base_score},
+            ("p0",),
+        )
+        self.assertFalse(lost_rep["passed"])
+        self.assertEqual(lost_rep["newly_buried_verts"], 0)
+        self.assertEqual(lost_rep["deepened_verts"], 0)
+        self.assertEqual(lost_rep["lost_meas_verts"], 1)
+
+    def test_materialize_and_require_disk_parity(self):
+        import ws5_native_context as native_ctx
+
+        v_fixed = np.array([[0.0, 1.0, 0.0]], dtype=np.float32)
+        v_edit = np.array([[0.0, 2.0, 0.0]], dtype=np.float32)
+        state = {
+            "capture": {
+                "editable": ["EditSlider"],
+                "stress": [{"name": "WinterOnBustier", "targets": []}],
+                "fields": {"EditSlider": np.zeros_like(v_edit)},
+                "legacy": {"EditSlider": v_edit.copy()},
+            },
+            "cloth": {
+                "xf": None,
+                "fields": {"EditSlider": v_edit.copy(), "VanillaSSELo": v_fixed.copy()},
+            },
+        }
+        mat_ctrl, report = ube_bc.materialize_candidate_fields(
+            native_ctx, state, MorphEngine, {"EditSlider": v_edit.copy()}
+        )
+        self.assertEqual(report["changed_sliders"], [])
+        self.assertIn("VanillaSSELo", mat_ctrl)
+        ube_bc.require_disk_parity(mat_ctrl, state["cloth"]["fields"], label="ctrl")
+
+        bad = {**mat_ctrl, "VanillaSSELo": np.zeros_like(v_fixed)}
+        with self.assertRaises(ValueError):
+            ube_bc.require_disk_parity(bad, state["cloth"]["fields"], label="ctrl")
+
+    def test_four_endpoint_scorecard_and_bench_resolution(self):
+        self.assertEqual(
+            matched_diag.FOUR_ENDPOINTS,
+            ("WinterOnBustierExact@1", "BustierXL@1", "PlusOnBaphometExact@1", "PlusOnBaphomet@1"),
+        )
+        with tempfile.TemporaryDirectory() as td:
+            sc = Path(td) / "scorecard.json"
+            sc.write_text(json.dumps({
+                "fingerprint": {"config_hash": "cfg2"},
+                "records": [{
+                    "sliderset": "Steel",
+                    "shape": "Breastplate (Bouncy)",
+                    "pose_key": "PlusOnBaphomet@1",
+                    "float_n": 115,
+                    "grow": 1.885,
+                    "per_pose": [
+                        {"pose_key": "WinterOnBustier@1", "pen_confirmed": 23, "pen_tris": 85, "body_poke": 50, "spike_verts": 88, "fold_tris": 63, "crush": 3, "smear": 14, "pen_max": 3.72, "worst_edge_stretch": 16.45},
+                        {"pose_key": "BustierXL@1", "pen_confirmed": 0, "pen_tris": 0, "body_poke": 0, "spike_verts": 0, "fold_tris": 0, "crush": 0, "smear": 0, "pen_max": 0.0, "worst_edge_stretch": 1.0},
+                        {"pose_key": "PlusOnBaphomet@1", "pen_confirmed": 26, "pen_tris": 143, "body_poke": 187, "spike_verts": 123, "fold_tris": 93, "crush": 7, "smear": 19, "pen_max": 2.25, "worst_edge_stretch": 20.47},
+                    ],
+                }],
+            }), encoding="utf-8")
+            fake_bench = SimpleNamespace(_resolve_run_file=lambda _ref: str(sc))
+            rows, warns = matched_diag.inspect_scorecards(
+                [("C2", str(sc))], fake_bench, matched_diag.FOUR_ENDPOINTS, ("Breastplate",)
+            )
+            by_pk = {r["pose_key"]: r for r in rows}
+            self.assertEqual(set(by_pk), {"WinterOnBustierExact@1", "PlusOnBaphometExact@1"})
+            self.assertEqual(by_pk["WinterOnBustierExact@1"]["endpoint"], "Winter70%")
+            self.assertEqual(by_pk["PlusOnBaphometExact@1"]["endpoint"], "Plus75%")
+            self.assertEqual(by_pk["PlusOnBaphometExact@1"]["float_n"], 115)
+            self.assertEqual(len(warns), 3)
+
+        fake_conv = SimpleNamespace(
+            Config=SimpleNamespace(STRESS_PRESETS=[]),
+            resolve_stress_poses=lambda _p: [
+                {"name": "WinterOnBustier", "weights": {"Bustier": 1.0, "WG12": 0.70}},
+                {"name": "PlusOnBaphomet", "weights": {"Baphomet": 1.0, "PlusXL": 0.75}},
+            ],
+        )
+        fake_bench = SimpleNamespace(
+            _resolve_sweep_bases=lambda _s: [
+                {"name": "BustierXL", "base_weights": {"Bustier": 1.0}, "ww_weights": {"WG12": 1.0}},
+                {"name": "PlusOnBaphomet", "base_weights": {"Baphomet": 1.0}, "ww_weights": {"PlusXL": 1.0}},
+            ]
+        )
+        specs = matched_diag._resolve_requested_poses_from_bench(fake_conv, fake_bench, matched_diag.FOUR_ENDPOINTS)
+        w_map = {s["pose_key"]: s["weights"] for s in specs}
+        self.assertAlmostEqual(w_map["WinterOnBustierExact@1"]["WG12"], 0.70)
+        self.assertAlmostEqual(w_map["BustierXL@1"]["WG12"], 1.00)
+        self.assertAlmostEqual(w_map["PlusOnBaphometExact@1"]["PlusXL"], 0.75)
+        self.assertAlmostEqual(w_map["PlusOnBaphomet@1"]["PlusXL"], 1.00)
+
 
 if __name__ == "__main__":
     unittest.main()
