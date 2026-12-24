@@ -500,7 +500,7 @@ def run_osp_shape(osp_path, shape_query, *, sliderset_name="", ref_osp="", ref_s
         raise ValueError(
             f"Reference body vertex mismatch: NIF has {len(ref_shape.verts)}, ReferenceSliderLibrary has {len(ref_lib.base_verts)}"
         )
-    engine = morph.MorphEngine(ref_lib)
+    engine = morph.MorphConformEngine(ref_lib)
     verts, normals, tris, _xf = morph.extract_shape_data(armor_shape, ref_tree=ref_lib.base_tree)
     binding = engine.compute_armor_binding(verts, normals, tris)
 
