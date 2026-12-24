@@ -1,6 +1,6 @@
 # DV Outfit Converter — Agent Handoff
 
-**Checkpoint:** 2026-12-23 · **Branch:** `ws5/solver-v2-prototype` *(hist. `solver`)* · **Production:** **H9b** (`ac79f3`, `fp=5f532ce1a946`; matched Judge `1.4` native baseline `20261223_041828_910_p33932`, `fp=40e79053e92f`).
+**Checkpoint:** 2026-12-24 · **Branch:** `ws5/solver-v2-prototype` *(hist. `solver`)* · **Production:** **H9b** (`ac79f3`, `fp=5f532ce1a946`; matched Judge `1.4` native baseline `20261223_041828_910_p33932`, `fp=40e79053e92f`).
 Links: [R1–R7 & invariants](Readme.md#4-hard-ground-rules--agent-discipline-r1r7) · [Execution Plan](DV%20Outfit%20Converter%20-%20Agent%20Execution%20Plan.md) · [Active Plan Tail](docs/WS5_RETARGETING_PLAN.md#active-clearance-control-and-approved-travel-reference) · [WS5 History (grep only)](docs/WS5_EXPERIMENT_HISTORY.md).
 
 ## 1. Resume Here
@@ -58,9 +58,15 @@ Pass `--verify-zaps` on cached runs. Legacy `20261218`/`20261219` capture IDs ar
 2. **Stage 4 `A` (`ws5_stage4_a_20261224_043343`) & Priority 4 COMPLETE:**
    - **Closed:** `pre_rigid*` on `Steel` (`ws5_env_metal_20261224_024158` confirmed `pushout_bifurcation` 4/4 on `pre_rigid1` & `pre_rigid1_dir`). **Technique G bone-aware binding (`ws5_bone_bind_20261224_053655`)** closed 7/7: `NB->Br=0, Br->NB=0, KnnMx=0` on `T1-strap`, `Breastplate`, `Cloak-main`, `Cloak-upper`, `T4` (`Gorget Br->NB=2`); `S2` (`NB->Br=14`) gave `SB_dMed=+1.439` (worse).
    - **Stage 4 `a_clr_sl` (`ws5_stage4_a_20261224_043343`, `PASS 6/6`, `27/27` guards, `NewB=0 Deep=0 Lost=0`):** eliminated **`nl_edge` across all 6 shapes (`0` left)**. `Cloak-main` strict win (`Slv=47 Poke 233→195 PenT 1,129→1,017 Fold 281→219 Smear 2,305→2,160 Crsh 178→165 Resv=48`); `Gorget` (`Slv=47 nl_rej=0 Spk 9→5 Poke 135→120 PenT 1,019→867 Fold 421→483 Resv=79`); `Breastplate` (`Slv=87 nl_edge=0 Spk 1,211→1,190 PenT 2,844→2,797 Float 3,229→3,205 Resv=87`, tradeoff `Poke 3,080→3,269 Fold +60 Smear +132`); `T4` (`Slv=73 nl_edge=0 PenT 3,978→3,900 Resv=119`); `Cloak-upper`/`S2` unchanged. `a_clr_lp` (`slack=0`) still stalled on `1e-5` curvature (`Steel nl_edge=39`).
-3. **Stage 5 opt-in WIRED (`ENABLE_ACTIVE_SET_CLEAR=False`, `ActiveSetClear.py`):**
+3. **Stage 5 Canary #4 REJECTED (`ENABLE_ACTIVE_SET_CLEAR=False`, `ActiveSetClear.py`):**
    - **`Breastplate` `Poke +189` cleared (`ws5_poke_diff_diag.py`, `parity=OK`):** `ctrl=3,080→3,269 (+675/-486)` — **`614/675 (91%)` `still_has_buried_corner`**, `shifted_into_tri_interior=404`, `normal_aligned=117`, `entered_max_dist=114`, **`crossed_cloth_plane=30 (4.4%)`** (partial-pullout transition artifact, not a geometry regression).
-   - **Ready for Canary #4:** opt-in `Config.ENABLE_ACTIVE_SET_CLEAR=False` (hash-neutral when `False`; distinct hash/fingerprint when `True`), per-shape fallback, shared sliderset surface cache. Next: run native 49-shape Canary #4 + continuous `0.0–1.0` WW sweep (`T1-strap` in regression checks, runtime `<=2×`, peak RSS, owner BodySlide review with `Fix Clipping` off). H9b stays production default.
+   - **Canary #4 (`20261224_063649_949_p27740`, `fp=facb87f16e9e`, `full:active`; sweep `sweep_20261224_065340_387_p3788`, `544.2s`, `2/49` clean across all `t`):** all 5 batches succeeded with zero fallbacks. *Warning:* raw `Bench.py compare` vs C2 (`20261223_060614_951_p34220`) mixed `fast:active` (`@1`) with `full:active` (`@0.25/0.5/0.75/1`), making headline `Spikes 335→148` a pose-ranking artifact. **True apples-to-apples `@1` vs C2:**
+     - `worst(@1)`: `Conf 1,962→1,842 (-6.1%)`, `Poke 4,677→4,909 (+5.0%)`, `Spk 338→341 (+0.9%)`, **`Fold 1,953→2,360 (+20.8%)`**, `Crsh 401→410 (+2.2%)`.
+     - `sum(@1)`: **`Conf 3,445→2,834 (-17.7%)`**, `Poke 10,431→10,660 (+2.2%)`, `Spk 656→652 (-0.6%)`, **`Fold 4,033→6,553 (+62.5%)`**, **`Crsh 855→1,166 (+36.4%)`**.
+     - Smoke check on `Imperial Light` (C2 vs C4): `FinalCheck 1,417→2,462` (`B1-crotch 257→840`, `WinterOnBustier 141→640`).
+   - **Verdict:** **REJECT `ActiveSetClear` as wired** (no fold/crush guard, smaller 10-pose schedule vs Stage 4's 27-guard grid, `ref.base_verts` `22,906v` instead of joined `31,463v`). Restored `ENABLE_ACTIVE_SET_CLEAR=False`; **H9b** stays production default and **Canary #2** (`4/6/0.45`, `dir_m+crse`) stays experimental baseline.
+   - **Console logging trimmed (2026-12-24):** Added non-result `Config.VERBOSE_CONSOLE_LOG = False` and `Converter.py --verbose`; compact 1-line per-SliderSet summaries on console with full details written to `<out_mod_dir>/conversion.log` (outside `CalienteTools/BodySlide`; Judge `1.4` under `bench/` untouched; `tests.test_reporting` `10/10`).
+   - **Next (owner decides):** Either close Stage 5 entirely or prototype one isolated retry adding a strict fold/crush guard + 27-guard/joined-surface parity (and compare in **`fast`** mode to match C2).
 
 ## 5. Closed / Rejected (Do Not Revisit)
 
@@ -69,6 +75,7 @@ Pass `--verify-zaps` on cached runs. Legacy `20261218`/`20261219` capture IDs ar
 - **Non-rotation-invariant face bounds:** Gorget `--preserve-faces-at 7` (pen tris in 3 poses, `3,652` new smears); Cloak-main `--soft-geometry-at 8` (poke `0→82`, pen tris `678→2,116`).
 - **Uncoupled seedless Gorget:** rejected by native export (`0.6237u` `DoubleMelon` drift); fixed via `preserve_group_offsets` (`2.38e-7u`).
 - **Pass A shadow edits (`pass_a_20261222_043333_937`):** `cap_step` (`12→4u`) = no-op on all 6 shapes (`Chg=0`); `off` broke Nordic S2 (`PenT 4→236`) and didn't reduce Gorget/Cloak-main spikes (`37`/`35`). Keep Pass A on.
+- **Canary #4 (`ENABLE_ACTIVE_SET_CLEAR=True`, `ActiveSetClear.py`, `20261224_063649_949_p27740`):** rejected as wired — cut `Conf` (`sum@1 -17.7%`) but exploded `Fold` (`+62.5%`) and `Crsh` (`+36.4%`) with flat `Spk` (`-0.6%`) and `Poke` (`+2.2%`); `sweep_20261224_065340_387_p3788` `2/49` clean across all `t`. Keep flag `False`.
 - **Earlier:** Steps 1–5 (`Step 3` RBF/authored, `Step 5` bounded screen), `P24–P46` local patches, `P22a`, `P19a–i` (`a_mat` attribution), `P17i`, `P21a–f` (`rest_tri_bleed` floor gate verified on `Cloak-upper`/`S2`; `Cloak-main` PlusOn arch visual proof). Details in `docs/WS5_RETARGETING_PLAN.md` & `docs/WS5_EXPERIMENT_HISTORY.md`.
 
 ## 6. Adoption Gates (Owner Decides)

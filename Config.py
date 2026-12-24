@@ -180,9 +180,10 @@ STRESS_FEATHER_ITERS = 2      # final feathering iterations
 # Restored Canary #2 experimental baseline: ENABLE_COARSE_STRETCH_FIX=True, ENABLE_STRESS_DIR_M_SMOOTH=True, 4/6/0.45.
 ENABLE_STRESS_DIR_M_SMOOTH = True
 
-# Opt-in Stage 5 bounded multi-preset active-set clearance pass (a_clr_sl; default: False).
-# Runs after stress rounds on editable non-Tier-3 sliders only, with strict no-harm guards
-# and +0.05u micro-slack strictly on already-over-limit edges (never creates new spike edges).
+# Opt-in Stage 5 bounded multi-preset active-set clearance pass (a_clr_sl; default: False — REJECTED in Canary #4).
+# Canary #4 (20261224_063649_949_p27740, apples-to-apples @1 vs Canary #2): Conf 3445->2834 (-17.7%),
+# Spk 656->652 (-0.6%), Poke 10431->10660 (+2.2%), Fold 4033->6553 (+62.5%), Crsh 855->1166 (+36.4%).
+# Keep False unless a future prototype adds a strict fold/crush guard and full 27-guard/surface parity.
 ENABLE_ACTIVE_SET_CLEAR = False
 
 # Surface normal alignment threshold (0.0 to 1.0):
