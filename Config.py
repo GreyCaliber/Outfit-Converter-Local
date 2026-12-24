@@ -85,10 +85,16 @@ KDTREE_THREADS = -1
 # True  = Prints a diagnostic line when a stress pose leaves >50 clipping verts (worst >= 3.0).
 DEBUG_CLIP_DIAG = False
 
-# True  = After each SliderSet, prints a '[spike]' line for every shape whose edges get stretched to a point
-#         (a vertex flung away from its neighbours) in any stress pose: shape, vertex count, worst vertex position and
-#         the sliders moving it most. Use it to track down "black spikes" on extreme presets. Only prints.
+# True  = After each SliderSet, collects stretch-spike diagnostics (a vertex flung away from its neighbours) in any
+#         stress pose. With VERBOSE_CONSOLE_LOG = False, prints a 1-line summary per SliderSet and saves full
+#         per-shape '[spike]' lines to <out_mod_dir>/conversion.log. Only logs.
 DEBUG_SPIKE_DIAG = True
+
+# True  = Print full per-shape diagnostic lists (shape verts, cleavage, stretch limiter, stress time,
+#         active-set clear, pose stretch, and every '[spike]' line) and full banners to the console.
+# False = Compact console summaries; full details are written to <out_mod_dir>/conversion.log.
+#         (Override for one run with Converter.py --verbose.)
+VERBOSE_CONSOLE_LOG = False
 
 # Stretch limiter (0 = off). Before AND after stress calibration, any slider delta is relaxed wherever it would
 # stretch a mesh edge by more than this many times its rest length per unit of slider weight (a vertex flung

@@ -100,6 +100,22 @@ DONE_DIR_NAME = "_done"
 BACKUP_SUFFIX = ".dv_old"
 
 
+def _is_verbose_log():
+    return bool(getattr(Config, "VERBOSE_CONSOLE_LOG", False)) or os.environ.get("DV_VERBOSE") == "1"
+
+
+def _write_detail_lines(log_path, lines):
+    if not log_path or not lines:
+        return
+    try:
+        os.makedirs(os.path.dirname(log_path), exist_ok=True)
+        with open(log_path, "a", encoding="utf-8") as fh:
+            for ln in lines:
+                fh.write(ln.rstrip("\n") + "\n")
+    except OSError:
+        pass
+
+
 @dataclass
 class ShapeGeom:
     verts: np.ndarray
@@ -366,7 +382,7 @@ def resolve_stress_poses(preset_configs, input_mod_path=INPUT_MOD_PATH):
             if safe_targets:
                 skipped = sorted(targets - safe_targets)
                 targets = safe_targets
-                if skipped:
+                if skipped and _is_verbose_log():
                     print(f"    (skip_negative_small excluded {len(skipped)} from '{pose_name}': {', '.join(skipped)})")
             elif targets:
                 print(
@@ -378,7 +394,10 @@ def resolve_stress_poses(preset_configs, input_mod_path=INPUT_MOD_PATH):
         entry = {"name": pose_name, "weights": weights, "small_weights": small_weights, "targets": targets, "min_weight": min_w}
         resolved.append(entry)
         by_name[pose_name] = entry
-        print(f"[+] Stress Pose '{pose_name}' <- {source_desc}: {len(weights)} sliders ({len(targets)} targets)")
+        if _is_verbose_log():
+            print(f"[+] Stress Pose '{pose_name}' <- {source_desc}: {len(weights)} sliders ({len(targets)} targets)")
+    if resolved and not _is_verbose_log():
+        print(f"[+] Stress poses ({len(resolved)}): " + ", ".join(p["name"] for p in resolved))
     return resolved
 
 
@@ -865,11 +884,15 @@ def process_sliderset(
     enable_stress,
     metrics,
     osd_ops=None,
+    detail_log=None,
 ):
     # osd_ops (dict): when given, .osd writes are NOT performed here; every change to a live block
     # dict is logged as ("add", name, value) [only if absent] or ("set", name, value) so the parent
     # can replay them in order (see _replay_osd_ops).
+    verbose = _is_verbose_log()
     sset_name = sset.get("name", "Unknown")
+    if detail_log is not None:
+        detail_log.append(f"=== SliderSet '{sset_name}' ({osp_name}) ===")
     data_folder, source_file = sset.findtext("DataFolder"), sset.findtext("SourceFile")
     if not data_folder or not source_file:
         return False, None
@@ -918,7 +941,16 @@ def process_sliderset(
         return False, None
 
     osp_modified = False
-    print(f"  [i] {sset_name}: " + ", ".join(f"{t}={len(sg.verts)}v{' (body)' if sg.is_body else ''}" for t, sg in bindings.items()), flush=True)
+    shapes_full = f"  [i] {sset_name}: " + ", ".join(f"{t}={len(sg.verts)}v{' (body)' if sg.is_body else ''}" for t, sg in bindings.items())
+    if detail_log is not None:
+        detail_log.append(shapes_full)
+    if verbose:
+        print(shapes_full, flush=True)
+    else:
+        n_body = sum(1 for sg in bindings.values() if sg.is_body)
+        n_armor = len(bindings) - n_body
+        tot_armor_v = sum(len(sg.verts) for sg in bindings.values() if not sg.is_body)
+        print(f"  [i] {sset_name}: {len(bindings)} shapes ({n_body} body, {n_armor} armor, {tot_armor_v}v)", flush=True)
     default_osd_name = os.path.splitext(source_file)[0] + ".osd"
     osd_cache, sset_orig_cache, dirty_osds = {}, {}, set()
     existing_sliders = {sl.get("name"): sl for sl in sset.findall("Slider")}
@@ -1023,6 +1055,7 @@ def process_sliderset(
             osp_modified = True
 
     bow_report = []
+    bow_straps_tot = bow_knots_tot = 0
     for t_name, sg in bindings.items():
         if sg.is_body or sg.topo is None:
             continue
@@ -1032,11 +1065,20 @@ def process_sliderset(
         n_knots = int(km.sum()) if km is not None else 0
         if n_straps or n_knots:
             bow_report.append(f"{t_name}={n_straps} strap(s)/{n_knots} knot v")
+            bow_straps_tot += n_straps
+            bow_knots_tot += n_knots
     if bow_report:
-        print(f"  [i] {sset_name} cleavage straps/bow knots detected: " + ", ".join(bow_report), flush=True)
+        bow_full = f"  [i] {sset_name} cleavage straps/bow knots detected: " + ", ".join(bow_report)
+        if detail_log is not None:
+            detail_log.append(bow_full)
+        if verbose:
+            print(bow_full, flush=True)
+        else:
+            print(f"  [i] {sset_name} cleavage: {len(bow_report)} shape(s) ({bow_straps_tot} strap(s), {bow_knots_tot} knot v)", flush=True)
 
     if STRETCH_LIMIT_RATIO > 0:
         limited = []
+        limited_verts_tot = 0
         for t_name, sg in bindings.items():
             if sg.is_body or sg.topo is None:
                 continue
@@ -1052,8 +1094,15 @@ def process_sliderset(
                     n_sliders += 1
             if n_verts:
                 limited.append(f"{t_name}={n_verts}v/{n_sliders}sl")
+                limited_verts_tot += n_verts
         if limited:
-            print(f"  [i] {sset_name} stretch limiter (ratio {STRETCH_LIMIT_RATIO}): " + ", ".join(limited), flush=True)
+            lim_full = f"  [i] {sset_name} stretch limiter (ratio {STRETCH_LIMIT_RATIO}): " + ", ".join(limited)
+            if detail_log is not None:
+                detail_log.append(lim_full)
+            if verbose:
+                print(lim_full, flush=True)
+            else:
+                print(f"  [i] {sset_name} stretch limiter (ratio {STRETCH_LIMIT_RATIO}): {len(limited)} shape(s), {limited_verts_tot}v", flush=True)
 
     pose_ver = {t: {} for t in bindings}
     pose_seen = {t: {} for t in bindings}
@@ -1076,6 +1125,7 @@ def process_sliderset(
         asc_enabled = bool(getattr(Config, "ENABLE_ACTIVE_SET_CLEAR", False))
         asc_surf_cache = {} if asc_enabled else None
         asc_summary = []
+        asc_rows = []
         for t_name, sg in bindings.items():
             if sg.is_body:
                 continue
@@ -1119,6 +1169,7 @@ def process_sliderset(
                                 pose_ver[t_name][s_k] = pose_ver[t_name].get(s_k, 0) + 1
                         shape_deltas[t_name] = new_deltas
                     asc_summary.append(f"{t_name}={asc_stats['solved']}/{asc_stats['changed']}({asc_stats['seconds']:.1f}s)")
+                    asc_rows.append((asc_stats["changed"], asc_stats["solved"], asc_stats["seconds"], t_name))
                 except Exception as exc:
                     print(f"  [!] {sset_name} ({t_name}) active-set clear fallback: {exc}", flush=True)
             shape_stress_s[t_name] = time.perf_counter() - t_stress
@@ -1131,11 +1182,38 @@ def process_sliderset(
             stress_moved_total += moved
             remaining_total += rem
         if shape_stress_s:
-            print(f"  [i] {sset_name} stress time: " + ", ".join(f"{t}={s:.1f}s" for t, s in shape_stress_s.items()), flush=True)
+            st_full = f"  [i] {sset_name} stress time: " + ", ".join(f"{t}={s:.1f}s" for t, s in shape_stress_s.items())
+            if detail_log is not None:
+                detail_log.append(st_full)
+            if verbose:
+                print(st_full, flush=True)
+            else:
+                tot_s = sum(shape_stress_s.values())
+                top_s = sorted(shape_stress_s.items(), key=lambda kv: -kv[1])[:3]
+                print(f"  [i] {sset_name} stress: {tot_s:.1f}s (top: " + ", ".join(f"{t}={s:.1f}s" for t, s in top_s) + ")", flush=True)
         if asc_summary:
-            print(f"  [i] {sset_name} active-set clear: " + ", ".join(asc_summary), flush=True)
+            asc_full = f"  [i] {sset_name} active-set clear: " + ", ".join(asc_summary)
+            if detail_log is not None:
+                detail_log.append(asc_full)
+            if verbose:
+                print(asc_full, flush=True)
+            else:
+                n_chg_sh = sum(1 for chg, _, _, _ in asc_rows if chg > 0)
+                tot_slv = sum(slv for _, slv, _, _ in asc_rows)
+                tot_chg = sum(chg for chg, _, _, _ in asc_rows)
+                tot_asc_s = sum(sec for _, _, sec, _ in asc_rows)
+                top_a = sorted((r for r in asc_rows if r[0] > 0), key=lambda r: (-r[0], -r[2]))[:3]
+                top_a_str = ", ".join(f"{t}={slv}/{chg}({sec:.1f}s)" for chg, slv, sec, t in top_a)
+                tail = f" (top: {top_a_str})" if top_a_str else ""
+                print(f"  [i] {sset_name} active-set clear: {n_chg_sh}/{len(asc_rows)} shapes, {tot_slv}/{tot_chg} edits, {tot_asc_s:.1f}s{tail}", flush=True)
         if pose_limited:
-            print(f"  [i] {sset_name} pose stretch limiter (ratio {pose_stretch_ratio:.2f}): " + ", ".join(pose_limited), flush=True)
+            pl_full = f"  [i] {sset_name} pose stretch limiter (ratio {pose_stretch_ratio:.2f}): " + ", ".join(pose_limited)
+            if detail_log is not None:
+                detail_log.append(pl_full)
+            if verbose:
+                print(pl_full, flush=True)
+            else:
+                print(f"  [i] {sset_name} pose stretch limiter (ratio {pose_stretch_ratio:.2f}): {len(pose_limited)} shape(s)", flush=True)
 
     final_str = ""
     if enable_stress:
@@ -1170,9 +1248,12 @@ def process_sliderset(
             final_str = " | FinalCheck: 0"
 
     if DEBUG_SPIKE_DIAG and stress_poses:
+        spike_rows = []
+        n_armor_shapes = 0
         for t_name, sg in bindings.items():
             if sg.is_body:
                 continue
+            n_armor_shapes += 1
             best = None
             for pose in stress_poses:
                 r = find_stretch_spikes(sg, shape_deltas[t_name], pose)
@@ -1182,11 +1263,19 @@ def process_sliderset(
                 pose_name, (n_sp, worst_st, vtx, contrib) = best
                 px, py, pz = sg.verts[vtx]
                 top = ", ".join(f"{s} x{w:.2f} = {m:.1f}" for m, s, w in contrib)
-                print(
+                sp_line = (
                     f"  [spike] {sset_name} / {t_name} (shape '{target_to_shape.get(t_name)}'): {n_sp} vert(s) with stretched edges, "
-                    f"worst +{worst_st:.1f} at v{vtx} ({px:.1f},{py:.1f},{pz:.1f}) in pose {pose_name}; biggest movers (vs its neighbours): {top}",
-                    flush=True,
+                    f"worst +{worst_st:.1f} at v{vtx} ({px:.1f},{py:.1f},{pz:.1f}) in pose {pose_name}; biggest movers (vs its neighbours): {top}"
                 )
+                if detail_log is not None:
+                    detail_log.append(sp_line)
+                if verbose:
+                    print(sp_line, flush=True)
+                spike_rows.append((worst_st, n_sp, t_name, pose_name))
+        if spike_rows and not verbose:
+            top_sp = sorted(spike_rows, key=lambda r: (-r[0], -r[1]))[:3]
+            top_sp_str = ", ".join(f"+{w:.1f} {t}@{p}" for w, _, t, p in top_sp)
+            print(f"  [spike] {sset_name}: {len(spike_rows)}/{n_armor_shapes} shape(s) (worst: {top_sp_str})", flush=True)
 
     for t_name, block_map in shape_block_targets.items():
         xf = bindings[t_name].applied_xf
@@ -1237,7 +1326,7 @@ def commit_osp(tree, modified, errors, work_osp_path, work_osp_dir, out_osp_path
 
 def process_one_osp(
     work_osp_path, label, work_osp_dir, sets_dir, shapedata_root, orig_osd_dir, engine, stress_poses,
-    all_needed_sliders, caches, enable_stress, metrics,
+    all_needed_sliders, caches, enable_stress, metrics, log_path=None,
 ):
     """Converts one queued .osp. Returns None on success, or (osp_name, error_repr) on failure."""
     nif_shapes_cache, geom_cache, orig_osd_disk_cache = caches
@@ -1254,11 +1343,14 @@ def process_one_osp(
             _trim_cache(geom_cache, WORKER_CACHE_MAX_SHAPES)
             _trim_cache(nif_shapes_cache, WORKER_CACHE_MAX_SHAPES)
             t_ss = time.perf_counter()
+            detail_log = [] if log_path else None
             ss_mod, ss_err = process_sliderset(
                 sset, osp_name, shapedata_root, orig_osd_dir, engine, stress_poses,
                 all_needed_sliders, nif_shapes_cache, geom_cache, orig_osd_disk_cache,
-                enable_stress, metrics,
+                enable_stress, metrics, detail_log=detail_log,
             )
+            if detail_log:
+                _write_detail_lines(log_path, detail_log)
             print(f"  [i] SliderSet '{sset.get('name')}' took {time.perf_counter() - t_ss:.1f}s", flush=True)
             osp_modified = osp_modified or ss_mod
             if ss_err:
@@ -1479,12 +1571,16 @@ def _worker_run_ssets(task):
                     parsed[osp_path] = parse_xml_safe(osp_path).getroot().findall("SliderSet")
                 sset = parsed[osp_path][idx]
                 res["name"] = sset.get("name", "Unknown")
+                detail_log = [] if task.get("log_path") else None
                 print(f"\n[worker] Processing SliderSet '{res['name']}' from {osp_name}", flush=True)
                 ss_mod, ss_err = process_sliderset(
                     sset, osp_name, task["shapedata_root"], task["orig_osd_dir"], engine, stress_poses,
                     needed, nif_cache, geom_cache, osd_cache, task["enable_stress"], metrics, ops,
+                    detail_log=detail_log,
                 )
                 res["mod"], res["err"], res["ops"] = bool(ss_mod), ss_err, ops
+                if detail_log:
+                    res["detail"] = detail_log
                 if ss_mod:
                     res["xml"] = ET.tostring(sset, encoding="unicode")
                 print(f"  [i] SliderSet '{res['name']}' took {time.perf_counter() - t0:.1f}s", flush=True)
@@ -1670,6 +1766,8 @@ def _run_parallel(osp_files, workers, base_task, stress_poses, plan=None):
                             st["errs"].append(r["err"])
                         if r["exc"] and not st["exc"]:
                             st["exc"] = r["exc"]
+                        if r.get("detail"):
+                            _write_detail_lines(base_task.get("log_path"), r["detail"])
                         busy_by_pid[r.get("pid")] = busy_by_pid.get(r.get("pid"), 0.0) + r["dt"]
                         all_times.append((f"{os.path.relpath(r['osp'], work_osp_dir)} :: {r['name']}", r["dt"]))
                         finish_unit((r["osp"], r["idx"]), {} if r["exc"] else r["ops"])
@@ -1717,10 +1815,11 @@ def process_bodyslide_mod(out_mod_dir, work_osp_dir, orig_osd_dir, engine, stres
     n_groups = 1 if serial_only else len(plan[0])
     workers = 1 if serial_only else resolve_worker_count(n_groups)
 
+    log_path = os.path.join(out_mod_dir, "conversion.log")
     if workers > 1 and n_groups > 1:
         base_task = {
             "work_osp_dir": work_osp_dir, "sets_dir": sets_dir, "shapedata_root": shapedata_root,
-            "orig_osd_dir": orig_osd_dir, "enable_stress": enable_stress,
+            "orig_osd_dir": orig_osd_dir, "enable_stress": enable_stress, "log_path": log_path,
         }
         failed, metrics = _run_parallel(osp_files, workers, base_task, stress_poses, plan)
     else:
@@ -1732,7 +1831,7 @@ def process_bodyslide_mod(out_mod_dir, work_osp_dir, orig_osd_dir, engine, stres
         for osp_idx, work_osp_path in enumerate(osp_files, 1):
             err = process_one_osp(
                 work_osp_path, f"[{osp_idx}/{len(osp_files)}]", work_osp_dir, sets_dir, shapedata_root,
-                orig_osd_dir, engine, stress_poses, needed, caches, enable_stress, metrics,
+                orig_osd_dir, engine, stress_poses, needed, caches, enable_stress, metrics, log_path=log_path,
             )
             if err:
                 failed.append(err)
@@ -1751,6 +1850,8 @@ def process_bodyslide_mod(out_mod_dir, work_osp_dir, orig_osd_dir, engine, stres
             print(f"[PROFILE] Report saved to: {report_path}")
 
     print(f"[+] Conversion time: {time.perf_counter() - t_start:.1f}s for {len(osp_files)} OSP(s)")
+    if not _is_verbose_log() and os.path.isfile(log_path):
+        print(f"[i] Full per-shape log saved to: {log_path}")
 
     if failed:
         print(f"\n[!] {len(failed)} OSP file(s) failed and remain in _WorkOSPs (set CONVERT_FROM_ORIGINAL_MOD=False to retry only these):")
@@ -1819,6 +1920,14 @@ def auto_enable_mod_in_mo2(mo2_exe_path, input_mod_name, output_mod_name, placem
 
 def print_completion_summary(groups, out_names, all_enabled):
     out_list = ", ".join(f"'{n}'" for n in out_names) if out_names else "Converted Mod"
+    if not _is_verbose_log():
+        parts = [f"Done: {out_list}"]
+        if groups:
+            parts.append(f"Group(s): {', '.join(groups)}")
+        if not all_enabled:
+            parts.append("MO2: refresh (F5)")
+        print("[✓] " + " | ".join(parts))
+        return
     print("\n=======================================================")
     print("              CONVERSION COMPLETE")
     print("=======================================================")
@@ -2019,14 +2128,16 @@ def _main(
             traceback.print_exc()
             results.append((label, f"FAILED: {e!r}"))
 
-    print("\n==================== SUMMARY ====================")
-    for n, r in results:
-        print(f"  {n}: {r}")
-    print("=================================================")
+    if _is_verbose_log() or had_errors or len(results) != 1:
+        print("\n==================== SUMMARY ====================")
+        for n, r in results:
+            print(f"  {n}: {r}")
+        print("=================================================")
 
     if out_names:
         print_completion_summary(all_groups, out_names, bool(enabled_flags) and all(enabled_flags))
-    print("\n[✓] All tasks finished!")
+    if _is_verbose_log():
+        print("\n[✓] All tasks finished!")
     return had_errors
 
 
@@ -2053,11 +2164,14 @@ def parse_cli(argv):
     parser.add_argument("--no-mo2", action="store_true", help="Do not add or modify entries in MO2 modlist.txt")
     parser.add_argument("--no-last-run", action="store_true", help="Do not update .dv_last_run.json (keeps Mode 8 --rerun history untouched)")
     parser.add_argument("--only-sliderset", action="append", default=[], help="Only convert SliderSet(s) with this exact name (repeatable)")
+    parser.add_argument("--verbose", action="store_true", help="Print full per-shape diagnostic lists and banners to console")
     return parser.parse_args(argv)
 
 
 if __name__ == "__main__":
     args = parse_cli(sys.argv[1:])
+    if args.verbose:
+        os.environ["DV_VERBOSE"] = "1"
     exit_code = 0
     try:
         if args.rerun:
