@@ -190,6 +190,19 @@ class TestReporting(unittest.TestCase):
             Report.build_fingerprint(config_mod=on_cfg)["config_hash"],
         )
 
+    def test_active_set_clear_flag_fingerprint(self):
+        from types import SimpleNamespace
+        off_cfg = SimpleNamespace(ENABLE_ACTIVE_SET_CLEAR=False)
+        on_cfg = SimpleNamespace(ENABLE_ACTIVE_SET_CLEAR=True)
+        off_payload = Report.build_config_payload(config_mod=off_cfg)
+        on_payload = Report.build_config_payload(config_mod=on_cfg)
+        self.assertNotIn("ENABLE_ACTIVE_SET_CLEAR", off_payload)
+        self.assertIs(on_payload["ENABLE_ACTIVE_SET_CLEAR"], True)
+        self.assertNotEqual(
+            Report.build_fingerprint(config_mod=off_cfg)["config_hash"],
+            Report.build_fingerprint(config_mod=on_cfg)["config_hash"],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

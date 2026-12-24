@@ -101,6 +101,8 @@ def build_config_payload(config_mod=None, resolved_presets=None):
         payload[key] = val
     if getattr(cfg, "ENABLE_STRESS_DIR_M_SMOOTH", False):
         payload["ENABLE_STRESS_DIR_M_SMOOTH"] = True
+    if getattr(cfg, "ENABLE_ACTIVE_SET_CLEAR", False):
+        payload["ENABLE_ACTIVE_SET_CLEAR"] = True
     if resolved_presets is not None:
         # Include resolved weights from external preset XMLs so edits there change the fingerprint too
         payload["_resolved_presets"] = [

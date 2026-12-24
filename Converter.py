@@ -182,6 +182,8 @@ def compute_config_hash():
     }
     if Config.ENABLE_STRESS_DIR_M_SMOOTH:
         payload["enable_stress_dir_m_smooth"] = True
+    if getattr(Config, "ENABLE_ACTIVE_SET_CLEAR", False):
+        payload["enable_active_set_clear"] = True
     raw = json.dumps(payload, sort_keys=True).encode("utf-8")
     return hashlib.sha256(raw).hexdigest()[:12]
 
@@ -1071,6 +1073,9 @@ def process_sliderset(
 
     stress_moved_total = remaining_total = 0
     if enable_stress:
+        asc_enabled = bool(getattr(Config, "ENABLE_ACTIVE_SET_CLEAR", False))
+        asc_surf_cache = {} if asc_enabled else None
+        asc_summary = []
         for t_name, sg in bindings.items():
             if sg.is_body:
                 continue
@@ -1100,6 +1105,22 @@ def process_sliderset(
                         pose_ver[t_name], pose_seen[t_name],
                     )
                     moved += moved2
+            if asc_enabled:
+                try:
+                    import ActiveSetClear
+                    prev_deltas = shape_deltas[t_name]
+                    new_deltas, asc_stats = ActiveSetClear.apply_active_set_clear(
+                        engine, sg, prev_deltas, editable_sliders[t_name], stress_poses,
+                        stack_weighted_deltas, surf_cache=asc_surf_cache,
+                    )
+                    if asc_stats["changed"] > 0:
+                        for s_k in editable_sliders[t_name]:
+                            if s_k in new_deltas and s_k in prev_deltas and not np.array_equal(new_deltas[s_k], prev_deltas[s_k]):
+                                pose_ver[t_name][s_k] = pose_ver[t_name].get(s_k, 0) + 1
+                        shape_deltas[t_name] = new_deltas
+                    asc_summary.append(f"{t_name}={asc_stats['solved']}/{asc_stats['changed']}({asc_stats['seconds']:.1f}s)")
+                except Exception as exc:
+                    print(f"  [!] {sset_name} ({t_name}) active-set clear fallback: {exc}", flush=True)
             shape_stress_s[t_name] = time.perf_counter() - t_stress
             if WS5_OBSERVER is not None:
                 import copy
@@ -1111,6 +1132,8 @@ def process_sliderset(
             remaining_total += rem
         if shape_stress_s:
             print(f"  [i] {sset_name} stress time: " + ", ".join(f"{t}={s:.1f}s" for t, s in shape_stress_s.items()), flush=True)
+        if asc_summary:
+            print(f"  [i] {sset_name} active-set clear: " + ", ".join(asc_summary), flush=True)
         if pose_limited:
             print(f"  [i] {sset_name} pose stretch limiter (ratio {pose_stretch_ratio:.2f}): " + ", ".join(pose_limited), flush=True)
 

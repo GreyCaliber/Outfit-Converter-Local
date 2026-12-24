@@ -174,6 +174,11 @@ STRESS_FEATHER_ITERS = 2      # final feathering iterations
 # Restored Canary #2 experimental baseline: ENABLE_COARSE_STRETCH_FIX=True, ENABLE_STRESS_DIR_M_SMOOTH=True, 4/6/0.45.
 ENABLE_STRESS_DIR_M_SMOOTH = True
 
+# Opt-in Stage 5 bounded multi-preset active-set clearance pass (a_clr_sl; default: False).
+# Runs after stress rounds on editable non-Tier-3 sliders only, with strict no-harm guards
+# and +0.05u micro-slack strictly on already-over-limit edges (never creates new spike edges).
+ENABLE_ACTIVE_SET_CLEAR = False
+
 # Surface normal alignment threshold (0.0 to 1.0):
 # Prevents front-facing clothing from binding to back-facing body skin through thin geometry.
 NORMAL_ALIGNMENT_THRESHOLD = 0.25

@@ -2761,6 +2761,11 @@ python -X utf8 tools/ws5_feather_mode_screen.py "$root/ws5_probe_20261220_052814
       - `T4` (`3,100v`): `ArmBr=1,966 BdyBr=1,967 NB->Br=0 Br->NB=0 MisMt=39 KnnMx=0 EdgJp=0 MeanL1=0.013 W_Flt=1,133 (F_Br=99.1%)`.
       - `T1-strap` (`91v`, direct `--osp`): `ArmBr=36 BdyBr=30 NB->Br=0 Br->NB=0 MisMt=8 KnnMx=0 EdgJp=17 MeanL1=0.047` (note: `W_Flt=0` because no capture was passed; `L/R Breast01/02/03` weights match breast binding).
       - `S2` (`842v`): only shape with `NB->Br>0` (`14v`, `MisMt=46`, `MeanL1=0.065`), **but `SB_dMed=+1.439`** (same-bone rebind moves verts *farther*, worsening float). **Close Technique G.**
+    - **Stage 4 `a_clr_sl` `Breastplate` `Poke +189` attribution (`tools/ws5_poke_diff_diag.py`, Judge 1.4 `parity=OK`, `max_dist=2.5`):** `ctrl=3,080 arm=3,269 net=+189 (+675 / -486)` on `slv=87` — **not a geometry regression, overwhelmingly a partial-pullout transition artifact:**
+      - `tri_states`: **`still_has_buried_corner=614` (91.0%)**, `corners_cleared_chord_sag=32` (4.7%), `all_corners_clear=29` (4.3%).
+      - `causes`: **`shifted_into_tri_interior=404` (59.9%)**, `normal_aligned_past_0.25=117` (17.3%), `entered_max_dist=114` (16.9%), **`crossed_cloth_plane=30` (4.4%)**, `entered_knn_window=10` (1.5%).
+      - Examples moved sharply *closer* to clearing (`d=0.3782->0.0663 csd=-0.305->+0.131`, `d=0.1835->0.0795 csd=-0.2698->+0.3446`, `d=0.8075->0.2284 csd=-0.0363->+0.0354`). Top poses: `BustierXL@1 (+37)`, `PlusOnBaphomet@1 (+27)`, `BustierXL@0.9 (+26)`.
+    - **Stage 5 opt-in prototype wired (`2026-12-24`, default `False`):** added standalone `ActiveSetClear.py` (clean-room, zero `bench/` or `tools/` imports, shared per-sliderset surface cache, per-shape fail-safe fallback) + `Config.ENABLE_ACTIVE_SET_CLEAR = False` (included in `Converter.compute_config_hash()` and `bench/Report.build_config_payload()` **only when `True`**, leaving Canary #2 hash unchanged). Ready for native 49-shape Canary #4 + continuous `0.0–1.0` WW sweep (keeping `T1-strap` in regression checks, `Fix Clipping` off).
 
 
 
