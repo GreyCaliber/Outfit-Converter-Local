@@ -291,7 +291,11 @@ def _resolve_nif_file_cls(morph):
                     os.add_dll_directory(sub_str)
                 except OSError:
                     pass
-    mod = importlib.import_module("io_scene_nifly.pyn.pynifly")
+    for key in ("pyn", "pyn.pynifly", "pynifly"):
+        existing = sys.modules.get(key)
+        if existing is not None and not getattr(existing, "__file__", None):
+            sys.modules.pop(key, None)
+    mod = importlib.import_module("pyn.pynifly")
     _REAL_NIF_FILE_CLS = mod.NifFile
     return _REAL_NIF_FILE_CLS
 
