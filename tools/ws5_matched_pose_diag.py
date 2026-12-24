@@ -28,6 +28,7 @@ import os
 from pathlib import Path
 import sys
 from time import perf_counter
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -199,9 +200,9 @@ def _load_orig_fields_for_target(converter, bench_mod, osp_path, sliderset_name,
     if sset is None:
         return None
     targets = {
-        t.get("name"): t.text
+        t.text: t.get("target")
         for t in sset.findall("Shape")
-        if t.get("name") and t.text
+        if t.get("target") and t.text
     }
     t_name = targets.get(shape_name)
     if not t_name:
@@ -286,8 +287,9 @@ def inspect_caches(labeled_caches, poses, shape_filters, verify_zaps, archived_s
         if not shape_matches(sname, sset, shape_filters):
             continue
 
-        sg = state["cloth"]["sg"]
-        disk = state["cloth"]["fields"]
+        cloth = state["cloth"]
+        sg = SimpleNamespace(verts=cloth["v"], tris=cloth["t_active"])
+        disk = cloth["fields"]
         body = state["body"]
         scoring = state["scoring"]
         guards = state["capture"]["guards"]
@@ -300,7 +302,7 @@ def inspect_caches(labeled_caches, poses, shape_filters, verify_zaps, archived_s
             all_sliders.update(spec["weights"])
         orig_fields = _load_orig_fields_for_target(
             converter, bench_mod, target["osp"], sset, sname,
-            len(sg.verts), state["cloth"]["xf"], sorted(all_sliders),
+            len(sg.verts), cloth["xf"], sorted(all_sliders),
         )
         rest_surf = metrics_mod.prepare_body_surface(body.base_verts, body.base_tri_arr)
         pose_surfs = {
@@ -314,9 +316,12 @@ def inspect_caches(labeled_caches, poses, shape_filters, verify_zaps, archived_s
             metrics_mod, sg.verts.astype(np.float64), sg.tris,
             disk, orig_fields, rest_surf, pose_specs, pose_surfs,
             morph.stack_weighted_deltas,
-            eps=scoring["eps"], eps_rest=scoring["eps_rest"],
-            contact_r=scoring["contact_r"], float_margin=scoring["float_margin"],
-            exclude_overhang=scoring["exclude_overhang"], overhang_dz=scoring["overhang_dz"],
+            eps=float(scoring.get("eps", metrics_mod.DEFAULT_VISIBILITY_EPS)),
+            eps_rest=float(scoring.get("eps_rest", metrics_mod.DEFAULT_EPS_REST)),
+            contact_r=float(scoring.get("contact_r", metrics_mod.DEFAULT_CONTACT_R)),
+            float_margin=float(scoring.get("float_margin", metrics_mod.DEFAULT_FLOAT_MARGIN)),
+            exclude_overhang=bool(scoring.get("exclude_overhang", True)),
+            overhang_dz=float(scoring.get("overhang_dz", metrics_mod.DEFAULT_OVERHANG_DZ)),
         )
         for pk, m in scored.items():
             rows.append({
@@ -388,7 +393,7 @@ def inspect_converted(labeled_dirs, poses, shape_filters):
                 if orig_sset is not None:
                     odf_el = orig_sset.find("DataFolder")
                     orig_df = odf_el.text.strip() if (odf_el is not None and odf_el.text) else ""
-                    orig_targets = {t.get("name"): t.text for t in orig_sset.findall("Shape") if t.get("name") and t.text}
+                    orig_targets = {t.text: t.get("target") for t in orig_sset.findall("Shape") if t.get("target") and t.text}
                 nif = MorphEngine.NifFile(nif_path)
                 for shape in nif.shapes:
                     s_name = shape.name
@@ -411,10 +416,10 @@ def inspect_converted(labeled_dirs, poses, shape_filters):
                         Metrics, verts.astype(np.float64), tris,
                         conv_deltas, orig_deltas, rest_surf, pose_specs, pose_surfs,
                         MorphEngine.stack_weighted_deltas,
-                        eps=pack.get("eps", Metrics.EPS),
-                        eps_rest=pack.get("eps_rest", Metrics.EPS_REST),
-                        contact_r=pack.get("contact_r", Metrics.DEFAULT_CONTACT_R),
-                        float_margin=pack.get("float_margin", Metrics.DEFAULT_FLOAT_MARGIN),
+                        eps=float(pack.get("eps", Metrics.DEFAULT_VISIBILITY_EPS)),
+                        eps_rest=float(pack.get("eps_rest", Metrics.DEFAULT_EPS_REST)),
+                        contact_r=float(pack.get("contact_r", Metrics.DEFAULT_CONTACT_R)),
+                        float_margin=float(pack.get("float_margin", Metrics.DEFAULT_FLOAT_MARGIN)),
                         exclude_overhang=bool(pack.get("exclude_overhang", True)),
                         overhang_dz=float(pack.get("overhang_dz", Metrics.DEFAULT_OVERHANG_DZ)),
                     )

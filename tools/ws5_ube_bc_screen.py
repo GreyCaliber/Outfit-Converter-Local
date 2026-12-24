@@ -587,12 +587,12 @@ def run_capture(folder, arms, verify_zaps, archived_selection, allow_non_c2=Fals
     target = identity["target"]
     sname = target["shape"]
     sset = target["slidersets"][0] if target.get("slidersets") else ""
-    sg = state["cloth"]["sg"]
+    cloth = state["cloth"]
     body = state["body"]
     scoring = state["scoring"]
     guards = state["capture"]["guards"]
-    rest_verts = sg.verts.astype(np.float64)
-    tris = sg.tris
+    rest_verts = cloth["v"].astype(np.float64)
+    tris = cloth["t_active"]
 
     # Arm 0: unmodified Canary #2 baseline parity check.
     ctrl_fields, ctrl_stats = replay_arm(converter, morph, metrics_mod, state, arm="control")
@@ -604,7 +604,7 @@ def run_capture(folder, arms, verify_zaps, archived_selection, allow_non_c2=Fals
         all_sliders.update(spec["weights"])
     orig_fields = matched_diag._load_orig_fields_for_target(
         converter, probe.Bench, target["osp"], sset, sname,
-        len(rest_verts), state["cloth"]["xf"], sorted(all_sliders),
+        len(rest_verts), cloth["xf"], sorted(all_sliders),
     )
 
     rest_surf = metrics_mod.prepare_body_surface(body.base_verts, body.base_tri_arr)
@@ -616,14 +616,21 @@ def run_capture(folder, arms, verify_zaps, archived_selection, allow_non_c2=Fals
         for spec in guards
     }
 
+    eps_val = float(scoring.get("eps", metrics_mod.DEFAULT_VISIBILITY_EPS))
+    eps_rest_val = float(scoring.get("eps_rest", metrics_mod.DEFAULT_EPS_REST))
+    contact_r_val = float(scoring.get("contact_r", metrics_mod.DEFAULT_CONTACT_R))
+    float_margin_val = float(scoring.get("float_margin", metrics_mod.DEFAULT_FLOAT_MARGIN))
+    exclude_overhang_val = bool(scoring.get("exclude_overhang", True))
+    overhang_dz_val = float(scoring.get("overhang_dz", metrics_mod.DEFAULT_OVERHANG_DZ))
+
     def score_fields(fields):
         return matched_diag.score_matched_poses(
             metrics_mod, rest_verts, tris,
             fields, orig_fields, rest_surf, guards, pose_surfs,
             morph.stack_weighted_deltas,
-            eps=scoring["eps"], eps_rest=scoring["eps_rest"],
-            contact_r=scoring["contact_r"], float_margin=scoring["float_margin"],
-            exclude_overhang=scoring["exclude_overhang"], overhang_dz=scoring["overhang_dz"],
+            eps=eps_val, eps_rest=eps_rest_val,
+            contact_r=contact_r_val, float_margin=float_margin_val,
+            exclude_overhang=exclude_overhang_val, overhang_dz=overhang_dz_val,
         )
 
     ctrl_scores = score_fields(ctrl_fields)
@@ -631,7 +638,7 @@ def run_capture(folder, arms, verify_zaps, archived_selection, allow_non_c2=Fals
         spec["pose_key"]: metrics_mod.query_signed_distance(
             rest_verts + morph.stack_weighted_deltas(ctrl_fields, spec["weights"], rest_verts),
             pose_surfs[spec["pose_key"]],
-            eps=scoring["eps"],
+            eps=eps_val,
         )["signed_dist"]
         for spec in guards
     }
@@ -663,7 +670,7 @@ def run_capture(folder, arms, verify_zaps, archived_selection, allow_non_c2=Fals
             a_sd = metrics_mod.query_signed_distance(
                 rest_verts + morph.stack_weighted_deltas(replayed, spec["weights"], rest_verts),
                 pose_surfs[pk],
-                eps=scoring["eps"],
+                eps=eps_val,
             )["signed_dist"]
             res = evaluate_pose_no_harm(ctrl_sd[pk], a_sd)
             pose_harm[pk] = res
@@ -730,8 +737,9 @@ def print_table(results, arms):
                 f"{st['calls']:4d}/{st['feather_groups_reverted']:<4d}"
             )
             for pk, mp in r["matched_poses"].items():
+                gr_str = f"{mp['grow']:6.3f}" if mp.get("grow") is not None else "   n/a"
                 print(
-                    f"  -> {pk:22s} float={mp['float_n']:4d} grow={mp['grow']:6.3f} "
+                    f"  -> {pk:22s} float={mp['float_n']:4d} grow={gr_str} "
                     f"conf={mp['pen_confirmed']:4d} poke={mp['body_poke']:4d} spk={mp['spike_verts']:3d} fold={mp['fold_tris']:4d}"
                 )
 
