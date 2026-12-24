@@ -43,7 +43,7 @@ POSE_STEP_CAP_DEFAULT = 1.50
 OUTWARD_LIMIT_DEFAULT = 0.10
 FLOAT_RELAX_TARGET = 0.35
 MIN_GAIN = 0.01
-ALPHAS = (1.0, 0.5, 0.25)
+ALPHAS = (1.0, 0.5, 0.25, 0.125, 0.0625)
 
 
 def surface_outward_normals(metrics_mod, pts, surface, tri_indices):
@@ -454,7 +454,7 @@ def solve_group_float_relax_lp(
     return delta, relax_sum
 
 
-def _edge_safety_ok(
+def _find_edge_safety_violation(
     rest_verts,
     cand_group_posed_by_pose,
     base_posed_by_pose,
@@ -467,9 +467,9 @@ def _edge_safety_ok(
     floor,
     max_stretch=4.0,
 ):
-    """Ensure local group edits do not introduce new spike-threshold or >4u stretch edges."""
+    """Return None if safe, else dict describing the first edge violating spike/stretch ceilings."""
     if not incident_edges:
-        return True
+        return None
     member_set = set(int(m) for m in members.tolist())
     m_pos = {int(m): idx for idx, m in enumerate(members.tolist())}
     for pi, grp_pts in enumerate(cand_group_posed_by_pose):
@@ -486,8 +486,60 @@ def _edge_safety_ok(
             spike_lim = max(float(min_len), float(min_ratio) * max(rest_len, float(floor)))
             ceil_lim = max(ctrl_len, min(spike_lim, max(rest_len + float(max_stretch), float(max_stretch))))
             if cand_len > ceil_lim + 1e-5:
-                return False
-    return True
+                return {
+                    "pose_idx": pi,
+                    "edge": [int(u), int(v)],
+                    "rest_len": round(rest_len, 4),
+                    "ctrl_len": round(ctrl_len, 4),
+                    "cand_len": round(cand_len, 4),
+                    "ceil_lim": round(ceil_lim, 4),
+                }
+    return None
+
+
+def _edge_safety_ok(
+    rest_verts,
+    cand_group_posed_by_pose,
+    base_posed_by_pose,
+    ctrl_posed_by_pose,
+    members,
+    incident_edges,
+    *,
+    min_len,
+    min_ratio,
+    floor,
+    max_stretch=4.0,
+):
+    """Ensure local group edits do not introduce new spike-threshold or >4u stretch edges."""
+    return (
+        _find_edge_safety_violation(
+            rest_verts,
+            cand_group_posed_by_pose,
+            base_posed_by_pose,
+            ctrl_posed_by_pose,
+            members,
+            incident_edges,
+            min_len=min_len,
+            min_ratio=min_ratio,
+            floor=floor,
+            max_stretch=max_stretch,
+        )
+        is None
+    )
+
+
+def _worst_nh_witness(members, before_sd, cand_sd, inside_eps=INSIDE_EPS, worse_depth=WORSE_DEPTH):
+    ok = ube_bc.vertex_no_harm_ok(before_sd, cand_sd, inside_eps=inside_eps, worse_depth=worse_depth)
+    bad_pos = np.flatnonzero(~ok)
+    if len(bad_pos) == 0:
+        return None
+    drop = before_sd[bad_pos] - cand_sd[bad_pos]
+    pick = int(bad_pos[int(np.argmax(drop))])
+    return {
+        "vid": int(members[pick]),
+        "before_sd": round(float(before_sd[pick]), 4),
+        "after_sd": round(float(cand_sd[pick]), 4),
+    }
 
 
 def _commit_group_nonlinear(
@@ -507,21 +559,27 @@ def _commit_group_nonlinear(
     pose_surfs,
     w_mat,
     *,
+    tier3_mask=None,
     eps=0.05,
     inside_eps=INSIDE_EPS,
     worse_depth=WORSE_DEPTH,
     check_buried_gain=True,
     check_float_gain=False,
     float_margin=1.5,
+    alphas=ALPHAS,
+    diag_out=None,
 ):
     """Verify exact nonlinear signed-distance + edge stretch across all guards before committing."""
     member_arr = np.asarray(members, dtype=np.int32)
     p_cnt = len(guards)
+    t3 = np.zeros(p_cnt, dtype=bool) if tier3_mask is None else np.asarray(tier3_mask, dtype=bool)
+    last_reject = {"reason": "nl_unknown", "vid": int(member_arr[0])}
 
-    for alpha in ALPHAS:
+    for alpha in alphas:
         scaled = alpha * slider_delta
         # Never zero out an entire existing non-empty slider field block (breaks sparse OSD encode)
         empties_existing = False
+        empty_slider = None
         for si, sname in enumerate(sliders):
             dv = scaled[si]
             if float(np.max(np.abs(dv))) <= 1e-12:
@@ -532,8 +590,10 @@ def _commit_group_nonlinear(
                 trial_f[member_arr] += dv[None, :]
                 if float(np.max(np.abs(trial_f))) <= 2e-3:
                     empties_existing = True
+                    empty_slider = sname
                     break
         if empties_existing:
+            last_reject = {"reason": "nl_empty", "alpha": float(alpha), "vid": int(member_arr[0]), "slider": empty_slider}
             continue
 
         ok_all = True
@@ -556,19 +616,43 @@ def _commit_group_nonlinear(
 
             # Must pass strict no-harm vs BOTH control and current progressive base
             nh_ctrl = ube_bc.evaluate_pose_no_harm(ctrl_sd, cand_sd, inside_eps=inside_eps, worse_depth=worse_depth)
-            nh_base = ube_bc.evaluate_pose_no_harm(base_sd, cand_sd, inside_eps=inside_eps, worse_depth=worse_depth)
-            if not (nh_ctrl["passed"] and nh_base["passed"]):
+            if not nh_ctrl["passed"]:
                 ok_all = False
+                w_info = _worst_nh_witness(member_arr, ctrl_sd, cand_sd, inside_eps=inside_eps, worse_depth=worse_depth) or {}
+                last_reject = {
+                    "reason": "nl_nh_ctrl",
+                    "alpha": float(alpha),
+                    "pose": guards[pi]["pose_key"],
+                    "is_tier3": bool(t3[pi]),
+                    "vid": w_info.get("vid", int(member_arr[0])),
+                    "before_sd": w_info.get("before_sd"),
+                    "after_sd": w_info.get("after_sd"),
+                }
+                break
+            nh_base = ube_bc.evaluate_pose_no_harm(base_sd, cand_sd, inside_eps=inside_eps, worse_depth=worse_depth)
+            if not nh_base["passed"]:
+                ok_all = False
+                w_info = _worst_nh_witness(member_arr, base_sd, cand_sd, inside_eps=inside_eps, worse_depth=worse_depth) or {}
+                last_reject = {
+                    "reason": "nl_nh_base",
+                    "alpha": float(alpha),
+                    "pose": guards[pi]["pose_key"],
+                    "is_tier3": bool(t3[pi]),
+                    "vid": w_info.get("vid", int(member_arr[0])),
+                    "before_sd": w_info.get("before_sd"),
+                    "after_sd": w_info.get("after_sd"),
+                }
                 break
 
-            b_m = base_sd < inside_eps
-            if np.any(b_m):
-                cur_buried_def += float(np.sum(np.maximum(0.0, TARGET_CLEAR - base_sd[b_m])))
-                new_buried_def += float(np.sum(np.maximum(0.0, TARGET_CLEAR - cand_sd[b_m])))
-            f_m = base_sd > float_margin
-            if np.any(f_m):
-                cur_float_sum += float(np.sum(base_sd[f_m] - FLOAT_RELAX_TARGET))
-                new_float_sum += float(np.sum(np.maximum(0.0, cand_sd[f_m] - FLOAT_RELAX_TARGET)))
+            if not t3[pi]:
+                b_m = base_sd < inside_eps
+                if np.any(b_m):
+                    cur_buried_def += float(np.sum(np.maximum(0.0, TARGET_CLEAR - base_sd[b_m])))
+                    new_buried_def += float(np.sum(np.maximum(0.0, TARGET_CLEAR - cand_sd[b_m])))
+                f_m = base_sd > float_margin
+                if np.any(f_m):
+                    cur_float_sum += float(np.sum(base_sd[f_m] - FLOAT_RELAX_TARGET))
+                    new_float_sum += float(np.sum(np.maximum(0.0, cand_sd[f_m] - FLOAT_RELAX_TARGET)))
             new_sds.append(cand_sd)
             new_tris.append(np.asarray(q["nearest_tri"], dtype=np.int32))
 
@@ -576,11 +660,25 @@ def _commit_group_nonlinear(
             continue
 
         if check_buried_gain and new_buried_def >= cur_buried_def - 1e-4:
+            last_reject = {
+                "reason": "nl_no_gain",
+                "alpha": float(alpha),
+                "vid": int(member_arr[0]),
+                "cur_def": round(cur_buried_def, 5),
+                "new_def": round(new_buried_def, 5),
+            }
             continue
         if check_float_gain and new_float_sum >= cur_float_sum - 1e-4:
+            last_reject = {
+                "reason": "nl_no_float_gain",
+                "alpha": float(alpha),
+                "vid": int(member_arr[0]),
+                "cur_float": round(cur_float_sum, 5),
+                "new_float": round(new_float_sum, 5),
+            }
             continue
 
-        if not _edge_safety_ok(
+        edge_bad = _find_edge_safety_violation(
             rest_verts,
             cand_posed_g,
             base_posed_by_pose,
@@ -590,7 +688,16 @@ def _commit_group_nonlinear(
             min_len=metrics_mod.SPIKE_MIN_LEN,
             min_ratio=metrics_mod.SPIKE_MIN_RATIO,
             floor=metrics_mod.SPIKE_REST_FLOOR,
-        ):
+        )
+        if edge_bad is not None:
+            e_pi = int(edge_bad.pop("pose_idx"))
+            last_reject = {
+                "reason": "nl_edge",
+                "alpha": float(alpha),
+                "vid": int(member_arr[0]),
+                "pose": guards[e_pi]["pose_key"],
+                **edge_bad,
+            }
             continue
 
         # Commit alpha * scaled into base_fields, base_sd_by_pose, base_norm_by_pose, base_posed_by_pose
@@ -606,8 +713,14 @@ def _commit_group_nonlinear(
             base_norm_by_pose[pi][member_arr] = surface_outward_normals(
                 metrics_mod, cand_posed_g[pi], pose_surfs[guards[pi]["pose_key"]], new_tris[pi]
             )
+        if diag_out is not None:
+            diag_out.clear()
+            diag_out["accepted_alpha"] = float(alpha)
         return alpha
 
+    if diag_out is not None:
+        diag_out.clear()
+        diag_out.update(last_reject)
     return 0.0
 
 
@@ -692,7 +805,10 @@ def run_stage4_active_set(
         "nonlinear_rejected": 0,
     }
     infeas_examples = []
+    nl_reject_reasons = {}
+    nl_reject_examples = []
     solved_groups = 0
+    subquarter_commits = 0
     buried_groups_total = 0
 
     for rnd in range(int(max_rounds)):
@@ -747,16 +863,30 @@ def run_stage4_active_set(
                 continue
 
             inc_edges = sorted({e for m in members.tolist() for e in adj_edges[m]})
+            nl_diag = {}
             alpha = _commit_group_nonlinear(
                 metrics_mod, rest_verts, members, inc_edges, active_sliders, lp_res["delta"],
                 work_fields, work_sd, work_norm, work_posed, ctrl_sd, ctrl_posed, guards, pose_surfs, w_mat,
-                eps=eps, check_buried_gain=True, check_float_gain=False, float_margin=float_margin,
+                tier3_mask=tier3_mask, eps=eps, check_buried_gain=True, check_float_gain=False,
+                float_margin=float_margin, diag_out=nl_diag,
             )
             if alpha > 0.0:
                 solved_groups += 1
                 round_commits += 1
+                if alpha < 0.25 - 1e-9:
+                    subquarter_commits += 1
             elif rnd == 0:
                 infeas_counts["nonlinear_rejected"] += 1
+                r_key = str(nl_diag.get("reason", "nl_unknown"))
+                nl_reject_reasons[r_key] = nl_reject_reasons.get(r_key, 0) + 1
+                if len(nl_reject_examples) < 10:
+                    nl_reject_examples.append({
+                        "group_vid": int(members[0]),
+                        "group_size": int(len(members)),
+                        "worst_sd": round(float(sd_g[~tier3_mask].min()), 4),
+                        "lp_gain": round(float(lp_res.get("gain_sum", 0.0)), 4),
+                        **nl_diag,
+                    })
 
         if round_commits == 0:
             break
@@ -783,7 +913,8 @@ def run_stage4_active_set(
             alpha = _commit_group_nonlinear(
                 metrics_mod, rest_verts, members, inc_edges, active_sliders, delta_f,
                 work_fields, work_sd, work_norm, work_posed, ctrl_sd, ctrl_posed, guards, pose_surfs, w_mat,
-                eps=eps, check_buried_gain=False, check_float_gain=True, float_margin=float_margin,
+                tier3_mask=tier3_mask, eps=eps, check_buried_gain=False, check_float_gain=True,
+                float_margin=float_margin,
             )
             if alpha > 0.0:
                 float_relaxed_groups += 1
@@ -794,9 +925,12 @@ def run_stage4_active_set(
         "changed_sliders": int(changed_sliders),
         "buried_groups_total": int(buried_groups_total),
         "solved_group_commits": int(solved_groups),
+        "subquarter_commits": int(subquarter_commits),
         "float_relaxed_groups": int(float_relaxed_groups),
         "infeasibility_counts": infeas_counts,
         "infeasibility_examples": infeas_examples,
+        "nl_reject_reasons": nl_reject_reasons,
+        "nl_reject_examples": nl_reject_examples,
     }
 
 
@@ -1057,12 +1191,34 @@ def print_report(results, arm_order):
         for sname, st in infeas_lines:
             ic = st.get("infeasibility_counts", {})
             print(
-                f"{sname[:20]:20} buried_grp={st.get('buried_groups_total', 0):4d} solved_commits={st.get('solved_group_commits', 0):4d} | "
+                f"{sname[:20]:20} buried_grp={st.get('buried_groups_total', 0):4d} solved_commits={st.get('solved_group_commits', 0):4d} "
+                f"(subq={st.get('subquarter_commits', 0)}) | "
                 f"locked={ic.get('locked_or_zapped', 0)} t3_only={ic.get('tier3_only_burial', 0)} "
                 f"zero_w={ic.get('zero_active_slider_weight', 0)} blk_t3={ic.get('blocked_by_tier3_guard', 0)} "
                 f"blk_pose={ic.get('blocked_by_other_preset_clearance', 0)} opp_bur={ic.get('opposing_buried_pose_weights', 0)} "
                 f"nl_rej={ic.get('nonlinear_rejected', 0)}"
             )
+            nl_reasons = st.get("nl_reject_reasons") or {}
+            if nl_reasons:
+                r_str = " ".join(f"{k}={v}" for k, v in sorted(nl_reasons.items()))
+                print(f"  nl_reasons: {r_str}")
+            for nex in (st.get("nl_reject_examples") or [])[:4]:
+                pose_s = f" pose={nex['pose']}" if nex.get("pose") else ""
+                sd_s = (
+                    f" sd={nex['before_sd']}->{nex['after_sd']}"
+                    if nex.get("before_sd") is not None
+                    else (
+                        f" def={nex['cur_def']}->{nex['new_def']}"
+                        if nex.get("cur_def") is not None
+                        else (
+                            f" edge={nex['ctrl_len']}->{nex['cand_len']}>{nex['ceil_lim']}"
+                            if nex.get("cand_len") is not None
+                            else ""
+                        )
+                    )
+                )
+                t3_s = " [T3]" if nex.get("is_tier3") else ""
+                print(f"  nl_ex grp_vid={nex['group_vid']:5d} sz={nex['group_size']} vid={nex.get('vid', nex['group_vid']):5d} {nex['reason']}{t3_s}{pose_s}{sd_s}")
             for ex in (st.get("infeasibility_examples") or [])[:4]:
                 blk = ",".join(ex.get("blocking_poses") or [])
                 print(f"  ex vid={ex['vid']:5d} sd={ex['worst_sd']:+6.3f} {ex['reason']} {f'block={blk}' if blk else ''}")

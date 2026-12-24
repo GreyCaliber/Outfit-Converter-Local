@@ -2732,6 +2732,16 @@ python -X utf8 tools/ws5_feather_mode_screen.py "$root/ws5_probe_20261220_052814
     - `Cloak-upper`: `b_guard` `REJ` (`8/33/0/0, Calls/Rev=22/0`), `c_incr` `REJ` (`193/550/0/0`), `bc_both` `REJ` (`193/550/0/0`).
     - `S2`: `b_guard`, `c_incr`, `bc_both` ALL `PASS` (`0/0/0/0`; `c_incr` `Fold 56→46, Float 5→3, Smear 260→279`).
     - `T4`: `b_guard` `REJ` (`61/35/0/14, Calls/Rev=71/8,341`), `c_incr` `REJ` (`56/267/0/122`), `bc_both` `REJ` (`95/246/0/107`).
+  - **Steel `pre_rigid1` bifurcation attribution & `pre_rigid1_dir` (`ws5_env_metal_20261224_024158/metal_diag.json`):**
+    - `pre_rigid1_dir` (1-round `dir_m`-style radial magnitude preservation) remained **`REJ`** on `Breastplate (Bouncy)` (`Chg=85 Rel=-5.8% Spk 1,211→1,089 Poke 3,080→3,336 PenT 2,844→2,839 Fold 1,851→1,187 Smear 4,061→3,886 Crsh 155→93 Float 3,229→2,980 Peak 19.71 NewB=303 Deep=286 Resv=467 UniqH=164`).
+    - `--trace-bifurcation` proved **`pushout_bifurcation` 4/4 in both arms**: `pre_rigid1` `vid 441/479` (`pre_mv=0.620 post_mv=0.401 pre_sd=+1.484→+2.009 tri=6607→12590 old_tri_sd=+4.038 post_sd=-3.863`), `vid 105` (`pre_mv=3.060 post_mv=2.705 pre_sd=+0.769→-2.211 tri=22933→7698 old_tri_sd=+6.306`), `vid 533` (`pre_mv=0.427 post_mv=5.365 pre_sd=-3.983→-4.234 tri=7756→20927 old_tri_sd=-3.203`); `pre_rigid1_dir` `vid 148/182` (`pre_mv=1.032 post_mv=0.396 pre_sd=+1.464→+2.389 tri=6599→3583 old_tri_sd=+4.299`), `vid 441/479` (`pre_mv=1.017 post_mv=0.665 pre_sd=+1.381→+2.297 tri=6607→3591 old_tri_sd=+4.137`). **Close `pre_rigid*` on `Steel`.**
+  - **Stage 4 multi-preset active-set `A` screen (`ws5_stage4_a_20261224_024939/stage4_a.json`):** **`PASS 6/6` (`27/27` guards, `NewB=0 Deep=0 Lost=0`)** across all 6 shapes on both `a_clear` and `a_full`:
+    - `Cloak-main`: `a_clear` (`Chg=2 Slv=19 locked=4 t3_only=18 nl_rej=17`) delivered a **strict win on every metric** (`Poke 233→211 PenT 1,129→1,083 Fold 281→249 Smear 2,305→2,180 Crsh 178→170 Resv=26 UniqR=12`). `a_full` (`Chg=6 FlR=23`) cut `Float 31→19` (`Fold 281→609`).
+    - `Gorget`: `a_clear` (`Chg=2 Slv=29 locked=58 t3_only=21 nl_rej=13`) cut `Spk 9→6 Poke 135→121 PenT 1,019→930 (-89) Smear 2,380→2,353 Peak 8.87→8.37 Resv=64 (UniqR=36)` (`Plus75% conf 62→58`, `Fold 421→583`). `a_full` (`FlR=30`) hit `Spk 0 Poke 108 PenT 906 Float 23→14 Peak 7.67 Resv=107 (UniqR=44)` (`Plus75% conf 62→51`, `Fold 689`).
+    - `Breastplate (Bouncy)`: `a_clear` found LP-feasible solutions for all `50` editable buried groups (`locked=23 t3_only=90 opp_bur=0 blk_pose=0 blk_t3=0`), **but `_commit_group_nonlinear` rejected all `50` (`nl_rej=50`, `Chg=0`)**. `a_full` (`Chg=15 FlR=89`) cut `Float 3,229→3,008` (`Win70% 173→155 grow 1.323→1.193`, `Win100% 178→155 grow 1.537→1.395`) and resolved `34` (`UniqR=10`), but uncoupled float pull-back inflated `Fold 1,851→3,102`, `Smear 4,061→4,806`, and `Poke 3,080→3,242`.
+    - `Cloak-upper` (`Chg=0 locked=70`) & `S2` (`a_clear Chg=0 locked=3`): byte-identical `PASS`. `S2 a_full` (`FlR=146 Plus100% grow 1.506→1.302`) exploded `Fold 56→2,751` and `Smear 260→1,708`.
+    - `T4`: `a_clear` (`Chg=10 Slv=43 locked=74 t3_only=104 nl_rej=19`) cut `PenT 3,978→3,946` (`Resv=79 UniqR=43`, `Spk 1,740→1,741`, `Fold 7,260→7,483`); `a_full` (`Float 2,759→2,082`) inflated `Fold 7,260→11,372`.
+
 
 
 

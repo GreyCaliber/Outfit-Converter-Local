@@ -188,6 +188,107 @@ class TestWS5UbeAScreen(unittest.TestCase):
         self.assertIn("Explicit Multi-Preset Infeasibility Breakdown", out)
         self.assertIn("blocked_by_other_preset_clearance", out)
 
+    def test_tier3_pose_excluded_from_gain_sum_while_strictly_guarded(self):
+        # Directly verify _commit_group_nonlinear excludes Tier3 poses from buried-deficit gain
+        # even when Tier3 drops by -0.015 (within worse_depth=0.02) and non-Tier3 gains only +0.010.
+        rest = np.array([[0.0, 0.2, 0.0]], dtype=np.float64)
+        members = np.array([0], dtype=np.int32)
+        base_fields = {"S_Plus": np.array([[0.0, -0.45, 0.0]], dtype=np.float32)}
+        guards = [
+            {"pose_key": "Plus@1", "weights": {"S_Plus": 1.0}},
+            {"pose_key": "Tier3:BVoreL@1", "weights": {"S_Plus": -1.5}},
+        ]
+        w_mat = np.array([[1.0], [-1.5]], dtype=np.float64)
+        surfs = {"Plus@1": _flat_surface(0.0), "Tier3:BVoreL@1": _flat_surface(0.0)}
+        base_posed = [np.array([[0.0, -0.25, 0.0]]), np.array([[0.0, -0.50, 0.0]])]
+        ctrl_posed = [p.copy() for p in base_posed]
+        base_sd = [np.array([-0.25]), np.array([-0.50])]
+        ctrl_sd = [s.copy() for s in base_sd]
+        base_norm = [np.array([[0.0, 1.0, 0.0]]), np.array([[0.0, 1.0, 0.0]])]
+        delta = np.array([[0.0, 0.01, 0.0]], dtype=np.float64)  # Plus +0.010, Tier3 -0.015 (net -0.005 if T3 counted!)
+        diag = {}
+        alpha = ube_a._commit_group_nonlinear(
+            _PlanarMetrics(), rest, members, [], ["S_Plus"], delta,
+            base_fields, base_sd, base_norm, base_posed, ctrl_sd, ctrl_posed,
+            guards, surfs, w_mat,
+            tier3_mask=np.array([False, True]),
+            alphas=(1.0,),
+            diag_out=diag,
+        )
+        self.assertEqual(alpha, 1.0)
+        self.assertAlmostEqual(float(base_sd[0][0]), -0.24, places=5)
+        self.assertAlmostEqual(float(base_sd[1][0]), -0.515, places=5)
+
+    def test_nl_reject_attribution_records_reason_and_examples(self):
+        # Any upward move past y=-0.145 (smaller than smallest alpha=0.0625 * 0.18 = +0.01125 -> y=-0.13875)
+        # flips onto an opposing wall (-0.50), guaranteeing nl_nh_ctrl rejection.
+        class _CliffMetrics(_PlanarMetrics):
+            @staticmethod
+            def query_signed_distance(pts, surface, eps=0.05):
+                y = pts[:, 1]
+                sd = np.where(y > -0.145, -0.50, y)
+                return {
+                    "signed_dist": sd.astype(np.float64),
+                    "min_dist": np.abs(sd).astype(np.float64),
+                    "is_viol": (sd < 0.0),
+                    "confirmed": (sd < -eps),
+                    "suspect": np.zeros(len(pts), dtype=bool),
+                    "nearest_tri": np.zeros(len(pts), dtype=np.int32),
+                }
+
+        rest = np.array([[0.0, 0.2, 0.0], [1.0, 0.2, 0.0], [0.0, 0.2, 1.0]], dtype=np.float64)
+        tris = np.array([[0, 1, 2]], dtype=np.int32)
+        fields = {"S_Plus": np.array([[0.0, -0.35, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]], dtype=np.float32)}
+        guards = [{"pose_key": "Plus@1", "weights": {"S_Plus": 1.0}}]
+        surfs = {"Plus@1": _flat_surface(0.0)}
+        stack = lambda f, w, r: float(w.get("S_Plus", 0.0)) * f["S_Plus"]
+
+        _edited, stats = ube_a.run_stage4_active_set(
+            _CliffMetrics(), rest, tris, fields, {"S_Plus"}, set(),
+            np.zeros(3, dtype=bool), np.zeros(3, dtype=bool),
+            guards, surfs, stack,
+        )
+        self.assertEqual(stats["solved_group_commits"], 0)
+        self.assertEqual(stats["infeasibility_counts"]["nonlinear_rejected"], 1)
+        self.assertEqual(stats["nl_reject_reasons"].get("nl_nh_ctrl"), 1)
+        self.assertEqual(stats["nl_reject_examples"][0]["reason"], "nl_nh_ctrl")
+        self.assertEqual(stats["nl_reject_examples"][0]["vid"], 0)
+
+    def test_subquarter_backtrack_succeeds_when_quarter_step_overshoots(self):
+        # Accept only if dy displacement in Pose@1 is <= 0.05 (so alpha=1.0, 0.5, 0.25 fail, 0.125 succeeds!)
+        class _TightWallMetrics(_PlanarMetrics):
+            @staticmethod
+            def query_signed_distance(pts, surface, eps=0.05):
+                y = pts[:, 1]
+                # Normal clearance if y <= -0.11, cliff beyond -0.11
+                sd = np.where(y > -0.11, -0.60, y)
+                return {
+                    "signed_dist": sd.astype(np.float64),
+                    "min_dist": np.abs(sd).astype(np.float64),
+                    "is_viol": (sd < 0.0),
+                    "confirmed": (sd < -eps),
+                    "suspect": np.zeros(len(pts), dtype=bool),
+                    "nearest_tri": np.zeros(len(pts), dtype=np.int32),
+                }
+
+        rest = np.array([[0.0, 0.2, 0.0], [1.0, 0.2, 0.0], [0.0, 0.2, 1.0]], dtype=np.float64)
+        tris = np.array([[0, 1, 2]], dtype=np.int32)
+        # Start at y = 0.2 - 0.35 = -0.15; LP asks for dy = +0.18 (to +0.03):
+        # alpha=1.0 (+0.18 -> +0.03) cliff! 0.5 (+0.09 -> -0.06) cliff! 0.25 (+0.045 -> -0.105) cliff!
+        # alpha=0.125 (+0.0225 -> -0.1275 <= -0.11) succeeds!
+        fields = {"S_Plus": np.array([[0.0, -0.35, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]], dtype=np.float32)}
+        guards = [{"pose_key": "Plus@1", "weights": {"S_Plus": 1.0}}]
+        surfs = {"Plus@1": _flat_surface(0.0)}
+        stack = lambda f, w, r: float(w.get("S_Plus", 0.0)) * f["S_Plus"]
+
+        _edited, stats = ube_a.run_stage4_active_set(
+            _TightWallMetrics(), rest, tris, fields, {"S_Plus"}, set(),
+            np.zeros(3, dtype=bool), np.zeros(3, dtype=bool),
+            guards, surfs, stack, max_rounds=1,
+        )
+        self.assertEqual(stats["solved_group_commits"], 1)
+        self.assertEqual(stats["subquarter_commits"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()
