@@ -2753,7 +2753,14 @@ python -X utf8 tools/ws5_feather_mode_screen.py "$root/ws5_probe_20261220_052814
       - `Cloak-main`: `a_clr_lp` (`Chg=7 Slv=31 nl_edge=12`) hit `Poke 211 PenT 1,057 Fold 239`. **`a_clr_sl`** (`Chg=4 Slv=47 nl_rej=0`) — **strict win on every metric:** `Spk 2→2`, **`Poke 233→195 (-38, -16%)`**, **`PenT 1,129→1,017 (-112, -10%)`**, **`Fold 281→219 (-62, -22%)`**, **`Smear 2,305→2,160 (-145)`**, `Crsh 178→165 (-13)`, `Float 31→31`, `Peak 9.48`, `Resv=48 (UniqR=27)`.
       - `Cloak-upper` (`locked=70`) & `S2` (`locked=3`): byte-identical `PASS`.
       - `T4`: `a_clr_lp` matched `a_clear` (`Slv=53`); **`a_clr_sl`** (`Chg=14 Slv=73 nl_edge=0 nl_nh_ctrl=4`) cut `PenT 3,978→3,900 (-78)`, `Resv=119 (UniqR=57)`, `Spk 1,740→1,742`, `Poke 271→284`, `Fold 7,260→7,665`, `Smear 8,420→8,830`, `Crsh 396→428`, `Float 2,759→2,757`, `Peak 11.42`.
-    - **Priority 4 note:** All 6 `run_capture()` calls completed cleanly after the `capture["ref"].base_verts` fix; `run_osp_shape()` crashed on `morph.MorphEngine` -> fixed to `morph.MorphConformEngine` in `tools/ws5_bone_binding_diag.py` (pending Windows re-run).
+    - **Priority 4 — Technique G bone-aware binding audit CLOSED (`ws5_bone_bind_20261224_053655/bone_diag.json`, 7/7 shapes):** **ruled out bone-mismatch binding** as the cause of `T1-strap`'s `Winter` float or `Steel`/`Gorget`/`Cloak-main`/`T4` defects:
+      - `Breastplate (Bouncy)` (`576v`): `ArmBr=205 BdyBr=206 NB->Br=0 Br->NB=0 MisMt=2 KnnMx=0 EdgJp=58 MeanL1=0.005 W_Flt=299 (F_NB=0.0% F_Br=61.2%)`.
+      - `Gorget` (`2,054v`): `ArmBr=312 BdyBr=297 NB->Br=0 Br->NB=2 MisMt=42 KnnMx=0 EdgJp=0 MeanL1=0.010`.
+      - `Cloak-main` (`1,769v`): `ArmBr=349 BdyBr=334 NB->Br=0 Br->NB=0 MisMt=33 KnnMx=0 EdgJp=0 MeanL1=0.012`.
+      - `Cloak-upper` (`192v`): `ArmBr=0 BdyBr=0 NB->Br=0 Br->NB=0 MisMt=1 KnnMx=0 EdgJp=0 MeanL1=0.009`.
+      - `T4` (`3,100v`): `ArmBr=1,966 BdyBr=1,967 NB->Br=0 Br->NB=0 MisMt=39 KnnMx=0 EdgJp=0 MeanL1=0.013 W_Flt=1,133 (F_Br=99.1%)`.
+      - `T1-strap` (`91v`, direct `--osp`): `ArmBr=36 BdyBr=30 NB->Br=0 Br->NB=0 MisMt=8 KnnMx=0 EdgJp=17 MeanL1=0.047` (note: `W_Flt=0` because no capture was passed; `L/R Breast01/02/03` weights match breast binding).
+      - `S2` (`842v`): only shape with `NB->Br>0` (`14v`, `MisMt=46`, `MeanL1=0.065`), **but `SB_dMed=+1.439`** (same-bone rebind moves verts *farther*, worsening float). **Close Technique G.**
 
 
 
