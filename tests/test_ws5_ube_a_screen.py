@@ -226,7 +226,7 @@ class TestWS5UbeAScreen(unittest.TestCase):
             @staticmethod
             def query_signed_distance(pts, surface, eps=0.05):
                 y = pts[:, 1]
-                sd = np.where(y > -0.145, -0.50, y)
+                sd = np.where((y > -0.145) & (y < 0.15), -0.50, y)
                 return {
                     "signed_dist": sd.astype(np.float64),
                     "min_dist": np.abs(sd).astype(np.float64),
