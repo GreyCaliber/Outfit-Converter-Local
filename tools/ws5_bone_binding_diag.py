@@ -325,7 +325,7 @@ def _find_sset_and_source_nif(converter, osp_path, sliderset_names, shape_name):
     )
     if sset is None:
         ssets = root.findall("SliderSet")
-        sset = ssets[0] if ssets else None
+        sset = ssets[0] if len(ssets) > 0 else None
     if sset is None:
         raise ValueError(f"No matching SliderSet in {osp_path}")
     sd_root = Path(osp_path).parent.parent / "ShapeData"
@@ -359,7 +359,9 @@ def _resolve_ref_nif_path(converter, ref_osp_path=None, ref_sset_name=None):
     ss_name = ref_sset_name or Config.REF_SLIDERSET_NAME
     root = converter.parse_xml_safe(str(osp)).getroot()
     ssets = root.findall("SliderSet")
-    sset = next((s for s in ssets if s.get("name") == ss_name), None) or (ssets[0] if ssets else None)
+    sset = next((s for s in ssets if s.get("name") == ss_name), None)
+    if sset is None:
+        sset = ssets[0] if len(ssets) > 0 else None
     if sset is None:
         raise ValueError(f"No reference SliderSet in {osp}")
     sd_root = osp.parent.parent / "ShapeData"
@@ -405,6 +407,8 @@ def run_capture(folder, verify_zaps, archived_selection, *, ref_osp="", ref_slid
     _ref_osp, _ref_ss, ref_nif_path = _resolve_ref_nif_path(
         converter, ref_osp or None, ref_sliderset or None
     )
+    ref = capture["ref"]
+    ref_verts = np.asarray(ref.base_verts, dtype=np.float64)
     nif_file_cls = env_metal._resolve_nif_file_cls(morph)
     armor_shape, armor_bw = _inspect_nif_bone_weights(nif_file_cls, armor_nif_path, nif_shape_name)
     ref_shape, ref_bw = _inspect_nif_bone_weights(nif_file_cls, ref_nif_path, None)
@@ -412,13 +416,13 @@ def run_capture(folder, verify_zaps, archived_selection, *, ref_osp="", ref_slid
         raise ValueError(
             f"Vertex count mismatch for '{sname}': NIF has {len(armor_shape.verts)}, capture has {len(rest_verts)}"
         )
-    if len(ref_shape.verts) != len(body.base_verts):
+    if len(ref_shape.verts) != len(ref_verts):
         raise ValueError(
-            f"Reference body vertex mismatch for '{sname}': NIF has {len(ref_shape.verts)}, capture has {len(body.base_verts)}"
+            f"Reference body vertex mismatch for '{sname}': NIF has {len(ref_shape.verts)}, capture['ref'] has {len(ref_verts)}"
         )
 
     armor_prof = build_bone_profile(armor_bw, len(rest_verts))
-    ref_prof = build_bone_profile(ref_bw, len(body.base_verts))
+    ref_prof = build_bone_profile(ref_bw, len(ref_verts))
 
     # Extract matched Winter70% float & Plus75% buried masks using serialized disk fields
     win_spec = next(
@@ -446,7 +450,7 @@ def run_capture(folder, verify_zaps, archived_selection, *, ref_osp="", ref_slid
 
     audit = compute_binding_bone_audit(
         rest_verts, tris, armor_prof, ref_prof, capture["pre_sg"].binding,
-        ref_verts=body.base_verts,
+        ref_verts=ref_verts,
         float_mask=float_mask, poke_mask=poke_mask,
         sd_winter=sd_win, sd_plus=sd_plus,
     )

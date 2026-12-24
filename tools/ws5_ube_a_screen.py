@@ -107,6 +107,7 @@ def _solve_clear_lp_subset(
     step_bound=STEP_BOUND_DEFAULT,
     pose_step_cap=POSE_STEP_CAP_DEFAULT,
     outward_limit=OUTWARD_LIMIT_DEFAULT,
+    edge_constraints=None,
 ):
     """Solve multi-preset LP maximizing buried clearance gain without regressing guard poses."""
     p_cnt, m_cnt = ctrl_sd_g.shape
@@ -228,6 +229,20 @@ def _solve_clear_lp_subset(
                 a_rows.append(row_cap)
                 b_rhs.append(float(pose_step_cap))
 
+    # 5. Optional linearized incident-edge ceiling constraints: e_hat^T (W[p] @ delta) <= budget
+    if edge_constraints:
+        for pi, e_dir, budget in edge_constraints:
+            if np.max(np.abs(w_mat[pi])) <= 1e-12:
+                continue
+            rvec = _build_pose_normal_row(w_mat[pi], e_dir, freeze_x)
+            if float(np.max(np.abs(rvec))) <= 1e-12:
+                continue
+            row_e = np.zeros(n_vars, dtype=np.float64)
+            row_e[:n_delta] = rvec
+            row_e[n_delta:2 * n_delta] = -rvec
+            a_rows.append(row_e)
+            b_rhs.append(float(budget))
+
     res = linprog(c, A_ub=np.asarray(a_rows, dtype=np.float64), b_ub=np.asarray(b_rhs, dtype=np.float64), bounds=bounds, method="highs")
     if not res.success or not np.isfinite(res.x).all():
         return None, 0.0, False
@@ -254,6 +269,7 @@ def solve_group_clear_lp(
     pose_step_cap=POSE_STEP_CAP_DEFAULT,
     outward_limit=OUTWARD_LIMIT_DEFAULT,
     min_gain=MIN_GAIN,
+    edge_constraints=None,
 ):
     """Solve multi-preset LP for one coupled group; diagnose exact infeasibility cause if gain < min_gain."""
     delta, gain_sum, ok = _solve_clear_lp_subset(
@@ -262,6 +278,7 @@ def solve_group_clear_lp(
         target_sd=target_sd, inside_eps=inside_eps, margin_buf=margin_buf,
         worse_depth=worse_depth, float_margin=float_margin,
         step_bound=step_bound, pose_step_cap=pose_step_cap, outward_limit=outward_limit,
+        edge_constraints=edge_constraints,
     )
     if ok and gain_sum >= min_gain and delta is not None and float(np.max(np.abs(delta))) > 1e-6:
         return {
@@ -273,6 +290,28 @@ def solve_group_clear_lp(
         }
 
     # Explicit infeasibility classification
+    _, g_no_edge, ok_no_edge = (
+        _solve_clear_lp_subset(
+            ctrl_sd_g, ctrl_norm_g, w_mat, freeze_x,
+            constrain_clear=True, constrain_tier3=True, tier3_mask=tier3_mask,
+            target_sd=target_sd, inside_eps=inside_eps, margin_buf=margin_buf,
+            worse_depth=worse_depth, float_margin=float_margin,
+            step_bound=step_bound, pose_step_cap=pose_step_cap, outward_limit=outward_limit,
+            edge_constraints=None,
+        )
+        if edge_constraints
+        else (None, 0.0, False)
+    )
+    if edge_constraints and ok_no_edge and g_no_edge >= min_gain:
+        return {
+            "feasible": False,
+            "delta": None,
+            "gain_sum": gain_sum,
+            "unconstrained_gain": g_no_edge,
+            "reason": "blocked_by_edge_lp_guard",
+            "blocking_poses": [],
+        }
+
     _, g_no_t3, ok_no_t3 = _solve_clear_lp_subset(
         ctrl_sd_g, ctrl_norm_g, w_mat, freeze_x,
         constrain_clear=True, constrain_tier3=False, tier3_mask=tier3_mask,
@@ -454,6 +493,64 @@ def solve_group_float_relax_lp(
     return delta, relax_sum
 
 
+def _edge_ceiling_len(rest_len, ctrl_len, *, min_len, min_ratio, floor, max_stretch=4.0, edge_slack=0.0):
+    """Return allowed posed edge ceiling: never creates a new spike edge; optional slack only on already-over-limit edges."""
+    spike_lim = max(float(min_len), float(min_ratio) * max(rest_len, float(floor)))
+    base_lim = min(spike_lim, max(rest_len + float(max_stretch), float(max_stretch)))
+    if ctrl_len <= base_lim:
+        return base_lim, spike_lim
+    if edge_slack <= 0.0:
+        return ctrl_len, spike_lim
+    slack_lim = ctrl_len + float(edge_slack)
+    if ctrl_len <= spike_lim:
+        return min(slack_lim, spike_lim), spike_lim
+    return slack_lim, spike_lim
+
+
+def _build_group_edge_constraints(
+    rest_verts,
+    base_posed_by_pose,
+    ctrl_posed_by_pose,
+    members,
+    incident_edges,
+    *,
+    min_len,
+    min_ratio,
+    floor,
+    max_stretch=4.0,
+    edge_slack=0.0,
+    lookahead=0.15,
+):
+    """Build linearized non-growth half-space rows for incident edges near or above their ceiling."""
+    if not incident_edges:
+        return []
+    member_set = set(int(m) for m in members.tolist())
+    constraints = []
+    for u, v in incident_edges:
+        u_in = u in member_set
+        v_in = v in member_set
+        if u_in == v_in:
+            continue
+        rest_len = float(np.linalg.norm(rest_verts[u] - rest_verts[v]))
+        sign = 1.0 if u_in else -1.0
+        for pi in range(len(base_posed_by_pose)):
+            bp = base_posed_by_pose[pi]
+            cp = ctrl_posed_by_pose[pi]
+            ctrl_len = float(np.linalg.norm(cp[u] - cp[v]))
+            ceil_lim, _ = _edge_ceiling_len(
+                rest_len, ctrl_len,
+                min_len=min_len, min_ratio=min_ratio, floor=floor,
+                max_stretch=max_stretch, edge_slack=edge_slack,
+            )
+            vec = sign * (bp[u] - bp[v])
+            cur_len = float(np.linalg.norm(vec))
+            if cur_len < max(1e-6, ceil_lim - float(lookahead)):
+                continue
+            budget = max(0.0, ceil_lim - cur_len)
+            constraints.append((pi, vec / cur_len, budget))
+    return constraints
+
+
 def _find_edge_safety_violation(
     rest_verts,
     cand_group_posed_by_pose,
@@ -466,6 +563,7 @@ def _find_edge_safety_violation(
     min_ratio,
     floor,
     max_stretch=4.0,
+    edge_slack=0.0,
 ):
     """Return None if safe, else dict describing the first edge violating spike/stretch ceilings."""
     if not incident_edges:
@@ -483,8 +581,11 @@ def _find_edge_safety_violation(
             if cand_len <= ctrl_len + 1e-6:
                 continue
             rest_len = float(np.linalg.norm(rest_verts[u] - rest_verts[v]))
-            spike_lim = max(float(min_len), float(min_ratio) * max(rest_len, float(floor)))
-            ceil_lim = max(ctrl_len, min(spike_lim, max(rest_len + float(max_stretch), float(max_stretch))))
+            ceil_lim, spike_lim = _edge_ceiling_len(
+                rest_len, ctrl_len,
+                min_len=min_len, min_ratio=min_ratio, floor=floor,
+                max_stretch=max_stretch, edge_slack=edge_slack,
+            )
             if cand_len > ceil_lim + 1e-5:
                 return {
                     "pose_idx": pi,
@@ -493,6 +594,7 @@ def _find_edge_safety_violation(
                     "ctrl_len": round(ctrl_len, 4),
                     "cand_len": round(cand_len, 4),
                     "ceil_lim": round(ceil_lim, 4),
+                    "spike_lim": round(spike_lim, 4),
                 }
     return None
 
@@ -509,6 +611,7 @@ def _edge_safety_ok(
     min_ratio,
     floor,
     max_stretch=4.0,
+    edge_slack=0.0,
 ):
     """Ensure local group edits do not introduce new spike-threshold or >4u stretch edges."""
     return (
@@ -523,6 +626,7 @@ def _edge_safety_ok(
             min_ratio=min_ratio,
             floor=floor,
             max_stretch=max_stretch,
+            edge_slack=edge_slack,
         )
         is None
     )
@@ -567,6 +671,7 @@ def _commit_group_nonlinear(
     check_float_gain=False,
     float_margin=1.5,
     alphas=ALPHAS,
+    edge_slack=0.0,
     diag_out=None,
 ):
     """Verify exact nonlinear signed-distance + edge stretch across all guards before committing."""
@@ -688,6 +793,7 @@ def _commit_group_nonlinear(
             min_len=metrics_mod.SPIKE_MIN_LEN,
             min_ratio=metrics_mod.SPIKE_MIN_RATIO,
             floor=metrics_mod.SPIKE_REST_FLOOR,
+            edge_slack=edge_slack,
         )
         if edge_bad is not None:
             e_pi = int(edge_bad.pop("pose_idx"))
@@ -744,6 +850,8 @@ def run_stage4_active_set(
     float_margin=1.5,
     relax_float=False,
     max_rounds=2,
+    edge_lp_guard=False,
+    edge_slack=0.0,
 ):
     """Run bounded multi-preset Stage 4 Technique A solver on serialized disk fields."""
     n_verts = len(rest_verts)
@@ -801,6 +909,7 @@ def run_stage4_active_set(
         "zero_active_slider_weight": 0,
         "blocked_by_tier3_guard": 0,
         "blocked_by_other_preset_clearance": 0,
+        "blocked_by_edge_lp_guard": 0,
         "opposing_buried_pose_weights": 0,
         "nonlinear_rejected": 0,
     }
@@ -843,11 +952,24 @@ def run_stage4_active_set(
                     infeas_counts["zero_active_slider_weight"] += 1
                 continue
 
+            inc_edges = sorted({e for m in members.tolist() for e in adj_edges[m]})
+            e_cons = (
+                _build_group_edge_constraints(
+                    rest_verts, work_posed, ctrl_posed, members, inc_edges,
+                    min_len=metrics_mod.SPIKE_MIN_LEN,
+                    min_ratio=metrics_mod.SPIKE_MIN_RATIO,
+                    floor=metrics_mod.SPIKE_REST_FLOOR,
+                    edge_slack=edge_slack,
+                )
+                if edge_lp_guard
+                else None
+            )
             norm_g = np.stack([n[members] for n in work_norm], axis=0)
             freeze_g = bool(np.any(freeze_x_mask[members]))
             lp_res = solve_group_clear_lp(
                 sd_g, norm_g, pose_keys, w_mat, freeze_g,
                 tier3_mask=tier3_mask, float_margin=float_margin,
+                edge_constraints=e_cons,
             )
             if not lp_res["feasible"]:
                 if rnd == 0:
@@ -862,13 +984,12 @@ def run_stage4_active_set(
                         })
                 continue
 
-            inc_edges = sorted({e for m in members.tolist() for e in adj_edges[m]})
             nl_diag = {}
             alpha = _commit_group_nonlinear(
                 metrics_mod, rest_verts, members, inc_edges, active_sliders, lp_res["delta"],
                 work_fields, work_sd, work_norm, work_posed, ctrl_sd, ctrl_posed, guards, pose_surfs, w_mat,
                 tier3_mask=tier3_mask, eps=eps, check_buried_gain=True, check_float_gain=False,
-                float_margin=float_margin, diag_out=nl_diag,
+                float_margin=float_margin, edge_slack=edge_slack, diag_out=nl_diag,
             )
             if alpha > 0.0:
                 solved_groups += 1
@@ -1082,7 +1203,7 @@ def run_capture(folder, verify_zaps, archived_selection, *, allow_non_c2=False, 
                 synth_replayed[sname_k] = arr
         return ube_bc.materialize_candidate_fields(ws5_native_context, state, morph, synth_replayed)
 
-    def run_arm(name, *, relax_float):
+    def run_arm(name, *, relax_float, edge_lp_guard=False, edge_slack=0.0):
         t0 = perf_counter()
         edited_disk, solver_stats = run_stage4_active_set(
             metrics_mod,
@@ -1102,6 +1223,8 @@ def run_capture(folder, verify_zaps, archived_selection, *, allow_non_c2=False, 
             eps=eps_val,
             float_margin=float_margin_val,
             relax_float=relax_float,
+            edge_lp_guard=edge_lp_guard,
+            edge_slack=edge_slack,
         )
         mat_fields, mat_info = materialize_edited_disk(edited_disk)
         arm_scores = score_fields(mat_fields)
@@ -1129,9 +1252,11 @@ def run_capture(folder, verify_zaps, archived_selection, *, allow_non_c2=False, 
             "solver_stats": solver_stats,
         }
 
-    run_arm("a_clear", relax_float=False)
+    run_arm("a_clear", relax_float=False, edge_lp_guard=False, edge_slack=0.0)
+    run_arm("a_clr_lp", relax_float=False, edge_lp_guard=True, edge_slack=0.0)
+    run_arm("a_clr_sl", relax_float=False, edge_lp_guard=True, edge_slack=0.05)
     if include_float_arm:
-        run_arm("a_full", relax_float=True)
+        run_arm("a_full", relax_float=True, edge_lp_guard=True, edge_slack=0.05)
 
     return {
         "capture": folder.name,
@@ -1183,19 +1308,19 @@ def print_report(results, arm_order):
                     f"conf={mp['pen_confirmed']:4d} poke={mp['body_poke']:4d} spk={mp['spike_verts']:3d} "
                     f"fold={mp['fold_tris']:4d} smear={mp['smear']:4d}"
                 )
-            if arm == "a_clear" and st.get("buried_groups_total", 0) > 0:
-                infeas_lines.append((item["shape"], st))
+            if arm in ("a_clear", "a_clr_lp", "a_clr_sl") and st.get("buried_groups_total", 0) > 0:
+                infeas_lines.append((item["shape"], arm, st))
 
     if infeas_lines:
-        print("\n=== Explicit Multi-Preset Infeasibility Breakdown (a_clear) ===")
-        for sname, st in infeas_lines:
+        print("\n=== Explicit Multi-Preset Infeasibility Breakdown ===")
+        for sname, arm, st in infeas_lines:
             ic = st.get("infeasibility_counts", {})
             print(
-                f"{sname[:20]:20} buried_grp={st.get('buried_groups_total', 0):4d} solved_commits={st.get('solved_group_commits', 0):4d} "
+                f"{sname[:16]:16} {arm:8} buried={st.get('buried_groups_total', 0):4d} slv={st.get('solved_group_commits', 0):4d} "
                 f"(subq={st.get('subquarter_commits', 0)}) | "
-                f"locked={ic.get('locked_or_zapped', 0)} t3_only={ic.get('tier3_only_burial', 0)} "
-                f"zero_w={ic.get('zero_active_slider_weight', 0)} blk_t3={ic.get('blocked_by_tier3_guard', 0)} "
-                f"blk_pose={ic.get('blocked_by_other_preset_clearance', 0)} opp_bur={ic.get('opposing_buried_pose_weights', 0)} "
+                f"lock={ic.get('locked_or_zapped', 0)} t3={ic.get('tier3_only_burial', 0)} "
+                f"blk_t3={ic.get('blocked_by_tier3_guard', 0)} blk_p={ic.get('blocked_by_other_preset_clearance', 0)} "
+                f"blk_e={ic.get('blocked_by_edge_lp_guard', 0)} opp={ic.get('opposing_buried_pose_weights', 0)} "
                 f"nl_rej={ic.get('nonlinear_rejected', 0)}"
             )
             nl_reasons = st.get("nl_reject_reasons") or {}
@@ -1211,7 +1336,7 @@ def print_report(results, arm_order):
                         f" def={nex['cur_def']}->{nex['new_def']}"
                         if nex.get("cur_def") is not None
                         else (
-                            f" edge={nex['ctrl_len']}->{nex['cand_len']}>{nex['ceil_lim']}"
+                            f" edge={nex['ctrl_len']}->{nex['cand_len']}>{nex['ceil_lim']} (spk={nex.get('spike_lim')}, r={nex.get('rest_len')})"
                             if nex.get("cand_len") is not None
                             else ""
                         )
@@ -1219,9 +1344,10 @@ def print_report(results, arm_order):
                 )
                 t3_s = " [T3]" if nex.get("is_tier3") else ""
                 print(f"  nl_ex grp_vid={nex['group_vid']:5d} sz={nex['group_size']} vid={nex.get('vid', nex['group_vid']):5d} {nex['reason']}{t3_s}{pose_s}{sd_s}")
-            for ex in (st.get("infeasibility_examples") or [])[:4]:
-                blk = ",".join(ex.get("blocking_poses") or [])
-                print(f"  ex vid={ex['vid']:5d} sd={ex['worst_sd']:+6.3f} {ex['reason']} {f'block={blk}' if blk else ''}")
+            if arm == "a_clear":
+                for ex in (st.get("infeasibility_examples") or [])[:4]:
+                    blk = ",".join(ex.get("blocking_poses") or [])
+                    print(f"  ex vid={ex['vid']:5d} sd={ex['worst_sd']:+6.3f} {ex['reason']} {f'block={blk}' if blk else ''}")
 
 
 def main(argv=None):
@@ -1229,12 +1355,12 @@ def main(argv=None):
     p.add_argument("captures", nargs="+", help="Capture run directory path(s)")
     p.add_argument("--verify-zaps", action="store_true")
     p.add_argument("--archived-selection", action="store_true")
-    p.add_argument("--clear-only", action="store_true", help="Only run control + a_clear (skip a_full float relaxation arm)")
+    p.add_argument("--clear-only", action="store_true", help="Only run control + a_clear / a_clr_lp / a_clr_sl (skip a_full float arm)")
     p.add_argument("--allow-non-c2-config", action="store_true")
     p.add_argument("--out", default="", help="Optional stage4_a.json output path")
     args = p.parse_args(argv)
 
-    arm_order = ("control", "a_clear") if args.clear_only else ("control", "a_clear", "a_full")
+    arm_order = ("control", "a_clear", "a_clr_lp", "a_clr_sl") if args.clear_only else ("control", "a_clear", "a_clr_lp", "a_clr_sl", "a_full")
     results = [
         run_capture(
             Path(cap),

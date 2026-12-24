@@ -289,6 +289,77 @@ class TestWS5UbeAScreen(unittest.TestCase):
         self.assertEqual(stats["solved_group_commits"], 1)
         self.assertEqual(stats["subquarter_commits"], 1)
 
+    def test_edge_ceiling_len_never_creates_new_spike_edge(self):
+        # rest_len=2.0, min_ratio=4.0 -> spike_lim=8.0, base_lim=min(8.0, max(6.0, 4.0))=6.0
+        ceil, spk = ube_a._edge_ceiling_len(
+            2.0, 5.0, min_len=2.0, min_ratio=4.0, floor=0.25, max_stretch=4.0, edge_slack=0.05,
+        )
+        self.assertAlmostEqual(spk, 8.0)
+        self.assertAlmostEqual(ceil, 6.0)
+
+        # Already over base_lim but <= spike_lim: strict mode holds ctrl_len; slack clamps at spike_lim
+        ceil_strict, _ = ube_a._edge_ceiling_len(
+            2.0, 7.98, min_len=2.0, min_ratio=4.0, floor=0.25, max_stretch=4.0, edge_slack=0.0,
+        )
+        self.assertAlmostEqual(ceil_strict, 7.98)
+        ceil_clamped, _ = ube_a._edge_ceiling_len(
+            2.0, 7.98, min_len=2.0, min_ratio=4.0, floor=0.25, max_stretch=4.0, edge_slack=0.05,
+        )
+        self.assertAlmostEqual(ceil_clamped, 8.0)
+
+        # Already above spike_lim: bounded micro-slack allows +0.05u only
+        ceil_over, _ = ube_a._edge_ceiling_len(
+            2.0, 8.20, min_len=2.0, min_ratio=4.0, floor=0.25, max_stretch=4.0, edge_slack=0.05,
+        )
+        self.assertAlmostEqual(ceil_over, 8.25)
+
+    def test_build_group_edge_constraints_skips_internal_and_orients_boundary(self):
+        rest = np.array([
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [0.0, 2.0, 0.0],
+            [5.0, 0.0, 0.0],
+        ], dtype=np.float64)
+        # Edge (0, 1) is internal (both in members) -> skipped.
+        # Edge (0, 2) has u_in=True, v_in=False and ctrl_len=8.2 > spike_lim=8.0 -> dir (0, -1, 0).
+        # Edge (3, 1) has u_in=False, v_in=True and ctrl_len=8.5 > ceil -> dir (0, +1, 0) from 1 - 3.
+        # Edge (0, 3) is far below ceiling -> skipped.
+        posed = np.array([
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [0.0, 8.2, 0.0],
+            [1.0, -8.5, 0.0],
+        ], dtype=np.float64)
+        members = np.array([0, 1], dtype=np.int32)
+        rows = ube_a._build_group_edge_constraints(
+            rest, [posed], [posed], members,
+            incident_edges=[(0, 1), (0, 2), (3, 1), (0, 3)],
+            min_len=2.0, min_ratio=4.0, floor=0.25, max_stretch=4.0, edge_slack=0.0, lookahead=0.15,
+        )
+        self.assertEqual(len(rows), 2)
+        pi0, dir0, bud0 = rows[0]
+        pi1, dir1, bud1 = rows[1]
+        self.assertEqual(pi0, 0)
+        np.testing.assert_allclose(dir0, [0.0, -1.0, 0.0], atol=1e-6)
+        self.assertAlmostEqual(bud0, 0.0, places=6)
+        self.assertEqual(pi1, 0)
+        np.testing.assert_allclose(dir1, [0.0, 1.0, 0.0], atol=1e-6)
+        self.assertAlmostEqual(bud1, 0.0, places=6)
+
+    def test_solve_group_clear_lp_reports_blocked_by_edge_lp_guard(self):
+        # Vertex buried at -0.25 needs +Y move, but edge constraint forbids +Y growth (budget=0.0).
+        sd_g = np.array([[-0.25]], dtype=np.float64)
+        norm_g = np.array([[[0.0, 1.0, 0.0]]], dtype=np.float64)
+        w_mat = np.array([[1.0]], dtype=np.float64)
+        edge_constraints = [(0, np.array([0.0, 1.0, 0.0], dtype=np.float64), 0.0)]
+        res = ube_a.solve_group_clear_lp(
+            sd_g, norm_g, ["Plus@1"], w_mat, freeze_x=False,
+            edge_constraints=edge_constraints,
+        )
+        self.assertFalse(res["feasible"])
+        self.assertEqual(res["reason"], "blocked_by_edge_lp_guard")
+        self.assertGreaterEqual(res["unconstrained_gain"], 0.1)
+
 
 if __name__ == "__main__":
     unittest.main()
