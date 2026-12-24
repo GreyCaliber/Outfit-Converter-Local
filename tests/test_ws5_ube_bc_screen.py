@@ -150,7 +150,7 @@ class TestWS5UbeBCScreen(unittest.TestCase):
             [2.0, 0.0, 2.0],
             [-2.0, 0.0, 2.0],
         ], dtype=np.float64)
-        body_t = np.array([[0, 1, 2], [0, 2, 3]], dtype=np.int32)
+        body_t = np.array([[0, 2, 1], [0, 3, 2]], dtype=np.int32)
         cloth_v = body_v.copy()
         cloth_v[:, 1] = 0.5
         cloth_t = body_t.copy()
