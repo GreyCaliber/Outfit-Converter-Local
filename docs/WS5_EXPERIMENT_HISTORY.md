@@ -2689,6 +2689,23 @@ python -X utf8 tools/ws5_feather_mode_screen.py "$root/ws5_probe_20261220_052814
   - **`bc_both` — CLEAR REJ (6/6 `REJ`):** nearly identical to `c_incr` (`Steel Spk 2,024`, `Fold 2,532`, `NewBur=447 Deep=282`, `Calls/Rev=144/4,547`).
 - **Decision:** Reject `b_guard`, `c_incr`, and `bc_both` as implemented. Keep **Canary #2 (`4/6/0.45`, `dir_m=True`, `crse=True`)** as the experimental baseline and **H9b** in production. Next gate: Stage 4 (**A**: bounded multi-preset active-set correction with explicit infeasibility reporting & outward penalty) and/or optional separate `EnvMap`/`EnvMask` (`F`) metal diagnostic for `Steel`, reusing the 6 fresh Canary #2 caches.
 
+### Optional UBE Technique F: `EnvMap`/`EnvMask` Metal Detection & Rigidification Diagnostic (`2026-12-23`)
+
+- **Tool:** `tools/ws5_env_metal_diag.py` (fixed `ws5_cached` `pynifly` stub bypass by importing `pyn.pynifly` directly; fixed `solid_only` unconditional seam sync on shapes with 0 solid components). Reused the 6 fresh Canary #2 captures (`eng=110807`).
+- **Source NIF `EnvMap`/`EnvMask` inspection (`ws5_env_metal_20261224_003751/metal_diag.json`) — 6/6 clean classification:**
+  - `Breastplate (Bouncy)`: **`METAL=YES`** (`EnvMap=textures\cubemaps\ShinyBright_e.dds`, `EnvMask=textures\armor\steel\m\SteelArmor_M.dds`, `Comp=4 Solid=0 Smth=4 MaxDiag=35.35`).
+  - `S2`: **`METAL=YES`** (`EnvMap=textures\0halofarm\cubemaps\paladindark_e.dds`, `EnvMask=textures\0halofarm\nordicbikini\nordiccarvedcuirass_m.dds`, `Comp=6 Solid=0 Smth=6 MaxDiag=20.70`).
+  - `Gorget`: `no` (`Comp=2 Solid=0 Smth=2`) · `Cloak-main`: `no` (`Comp=1`) · `Cloak-upper`: `no` (`Comp=1`) · `T4`: `no` (`Comp=64 Solid=44 Smth=20`).
+- **Shadow rigidification screen (earlier full run before `--inspect-only`):**
+  - **Post-stress (`metal_rigid2`/`4`) — CLEAR NO-GO:** `Steel` `Spk 1,125→160/63`, **but `Poke 3,390→16,209/28,012 (4.8×/8.3×)`**, `PenT 3,222→4,878/6,931`, `NewBur=852/1,969`.
+  - **Pre-stress (`pre_rigid4`, UBE order) — strong on the two `METAL=YES` shapes, harmful on `T4`:**
+    - `Breastplate (Bouncy)` (`METAL=YES`): `Spk 1,125→825 (-27%)`, `Fold 1,898→893 (-53%)`, **`PenT 3,222→2,592 (-630)`**, `Crush 144→105`, `Peak 20.48→18.90`, `Winter conf 27→18 fold 68→25`, `Plus spk 117→64 fold 93→43` *(tradeoff: `Poke 3,390→3,887`, `Float 2,852→3,111`, `Winter grow 1.105→1.390`, `Plus conf 25→33`, `NewBur=301 Deep=201`)*.
+    - `S2` (`METAL=YES`): `Spk 0→0`, `Poke 0→0`, `Fold 59→2 (-97%)`, `Crush 114→8 (-93%)` *(minor: `PenT 36→58`, `Float 3→17`, `NewBur=4 Deep=0`)*.
+    - `T4` (`METAL=no`, auto-excluded by `EnvMap`/`EnvMask`): regressed (`Spk 1,638→2,584`, `Float 1,002→1,544`, `NewBur=660 Deep=760`).
+    - Non-metal shells also showed smoothing tradeoffs: `Cloak-main` `Spk 2→0 Poke 206→130 PenT 1,319→983 Fold 254→4 Peak 9.28→5.52` (`NewBur=49 Deep=45`); `Gorget` `Fold 410→0 Float 8→0 Peak 8.74→5.59` (`PenT 469→566`, `NewBur=60 Deep=93`).
+  - *(Audit note: that earlier full run had a harmless `solid_only` seam-sync-on-noop bug on `S2` only (`Chg=11`, `Fold 59→51`, no other metric change), subsequently fixed in `tools/ws5_env_metal_diag.py` with a unit test; all `metal_rigid*` and `pre_rigid4` numbers are unaffected.)*
+- **Takeaway:** `EnvMap`/`EnvMask` cleanly isolates shiny metal plates (`Steel`, `S2`) from multi-part straps (`T4`). Post-stress rigidification fails badly; **pre-stress** `EnvMap`/`EnvMask` smoothing (`pre_rigid4`) is a promising opt-in candidate for curved metal plates (`Spk`/`Fold`/`PenT` down) though it still leaves `Steel` `Plus` holes/poke tradeoffs (`conf 25→33`, `NewBur=301`). Next options (pending Astra review): `pre_rigid` round sweep (`1`/`2` vs `4`) and `EnvMap` vs component-size gating question, or Stage 4 (bounded multi-preset active-set `A` against residual `Steel`/`Gorget`/`Cloak-main` clips).
+
 
 
 
