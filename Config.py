@@ -159,19 +159,19 @@ SINGLE_SLIDER_MARGIN = 0.06   # Single-slider pass clearance
 KNOT_MAX_FORWARD = 4.0
 
 # Stress-pose push smoothing. When the calibration pushes buried cloth out of the skin, the push is blended into the
-# surrounding cloth so it doesn't leave a bump. H9b defaults are 3 / 3 / 0.35 (with both flags below False).
-# Canary #2 tested 4 / 6 / 0.45 (cut spikes/folds sharply, but visually puffed out Steel Breastplate and Imperial Light
-# T1-strap). Canary #3 tests tightening back to 3 / 3 / 0.35 with dir_m + crse still enabled.
-STRESS_SMOOTH_HOPS = 3
-STRESS_SMOOTH_ITERS = 3
-STRESS_SMOOTH_FACTOR = 0.35
+# surrounding cloth so it doesn't leave a bump. H9b production defaults are 3 / 3 / 0.35 (with both flags below False).
+# Canary #3 (3 / 3 / 0.35 with dir_m + crse) regressed spikes/folds/poke vs Canary #2 (4 / 6 / 0.45) without fixing
+# Steel Breastplate or Imperial Light T1-strap on WinterOnBustier. Restored Canary #2 as the experimental baseline.
+STRESS_SMOOTH_HOPS = 4
+STRESS_SMOOTH_ITERS = 6
+STRESS_SMOOTH_FACTOR = 0.45
 STRESS_FEATHER_HOPS = 2       # rings of final feathering around the pushed area
 STRESS_FEATHER_ITERS = 2      # final feathering iterations
 
 # Opt-in dir_m stress smoothing (H9b default: False).
 # True  = Keep smoothed direction while restoring non-outlier magnitude on pushout,
 #         and include adjusted_mask vertices in the post-loop feather ring.
-# Active Canary #3 test profile: ENABLE_COARSE_STRETCH_FIX=True, ENABLE_STRESS_DIR_M_SMOOTH=True, 3/3/0.35.
+# Restored Canary #2 experimental baseline: ENABLE_COARSE_STRETCH_FIX=True, ENABLE_STRESS_DIR_M_SMOOTH=True, 4/6/0.45.
 ENABLE_STRESS_DIR_M_SMOOTH = True
 
 # Surface normal alignment threshold (0.0 to 1.0):

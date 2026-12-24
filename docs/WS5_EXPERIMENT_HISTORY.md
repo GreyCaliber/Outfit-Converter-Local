@@ -2638,6 +2638,25 @@ python -X utf8 tools/ws5_feather_mode_screen.py "$root/ws5_probe_20261220_052814
   - **Hypothesis:** Tighter `3/3/0.35` push smoothing pulls curved shells (`Steel Breastplate`) and thin bands (`Imp Light T1-strap`) back toward the body while preserving most of `dir_m + crse`'s spike/fold reduction.
 - **Note:** H9b production defaults remain both flags `False` and `3/3/0.35`. Do not merge, adopt, or re-record goldens until owner approves.
 
+### Native Canary #3: `dir_m` + `crse` + `3/3/0.35` (`20261223_174713_117_p7292`, 2026-12-23)
+
+- **Comparison (exact apples-to-apples, `eng=110807 in=1170d2 judge=1.4(fe7505)`):**
+  - H9b: `20261223_041828_910_p33932` (`fp=40e79053e92f cfg=4b2789`)
+  - Canary #2 (`4/6/0.45`): `20261223_060614_951_p34220` (`fp=abc547f1ea06 cfg=056c0e`)
+  - Canary #3 (`3/3/0.35`): `20261223_174713_117_p7292` (`fp=394f9ed99a2f cfg=09e5a6`)
+- **Totals vs H9b:** `Conf 1,894→1,913 (+19)`, `Poke 4,874→4,806 (-68)`, `Spikes 536→414 (-122)`, `Fold 3,011→2,206 (-805)`, `Crush 358→363 (+5)`, `Better: 11 | Same: 2 | Drift: 2 | Mixed: 34 | Worse: 0 | Reg: 34`.
+- **Totals vs Canary #2:** **`Conf 1,962→1,913 (-49, C3 wins)`**, `Spikes 335→414 (+79)`, `Fold 1,943→2,206 (+263)`, `Poke 4,677→4,806 (+129)`, `Crush 398→363 (-35)`, `Better: 3 | Same: 3 | Drift: 2 | Mixed: 30 | Worse: 11 | Reg: 41`.
+- **Matched `per_pose` highlights (`Breastplate (Bouncy)` & `T1-strap`):**
+  - `Breastplate Winter@1`: H9b `conf=28 poke=151 spk=148 fold=142 crsh=7 maxD=5.64` (`float=141 grow=1.211`) | C2 `conf=24 poke=63 spk=88 fold=63 crsh=3 maxD=3.81` | C3 `conf=27 poke=70 spk=100 fold=88 crsh=4 maxD=3.32` (`float=159 grow=1.159`).
+  - `Breastplate Plus@1`: H9b `conf=18 poke=100 spk=121 fold=115 crsh=8 maxD=3.75` | C2 `conf=29 poke=167 spk=50 fold=89 crsh=9 maxD=3.24` (`float=109 grow=1.772`) | C3 `conf=23 poke=165 spk=64 fold=81 crsh=10 maxD=3.54`.
+  - `T1-strap Winter@1`: H9b `conf=3 poke=0 spk=35 fold=12 maxD=1.91` (`float=25 grow=2.840`) | C2 `conf=3 poke=1 spk=36 fold=6 maxD=2.58` (`float=29 grow=2.838`) | C3 `conf=3 poke=0 spk=37 fold=16 maxD=2.30` (`float=26 grow=3.316`).
+  - `T1-strap Plus@1`: H9b `conf=2 poke=44 spk=30 fold=17 maxD=2.58` | C2 `conf=1 poke=1,167 spk=20 fold=0 maxD=2.95` | C3 `conf=0 poke=9 spk=31 fold=8 maxD=1.57`.
+- **Owner visual review (3 BodySlide shots, `Fix Clipping` off):**
+  - `Steel Breastplate`: owner confirmed no major change on `WinterOnBustier`; `PlusOnBaphomet` retains twin symmetrical upper-inner ovals plus lower-outer pink specks on **both** plates.
+  - `Imperial Light T1-strap`: still floats wide as a flat rectangular box on `WinterOnBustier`; looks snug and clean on `PlusOnBaphomet` (`poke=9`, `conf=0`).
+- **Caveats confirmed by code audit:** (1) `MorphEngine.py:2632` invokes `_compute_pushout_vector(..., num_iters=1)` during single-slider conformation, so `dir_m` runs *before* cached pre-stress — all 6 existing H9b caches are stale vs Canary #2. (2) `scorecard.json` headline `float_n`/`grow` switched worst poses between runs (`Winter` vs `Plus`), and `per_pose` omits both fields; Stage 0 must compute matched-pose `float_n`/`grow` against original authored deltas.
+- **Decision:** Close Canary #3; restore **Canary #2 (`4/6/0.45`, `dir_m=True`, `crse=True`)** as the experimental baseline (H9b stays production default). Approved next sequence: Stage 0 (matched captures + pose-matched `float_n`/`grow`) → Stage 1 (**B**: coupled no-harm guard + step halving) → Stage 2 (**C**: smooth incremental correction delta) → Stage 3 (**B+C**) → Stage 4 (**A**, bounded multi-preset correction) → Stage 5 (opt-in native canary + WW sweep, keeping `T1-strap` in regression checks).
+
 
 
 
