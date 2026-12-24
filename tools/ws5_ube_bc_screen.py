@@ -263,20 +263,35 @@ def apply_coupled_no_harm_feather(
             stats["feather_verts_blocked"] += len(groups[r])
 
     # Re-apply coupling transforms and verify final coupled result introduces zero harm.
-    out = _apply_coupling_finalize(out, topo, binding, follow_couples, sync_fn, rigid_fn)
-    after_sd = np.asarray(sd_fn(base_pts[eval_idx] + out[eval_idx]), dtype=np.float64)
-    final_ok = vertex_no_harm_ok(before_sd, after_sd, inside_eps=inside_eps, worse_depth=worse_depth)
-    if not np.all(final_ok):
+    # If an already-reverted group is harmed again by remaining accepted groups' coupling,
+    # escalate to reverting all touched groups back to pre_push (matching UBE's final guard).
+    reverted_roots = {r for r, sc in chosen_scale.items() if sc == 0.0}
+    for _ in range(len(touched_roots) + 1):
+        out = _apply_coupling_finalize(out, topo, binding, follow_couples, sync_fn, rigid_fn)
+        after_sd = np.asarray(sd_fn(base_pts[eval_idx] + out[eval_idx]), dtype=np.float64)
+        final_ok = vertex_no_harm_ok(before_sd, after_sd, inside_eps=inside_eps, worse_depth=worse_depth)
+        if np.all(final_ok):
+            break
         bad_roots = sorted({int(roots[eval_idx[k]]) for k in np.flatnonzero(~final_ok)})
+        if any(r in reverted_roots for r in bad_roots):
+            for r in touched_roots:
+                if r not in reverted_roots:
+                    if 0.0 < chosen_scale.get(r, 0.0) < 1.0:
+                        stats["feather_groups_halved"] = max(0, stats["feather_groups_halved"] - 1)
+                    stats["feather_groups_reverted"] += 1
+                    stats["feather_verts_blocked"] += len(groups[r])
+                    reverted_roots.add(r)
+            out = pre_push.copy()
+            out = _apply_coupling_finalize(out, topo, binding, follow_couples, sync_fn, rigid_fn)
+            break
         for r in bad_roots:
             idx = groups[r]
             out[idx] = pre_push[idx]
-            if chosen_scale.get(r, 0.0) > 0.0:
-                if chosen_scale[r] < 1.0:
-                    stats["feather_groups_halved"] = max(0, stats["feather_groups_halved"] - 1)
-                stats["feather_groups_reverted"] += 1
-                stats["feather_verts_blocked"] += len(idx)
-        out = _apply_coupling_finalize(out, topo, binding, follow_couples, sync_fn, rigid_fn)
+            if 0.0 < chosen_scale.get(r, 0.0) < 1.0:
+                stats["feather_groups_halved"] = max(0, stats["feather_groups_halved"] - 1)
+            stats["feather_groups_reverted"] += 1
+            stats["feather_verts_blocked"] += len(idx)
+            reverted_roots.add(r)
     return out.astype(np.float32), stats
 
 
