@@ -74,6 +74,49 @@ class TestActiveSetClearFoldCrushGuard(unittest.TestCase):
         self.assertFalse(ok)
         self.assertEqual(reason, "crush")
 
+    def test_prepared_patch_matches_fold_crush_ok_and_caches_ref_folds(self):
+        rest, tris = self._two_tri_strip()
+        topo = asc._precompute_fold_crush_topo(rest, tris)
+        members = np.array([3], dtype=np.int32)
+        inc_tris = sorted({ti for m in members.tolist() for ti in topo["inc_tris"][m]})
+        patch = asc._prepare_fold_crush_patch(topo, [rest], [rest], members, inc_tris)
+        self.assertIsNone(patch["poses"][0]["f_ref_both"])
+
+        cases = [
+            [rest[members] + np.array([[0.0, 0.0, 0.2]])],
+            [np.array([[-0.5, -0.5, -0.1]], dtype=np.float64)],
+            [np.array([[0.55, 0.55, 0.0]], dtype=np.float64)],
+            [np.array([[0.5, 0.5, 0.0]], dtype=np.float64)],
+        ]
+        for cand in cases:
+            self.assertEqual(
+                asc._fold_crush_ok_prepared(patch, cand),
+                asc._fold_crush_ok(topo, cand, [rest], [rest], members, inc_tris),
+            )
+        self.assertIsNotNone(patch["poses"][0]["f_ref_both"])
+
+    def test_group_edit_empties_slider_matches_full_copy(self):
+        members = np.array([1], dtype=np.int32)
+        outside = np.array([True, False, True], dtype=bool)
+        cases = [
+            (np.zeros((3, 3), dtype=np.float32), np.array([0.001, 0.0, 0.0])),
+            (np.array([[0.0, 0.0, 0.0], [0.01, 0.0, 0.0], [0.0, 0.0, 0.0]], dtype=np.float32), np.array([-0.009, 0.0, 0.0])),
+            (np.array([[0.001, 0.0, 0.0], [0.01, 0.0, 0.0], [0.0, 0.0, 0.0]], dtype=np.float32), np.array([-0.009, 0.0, 0.0])),
+            (np.array([[0.05, 0.0, 0.0], [0.01, 0.0, 0.0], [0.0, 0.0, 0.0]], dtype=np.float32), np.array([-0.009, 0.0, 0.0])),
+            (np.array([[np.nan, 0.0, 0.0], [0.01, 0.0, 0.0], [0.0, 0.0, 0.0]], dtype=np.float32), np.array([-0.009, 0.0, 0.0])),
+            (np.array([[0.0, 0.0, 0.0], [0.01, 0.0, 0.0], [0.0, 0.0, 0.0]], dtype=np.float32), np.array([0.0, 0.0, 0.0])),
+        ]
+        for cur_f, dv in cases:
+            exp = False
+            if np.any(cur_f != 0):
+                trial = cur_f.astype(np.float64).copy()
+                trial[members] += dv[None, :]
+                exp = float(np.max(np.abs(trial))) <= 2e-3
+            got1, cache = asc._group_edit_empties_slider(cur_f, members, dv, outside, cached_out=None)
+            got2, _ = asc._group_edit_empties_slider(cur_f, members, dv, outside, cached_out=cache)
+            self.assertEqual(got1, exp)
+            self.assertEqual(got2, exp)
+
     def test_clean_room_imports_only(self):
         src = open("ActiveSetClear.py", encoding="utf-8").read()
         self.assertNotIn("import bench", src)

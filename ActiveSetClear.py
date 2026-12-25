@@ -545,15 +545,15 @@ def _fold_flags_local(verts, fc_topo, sub_tris, sub_pairs):
     return fold_ext[sub_pos]
 
 
-def _fold_crush_ok(fc_topo, cand_grp_posed, base_posed, ctrl_posed, members, inc_tris):
-    """Reject any candidate move that creates a new fold/crease, creates crush, or deepens crush/collapse."""
+def _prepare_fold_crush_patch(fc_topo, base_posed, ctrl_posed, members, inc_tris):
+    """Precompute alpha-invariant fold/crush patch data once per candidate group."""
     if len(inc_tris) == 0:
-        return True, None
+        return None
     t_all = fc_topo["tris"]
     valid_rest = fc_topo["valid_rest"]
     chk_tris = np.asarray([ti for ti in inc_tris if valid_rest[ti]], dtype=np.int32)
     if len(chk_tris) == 0:
-        return True, None
+        return None
 
     pair_set = set()
     for ti in chk_tris.tolist():
@@ -571,20 +571,19 @@ def _fold_crush_ok(fc_topo, cand_grp_posed, base_posed, ctrl_posed, members, inc
 
     # Collect unique vertex ids touching fold_tris so we remap only a tiny vertex slice.
     uniq_v, inv_v = np.unique(t_all[fold_tris], return_inverse=True)
-    # Build inverse maps for local_t / fold_tris into uniq_v.
-    v_to_local = {int(v): i for i, v in enumerate(uniq_v.tolist())}
-    chk_t_local = np.array([[v_to_local[int(v)] for v in row] for row in local_t.tolist()], dtype=np.int32)
+    chk_t_local = np.searchsorted(uniq_v, local_t).astype(np.int32)
     fold_t_local = inv_v.reshape(len(fold_tris), 3).astype(np.int32)
     m_pos = {int(m): idx for idx, m in enumerate(members.tolist())}
-    mem_slots = [(v_to_local[int(v)], m_pos[int(v)]) for v in uniq_v.tolist() if int(v) in m_pos]
+    mem_pairs = [(i, m_pos[int(v)]) for i, v in enumerate(uniq_v.tolist()) if int(v) in m_pos]
+    mem_loc = np.asarray([p[0] for p in mem_pairs], dtype=np.int32)
+    mem_grp = np.asarray([p[1] for p in mem_pairs], dtype=np.int32)
 
     # Remap strictly onto patch size (O(|patch|), never O(|mesh|)).
-    t_to_local = {int(t): i for i, t in enumerate(fold_tris.tolist())}
     remapped_sub_tris = np.arange(len(fold_tris), dtype=np.int32)
     remapped_sub_pairs = np.arange(len(sub_pairs), dtype=np.int32)
     if len(sub_pairs) > 0:
-        r_pa = np.fromiter((t_to_local[int(t)] for t in fc_topo["pair_a"][sub_pairs]), dtype=np.int32, count=len(sub_pairs))
-        r_pb = np.fromiter((t_to_local[int(t)] for t in fc_topo["pair_b"][sub_pairs]), dtype=np.int32, count=len(sub_pairs))
+        r_pa = np.searchsorted(fold_tris, fc_topo["pair_a"][sub_pairs]).astype(np.int32)
+        r_pb = np.searchsorted(fold_tris, fc_topo["pair_b"][sub_pairs]).astype(np.int32)
         r_ps = fc_topo["pair_smooth"][sub_pairs]
     else:
         r_pa = np.zeros(0, dtype=np.int32)
@@ -599,38 +598,103 @@ def _fold_crush_ok(fc_topo, cand_grp_posed, base_posed, ctrl_posed, members, inc
         "pair_smooth": r_ps,
     }
 
-    for pi, grp_pts in enumerate(cand_grp_posed):
-        bp = base_posed[pi]
-        cp = ctrl_posed[pi]
+    poses = []
+    for bp, cp in zip(base_posed, ctrl_posed):
         base_u = bp[uniq_v]
         ctrl_u = cp[uniq_v]
-        cand_u = base_u.copy()
-        for loc_i, grp_i in mem_slots:
-            cand_u[loc_i] = grp_pts[grp_i]
-
-        s_cand = _tri_min_scales_batch(cand_u, chk_t_local, a0, b0, c0)
         s_base = _tri_min_scales_batch(base_u, chk_t_local, a0, b0, c0)
         s_ctrl = _tri_min_scales_batch(ctrl_u, chk_t_local, a0, b0, c0)
+        area_base, _ = _tri_areas_and_normals(base_u, chk_t_local)
+        area_ctrl, _ = _tri_areas_and_normals(ctrl_u, chk_t_local)
+        poses.append({
+            "base_u": base_u,
+            "ctrl_u": ctrl_u,
+            "ref_min": np.minimum(s_base, s_ctrl),
+            "crush_always": (s_base >= CRUSH_MIN_SCALE) | (s_ctrl >= CRUSH_MIN_SCALE),
+            "area_alive": (area_base > TRI_VALID_AREA_POSED) | (area_ctrl > TRI_VALID_AREA_POSED),
+            "f_ref_both": None,
+        })
+
+    return {
+        "a0": a0,
+        "b0": b0,
+        "c0": c0,
+        "chk_t_local": chk_t_local,
+        "mem_loc": mem_loc,
+        "mem_grp": mem_grp,
+        "remapped_topo": remapped_topo,
+        "remapped_sub_tris": remapped_sub_tris,
+        "remapped_sub_pairs": remapped_sub_pairs,
+        "poses": poses,
+    }
+
+
+def _fold_crush_ok_prepared(patch, cand_grp_posed):
+    """Evaluate fold/crush no-harm using a precomputed patch from `_prepare_fold_crush_patch`."""
+    if patch is None:
+        return True, None
+    a0 = patch["a0"]
+    b0 = patch["b0"]
+    c0 = patch["c0"]
+    chk_t_local = patch["chk_t_local"]
+    mem_loc = patch["mem_loc"]
+    mem_grp = patch["mem_grp"]
+    remapped_topo = patch["remapped_topo"]
+    remapped_sub_tris = patch["remapped_sub_tris"]
+    remapped_sub_pairs = patch["remapped_sub_pairs"]
+
+    for pose, grp_pts in zip(patch["poses"], cand_grp_posed):
+        base_u = pose["base_u"]
+        cand_u = base_u.copy()
+        if len(mem_loc) > 0:
+            cand_u[mem_loc] = grp_pts[mem_grp]
+
+        s_cand = _tri_min_scales_batch(cand_u, chk_t_local, a0, b0, c0)
         cr_cand = s_cand < CRUSH_MIN_SCALE
         if np.any(cr_cand):
-            ref_min = np.minimum(s_base, s_ctrl)
-            bad_cr = cr_cand & ((s_base >= CRUSH_MIN_SCALE) | (s_ctrl >= CRUSH_MIN_SCALE) | (s_cand < ref_min - CRUSH_WORSE_EPS))
+            bad_cr = cr_cand & (pose["crush_always"] | (s_cand < pose["ref_min"] - CRUSH_WORSE_EPS))
             if np.any(bad_cr):
                 return False, "crush"
 
         area_cand, _ = _tri_areas_and_normals(cand_u, chk_t_local)
-        area_base, _ = _tri_areas_and_normals(base_u, chk_t_local)
-        area_ctrl, _ = _tri_areas_and_normals(ctrl_u, chk_t_local)
-        if np.any((area_cand <= TRI_VALID_AREA_POSED) & ((area_base > TRI_VALID_AREA_POSED) | (area_ctrl > TRI_VALID_AREA_POSED))):
+        if np.any((area_cand <= TRI_VALID_AREA_POSED) & pose["area_alive"]):
             return False, "crush"
 
         f_cand = _fold_flags_local(cand_u, remapped_topo, remapped_sub_tris, remapped_sub_pairs)
         if np.any(f_cand):
-            f_base = _fold_flags_local(base_u, remapped_topo, remapped_sub_tris, remapped_sub_pairs)
-            f_ctrl = _fold_flags_local(ctrl_u, remapped_topo, remapped_sub_tris, remapped_sub_pairs)
-            if np.any(f_cand & (~(f_base & f_ctrl))):
+            f_ref_both = pose["f_ref_both"]
+            if f_ref_both is None:
+                f_base = _fold_flags_local(base_u, remapped_topo, remapped_sub_tris, remapped_sub_pairs)
+                f_ctrl = _fold_flags_local(pose["ctrl_u"], remapped_topo, remapped_sub_tris, remapped_sub_pairs)
+                f_ref_both = f_base & f_ctrl
+                pose["f_ref_both"] = f_ref_both
+            if np.any(f_cand & (~f_ref_both)):
                 return False, "fold"
     return True, None
+
+
+def _fold_crush_ok(fc_topo, cand_grp_posed, base_posed, ctrl_posed, members, inc_tris):
+    """Reject any candidate move that creates a new fold/crease, creates crush, or deepens crush/collapse."""
+    patch = _prepare_fold_crush_patch(fc_topo, base_posed, ctrl_posed, members, inc_tris)
+    return _fold_crush_ok_prepared(patch, cand_grp_posed)
+
+
+def _group_edit_empties_slider(cur_f, members, dv, outside_mask, cached_out=None, eps=2e-3):
+    """Return `(empties, updated_cached_out)` without copying the full `(n_verts, 3)` array."""
+    cur_m = cur_f[members]
+    mem_max = float(np.max(np.abs(cur_m.astype(np.float64) + dv[None, :])))
+    if not (mem_max <= eps):
+        return False, cached_out
+    if cached_out is None:
+        out_f = cur_f[outside_mask]
+        if len(out_f):
+            out_max = float(np.max(np.abs(out_f.astype(np.float64))))
+            cached_out = (out_max > 0.0, out_max <= eps)
+        else:
+            cached_out = (False, True)
+    out_nz, out_le_eps = cached_out
+    return bool(out_le_eps and (out_nz or bool(np.any(cur_m != 0)))), cached_out
+
 
 
 def _pose_normal_row(w_row, nvec, freeze_x):
@@ -930,6 +994,10 @@ def apply_active_set_clear(
             if delta is None:
                 continue
 
+            outside_mask = None
+            outside_cache = {}
+            fc_patch = None
+            fc_built = False
             for alpha in ALPHAS:
                 scaled = alpha * delta
                 empties = False
@@ -938,12 +1006,18 @@ def apply_active_set_clear(
                     if float(np.max(np.abs(dv))) <= 1e-12:
                         continue
                     cur_f = work_fields[sname]
-                    if np.any(cur_f != 0):
-                        trial_f = cur_f.astype(np.float64).copy()
-                        trial_f[members] += dv[None, :]
-                        if float(np.max(np.abs(trial_f))) <= 2e-3:
-                            empties = True
-                            break
+                    cached_out = outside_cache.get(si)
+                    if cached_out is None and outside_mask is None:
+                        outside_mask = np.ones(n_verts, dtype=bool)
+                        outside_mask[members] = False
+                    empties_si, new_cached_out = _group_edit_empties_slider(
+                        cur_f, members, dv, outside_mask, cached_out=cached_out,
+                    )
+                    if new_cached_out is not None and cached_out is None:
+                        outside_cache[si] = new_cached_out
+                    if empties_si:
+                        empties = True
+                        break
                 if empties:
                     continue
 
@@ -955,6 +1029,11 @@ def apply_active_set_clear(
                 new_def = 0.0
                 for pi, g in enumerate(guards):
                     d_pose = w_mat[pi] @ scaled
+                    if not np.any(d_pose):
+                        cand_grp_posed.append(work_posed[pi][members])
+                        new_sds.append(work_sd[pi][members])
+                        new_tris.append(None)
+                        continue
                     cand_pts = work_posed[pi][members] + d_pose[None, :]
                     cand_grp_posed.append(cand_pts)
                     q = query_signed_distance(cand_pts, pose_surfs[g["pose_key"]], eps=eps)
@@ -978,8 +1057,11 @@ def apply_active_set_clear(
                 if not _edge_safety_ok(rest_verts, cand_grp_posed, work_posed, ctrl_posed, members, inc_edges, edge_slack=edge_slack):
                     continue
                 if fc_topo is not None:
-                    inc_tris = sorted({ti for m in members.tolist() for ti in fc_topo["inc_tris"][m]})
-                    fc_ok, fc_reason = _fold_crush_ok(fc_topo, cand_grp_posed, work_posed, ctrl_posed, members, inc_tris)
+                    if not fc_built:
+                        inc_tris = sorted({ti for m in members.tolist() for ti in fc_topo["inc_tris"][m]})
+                        fc_patch = _prepare_fold_crush_patch(fc_topo, work_posed, ctrl_posed, members, inc_tris)
+                        fc_built = True
+                    fc_ok, fc_reason = _fold_crush_ok_prepared(fc_patch, cand_grp_posed)
                     if not fc_ok:
                         if fc_reason == "crush":
                             rej_crush += 1
@@ -994,6 +1076,8 @@ def apply_active_set_clear(
                             work_fields[sname][members].astype(np.float64) + dv[None, :]
                         ).astype(work_fields[sname].dtype)
                 for pi, g in enumerate(guards):
+                    if new_tris[pi] is None:
+                        continue
                     work_sd[pi][members] = new_sds[pi]
                     work_posed[pi][members] = cand_grp_posed[pi]
                     work_norm[pi][members] = _surface_outward_normals(cand_grp_posed[pi], pose_surfs[g["pose_key"]], new_tris[pi])
