@@ -971,7 +971,9 @@ def apply_active_set_clear(
     solved = 0
     rej_fold = 0
     rej_crush = 0
+    rounds_run = 0
     for _rnd in range(int(max_rounds)):
+        rounds_run += 1
         sd_arr = np.stack(work_sd, axis=0)
         buried_roots = sorted({int(roots[vi]) for vi in np.flatnonzero(np.any(sd_arr < INSIDE_EPS, axis=0))})
         rnd_commits = 0
@@ -1093,5 +1095,6 @@ def apply_active_set_clear(
         "changed": int(changed),
         "rej_fold": int(rej_fold),
         "rej_crush": int(rej_crush),
+        "rounds_run": int(rounds_run),
         "seconds": round(time.perf_counter() - t0, 3),
     }

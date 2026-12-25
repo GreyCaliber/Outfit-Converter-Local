@@ -233,6 +233,17 @@ class TestReporting(unittest.TestCase):
             Report.build_fingerprint(config_mod=on_cfg)["config_hash"],
         )
 
+    def test_active_set_clear_max_rounds_fingerprint(self):
+        from types import SimpleNamespace
+        def_cfg = SimpleNamespace(ENABLE_ACTIVE_SET_CLEAR=True, ACTIVE_SET_CLEAR_MAX_ROUNDS=2)
+        hi_cfg = SimpleNamespace(ENABLE_ACTIVE_SET_CLEAR=True, ACTIVE_SET_CLEAR_MAX_ROUNDS=4)
+        self.assertNotIn("ACTIVE_SET_CLEAR_MAX_ROUNDS", Report.build_config_payload(config_mod=def_cfg))
+        self.assertEqual(Report.build_config_payload(config_mod=hi_cfg)["ACTIVE_SET_CLEAR_MAX_ROUNDS"], 4)
+        self.assertNotEqual(
+            Report.build_fingerprint(config_mod=def_cfg)["config_hash"],
+            Report.build_fingerprint(config_mod=hi_cfg)["config_hash"],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

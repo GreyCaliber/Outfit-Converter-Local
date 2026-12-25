@@ -107,6 +107,9 @@ def build_config_payload(config_mod=None, resolved_presets=None):
         payload["ENABLE_COARSE_PASS_C_NORMAL_PROJ"] = True
     if getattr(cfg, "ENABLE_ACTIVE_SET_CLEAR", False):
         payload["ENABLE_ACTIVE_SET_CLEAR"] = True
+        asc_mr = int(getattr(cfg, "ACTIVE_SET_CLEAR_MAX_ROUNDS", 2))
+        if asc_mr != 2:
+            payload["ACTIVE_SET_CLEAR_MAX_ROUNDS"] = asc_mr
     if resolved_presets is not None:
         # Include resolved weights from external preset XMLs so edits there change the fingerprint too
         payload["_resolved_presets"] = [

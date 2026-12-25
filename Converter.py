@@ -204,6 +204,9 @@ def compute_config_hash():
         payload["enable_coarse_pass_c_normal_proj"] = True
     if getattr(Config, "ENABLE_ACTIVE_SET_CLEAR", False):
         payload["enable_active_set_clear"] = True
+        asc_mr = int(getattr(Config, "ACTIVE_SET_CLEAR_MAX_ROUNDS", 2))
+        if asc_mr != 2:
+            payload["active_set_clear_max_rounds"] = asc_mr
     raw = json.dumps(payload, sort_keys=True).encode("utf-8")
     return hashlib.sha256(raw).hexdigest()[:12]
 
@@ -1166,13 +1169,17 @@ def process_sliderset(
                     new_deltas, asc_stats = ActiveSetClear.apply_active_set_clear(
                         engine, sg, prev_deltas, editable_sliders[t_name], stress_poses,
                         stack_weighted_deltas, surf_cache=asc_surf_cache,
+                        max_rounds=int(getattr(Config, "ACTIVE_SET_CLEAR_MAX_ROUNDS", ActiveSetClear.DEFAULT_MAX_ROUNDS)),
                     )
                     if asc_stats["changed"] > 0:
                         for s_k in editable_sliders[t_name]:
                             if s_k in new_deltas and s_k in prev_deltas and not np.array_equal(new_deltas[s_k], prev_deltas[s_k]):
                                 pose_ver[t_name][s_k] = pose_ver[t_name].get(s_k, 0) + 1
                         shape_deltas[t_name] = new_deltas
-                    asc_summary.append(f"{t_name}={asc_stats['solved']}/{asc_stats['changed']}({asc_stats['seconds']:.1f}s)")
+                    rf = asc_stats.get("rej_fold", 0)
+                    rc = asc_stats.get("rej_crush", 0)
+                    rr = asc_stats.get("rounds_run", 0)
+                    asc_summary.append(f"{t_name}={asc_stats['solved']}/{asc_stats['changed']}(r{rr},rf{rf},rc{rc},{asc_stats['seconds']:.1f}s)")
                     asc_rows.append((asc_stats["changed"], asc_stats["solved"], asc_stats["seconds"], t_name))
                 except Exception as exc:
                     print(f"  [!] {sset_name} ({t_name}) active-set clear fallback: {exc}", flush=True)

@@ -184,10 +184,9 @@ ENABLE_STRESS_DIR_M_SMOOTH = True
 # Crsh 384->380, but Spk 339->348 (+9; Steel Breastplate Spk 50->58, Conf 29->35). Keep False.
 ENABLE_DIR_M_MAG_CAP = False
 
-# Opt-in Pass C coarse-triangle normal projection (single-hypothesis experiment vs 20261225_024616_083_p23948).
-# True  = Project coarse-triangle (max_e > 3.0) interior sag push vectors onto each corner's bound_norm
-#         to eliminate sideways shear/tilting from glancing hits (targets Steel Breastplate, WenchChest, Blades T4).
-ENABLE_COARSE_PASS_C_NORMAL_PROJ = True
+# Closed (20261225_045949_917_p3516 vs 20261225_024616_083_p23948): Conf 1848->1841, Steel Breastplate Conf 29->27/Fld 87->77/wE 16.7->16.2,
+# but Poke 4737->4891 (+154; Steel Plus 170->274, Dev 1384->2151), Spk 339->346, Fold 1979->1998, Crsh 384->387. Keep False.
+ENABLE_COARSE_PASS_C_NORMAL_PROJ = False
 
 # Opt-in Stage 5 bounded multi-preset active-set clearance pass (a_clr_sl; enabled 2026-12-24 as Canary #4b experimental baseline).
 # Canary #4 (unguarded, 20261224_063649_949_p27740) was rejected due to Fold/Crsh blowup (sum@1 Fold 7729->11082, Crsh 1159->1513).
@@ -196,6 +195,8 @@ ENABLE_COARSE_PASS_C_NORMAL_PROJ = True
 #   sum@1 beats H9b on all 5 metrics: Conf 10137->9371 (-7.6%), Poke 21221->20906 (-1.5%), Spk 3754->3011 (-19.8%), Fold 12194->7504 (-38.5%), Crsh 1420->1142 (-19.6%).
 #   Sweep sweep_20261224_194156_275_p27724 vs C4 sweep: 0 Worse, Conf -4.3%, Poke -1.9%, Spk -6.5%, Fold -30.3%, Crsh -6.2%.
 ENABLE_ACTIVE_SET_CLEAR = True
+# Guarded extra clearance rounds (default 2 in ActiveSetClear.py; 4 is a single-hypothesis test vs 20261225_024616_083_p23948).
+ACTIVE_SET_CLEAR_MAX_ROUNDS = 4
 
 # Surface normal alignment threshold (0.0 to 1.0):
 # Prevents front-facing clothing from binding to back-facing body skin through thin geometry.
