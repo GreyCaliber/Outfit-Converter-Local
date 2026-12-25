@@ -32,6 +32,7 @@ from Config import (
     STRESS_FEATHER_ITERS,
     ENABLE_STRESS_DIR_M_SMOOTH,
     ENABLE_DIR_M_MAG_CAP,
+    ENABLE_COARSE_PASS_C_NORMAL_PROJ,
     RIGID_CHARM_MAX_VERTS,
     RIGID_CHARM_MAX_EXTENT,
     ENABLE_CLOSED_CHARM_FIX,
@@ -2389,10 +2390,17 @@ class MorphConformEngine:
                                 is_coarse_blk = coarse_swell_mask[m_blk]
                                 for c in cols:
                                     idx_c = tris_hit[:, c]
-                                    ok_c = (~is_coarse_blk) | (np.einsum("ij,ij->i", hn_hit, bound_norms[idx_c]) > 0.20)
+                                    dots_c = np.einsum("ij,ij->i", hn_hit, bound_norms[idx_c])
+                                    ok_c = (~is_coarse_blk) | (dots_c > 0.20)
                                     if np.any(ok_c):
                                         idx_ok = idx_c[ok_c]
                                         vh_ok = vecs_hit[ok_c]
+                                        if ENABLE_COARSE_PASS_C_NORMAL_PROJ:
+                                            is_cb_ok = is_coarse_blk[ok_c]
+                                            if np.any(is_cb_ok):
+                                                bn_ok = bound_norms[idx_ok].astype(np.float64)
+                                                proj_ok = np.einsum("ij,ij->i", vh_ok, bn_ok)[:, None] * bn_ok
+                                                vh_ok = np.where(is_cb_ok[:, None], proj_ok, vh_ok)
                                         push_cnt += np.bincount(idx_ok, minlength=n_v)
                                         for ax in range(3):
                                             push_sum[:, ax] += np.bincount(idx_ok, weights=vh_ok[:, ax], minlength=n_v)
@@ -2419,6 +2427,9 @@ class MorphConformEngine:
                                     if np.any(ok_c):
                                         idx_ok = idx_c[ok_c]
                                         vh_ok = vecs_hit[ok_c]
+                                        if ENABLE_COARSE_PASS_C_NORMAL_PROJ:
+                                            bn_ok = bound_norms[idx_ok].astype(np.float64)
+                                            vh_ok = np.einsum("ij,ij->i", vh_ok, bn_ok)[:, None] * bn_ok
                                         push_cnt += wt * np.bincount(idx_ok, minlength=n_v)
                                         for ax in range(3):
                                             push_sum[:, ax] += wt * np.bincount(idx_ok, weights=vh_ok[:, ax], minlength=n_v)

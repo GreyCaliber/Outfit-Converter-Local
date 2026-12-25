@@ -103,6 +103,8 @@ def build_config_payload(config_mod=None, resolved_presets=None):
         payload["ENABLE_STRESS_DIR_M_SMOOTH"] = True
     if getattr(cfg, "ENABLE_DIR_M_MAG_CAP", False):
         payload["ENABLE_DIR_M_MAG_CAP"] = True
+    if getattr(cfg, "ENABLE_COARSE_PASS_C_NORMAL_PROJ", False):
+        payload["ENABLE_COARSE_PASS_C_NORMAL_PROJ"] = True
     if getattr(cfg, "ENABLE_ACTIVE_SET_CLEAR", False):
         payload["ENABLE_ACTIVE_SET_CLEAR"] = True
     if resolved_presets is not None:

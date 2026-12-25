@@ -180,10 +180,14 @@ STRESS_FEATHER_ITERS = 2      # final feathering iterations
 # Restored Canary #2 experimental baseline: ENABLE_COARSE_STRETCH_FIX=True, ENABLE_STRESS_DIR_M_SMOOTH=True, 4/6/0.45.
 ENABLE_STRESS_DIR_M_SMOOTH = True
 
-# Opt-in dir_m magnitude cap (single-hypothesis experiment vs 20261225_024616_083_p23948; H9b default: False).
-# True  = Keep the smoothed direction shift while clamping restored pushout magnitude to old_mag
-#         (fixes ||s_perp + old_mag * p_dirs|| > old_mag lateral inflation on curved armor/straps).
-ENABLE_DIR_M_MAG_CAP = True
+# Closed (20261225_041802_932_p28260 vs 20261225_024616_083_p23948): Conf 1848->1840, Poke 4737->4719, Fold 1979->1977,
+# Crsh 384->380, but Spk 339->348 (+9; Steel Breastplate Spk 50->58, Conf 29->35). Keep False.
+ENABLE_DIR_M_MAG_CAP = False
+
+# Opt-in Pass C coarse-triangle normal projection (single-hypothesis experiment vs 20261225_024616_083_p23948).
+# True  = Project coarse-triangle (max_e > 3.0) interior sag push vectors onto each corner's bound_norm
+#         to eliminate sideways shear/tilting from glancing hits (targets Steel Breastplate, WenchChest, Blades T4).
+ENABLE_COARSE_PASS_C_NORMAL_PROJ = True
 
 # Opt-in Stage 5 bounded multi-preset active-set clearance pass (a_clr_sl; enabled 2026-12-24 as Canary #4b experimental baseline).
 # Canary #4 (unguarded, 20261224_063649_949_p27740) was rejected due to Fold/Crsh blowup (sum@1 Fold 7729->11082, Crsh 1159->1513).

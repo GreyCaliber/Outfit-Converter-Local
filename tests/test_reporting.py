@@ -220,6 +220,19 @@ class TestReporting(unittest.TestCase):
             Report.build_fingerprint(config_mod=on_cfg)["config_hash"],
         )
 
+    def test_coarse_pass_c_normal_proj_flag_fingerprint(self):
+        from types import SimpleNamespace
+        off_cfg = SimpleNamespace(ENABLE_COARSE_PASS_C_NORMAL_PROJ=False)
+        on_cfg = SimpleNamespace(ENABLE_COARSE_PASS_C_NORMAL_PROJ=True)
+        off_payload = Report.build_config_payload(config_mod=off_cfg)
+        on_payload = Report.build_config_payload(config_mod=on_cfg)
+        self.assertNotIn("ENABLE_COARSE_PASS_C_NORMAL_PROJ", off_payload)
+        self.assertIs(on_payload["ENABLE_COARSE_PASS_C_NORMAL_PROJ"], True)
+        self.assertNotEqual(
+            Report.build_fingerprint(config_mod=off_cfg)["config_hash"],
+            Report.build_fingerprint(config_mod=on_cfg)["config_hash"],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
