@@ -195,8 +195,9 @@ ENABLE_COARSE_PASS_C_NORMAL_PROJ = False
 #   sum@1 beats H9b on all 5 metrics: Conf 10137->9371 (-7.6%), Poke 21221->20906 (-1.5%), Spk 3754->3011 (-19.8%), Fold 12194->7504 (-38.5%), Crsh 1420->1142 (-19.6%).
 #   Sweep sweep_20261224_194156_275_p27724 vs C4 sweep: 0 Worse, Conf -4.3%, Poke -1.9%, Spk -6.5%, Fold -30.3%, Crsh -6.2%.
 ENABLE_ACTIVE_SET_CLEAR = True
-# Guarded extra clearance rounds (default 2 in ActiveSetClear.py; 4 is a single-hypothesis test vs 20261225_024616_083_p23948).
-ACTIVE_SET_CLEAR_MAX_ROUNDS = 4
+# Closed (20261225_140248_734_p16408 vs 20261225_024616_083_p23948): 4 rounds slightly regressed all 5 totals
+# (Conf 1848->1850, Poke 4737->4757, Spk 339->341, Fold 1979->1988, Crsh 384->388; sweep 1/49 clean). Keep 2.
+ACTIVE_SET_CLEAR_MAX_ROUNDS = 2
 
 # Surface normal alignment threshold (0.0 to 1.0):
 # Prevents front-facing clothing from binding to back-facing body skin through thin geometry.
