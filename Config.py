@@ -180,10 +180,12 @@ STRESS_FEATHER_ITERS = 2      # final feathering iterations
 # Restored Canary #2 experimental baseline: ENABLE_COARSE_STRETCH_FIX=True, ENABLE_STRESS_DIR_M_SMOOTH=True, 4/6/0.45.
 ENABLE_STRESS_DIR_M_SMOOTH = True
 
-# Opt-in Stage 5 bounded multi-preset active-set clearance pass (a_clr_sl; default: False — REJECTED in Canary #4).
-# Canary #4 (20261224_063649_949_p27740, apples-to-apples @1 vs Canary #2): Conf 3445->2834 (-17.7%),
-# Spk 656->652 (-0.6%), Poke 10431->10660 (+2.2%), Fold 4033->6553 (+62.5%), Crsh 855->1166 (+36.4%).
-# Keep False unless a future prototype adds a strict fold/crush guard and full 27-guard/surface parity.
+# Opt-in Stage 5 bounded multi-preset active-set clearance pass (a_clr_sl; default: False pending owner visual sign-off).
+# Canary #4 (unguarded, 20261224_063649_949_p27740) was rejected due to Fold/Crsh blowup (sum@1 Fold 7729->11082, Crsh 1159->1513).
+# Canary #4b (fold/crush guard, 20261224_170658_575_p9156, matched fast:active):
+#   sum@1 beats C2 on all 5 metrics: Conf 9992->9371 (-6.2%), Poke 20958->20906 (-0.2%), Spk 3019->3011 (-0.3%), Fold 7729->7504 (-2.9%), Crsh 1159->1142 (-1.5%).
+#   sum@1 beats H9b on all 5 metrics: Conf 10137->9371 (-7.6%), Poke 21221->20906 (-1.5%), Spk 3754->3011 (-19.8%), Fold 12194->7504 (-38.5%), Crsh 1420->1142 (-19.6%).
+#   Sweep sweep_20261224_194156_275_p27724 vs C4 sweep: 0 Worse, Conf -4.3%, Poke -1.9%, Spk -6.5%, Fold -30.3%, Crsh -6.2%.
 ENABLE_ACTIVE_SET_CLEAR = False
 
 # Surface normal alignment threshold (0.0 to 1.0):
