@@ -117,6 +117,23 @@ class TestActiveSetClearFoldCrushGuard(unittest.TestCase):
             self.assertEqual(got1, exp)
             self.assertEqual(got2, exp)
 
+    def test_build_guard_schedule_deterministic_key_order(self):
+        poses_a = [
+            {"name": "BustierXL", "weights": {"ZSlider": 1.0, "ASlider": 0.5}},
+            {"name": "WinterOnBustier", "weights": {"MSlider": 0.8, "ASlider": 1.0}},
+        ]
+        poses_b = [
+            {"name": "BustierXL", "weights": {"ASlider": 0.5, "ZSlider": 1.0}},
+            {"name": "WinterOnBustier", "weights": {"ASlider": 1.0, "MSlider": 0.8}},
+        ]
+        ga = asc.build_guard_schedule(poses_a)
+        gb = asc.build_guard_schedule(poses_b)
+        ramps_a = [list(g["weights"].keys()) for g in ga if g["pose_key"].startswith("WinterRamp@")]
+        ramps_b = [list(g["weights"].keys()) for g in gb if g["pose_key"].startswith("WinterRamp@")]
+        self.assertEqual(ramps_a, ramps_b)
+        for keys in ramps_a:
+            self.assertEqual(keys, sorted(keys))
+
     def test_clean_room_imports_only(self):
         src = open("ActiveSetClear.py", encoding="utf-8").read()
         self.assertNotIn("import bench", src)

@@ -300,9 +300,9 @@ def interp_bound(binding, per_vertex_values):
 
 def stack_weighted_deltas(deltas_by_slider, weights_by_slider, like):
     stack = np.zeros_like(like)
-    for s_name, w in weights_by_slider.items():
+    for s_name in sorted(weights_by_slider):
         if s_name in deltas_by_slider:
-            stack += float(w) * deltas_by_slider[s_name]
+            stack += float(weights_by_slider[s_name]) * deltas_by_slider[s_name]
     return stack
 
 

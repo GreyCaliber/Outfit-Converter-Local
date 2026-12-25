@@ -253,7 +253,7 @@ def build_guard_schedule(stress_poses, ramp_steps=DEFAULT_RAMP_STEPS):
     if bust and wint:
         bw = bust["weights"]
         ww = wint["weights"]
-        keys = set(bw) | set(ww)
+        keys = sorted(set(bw) | set(ww))
         for t in ramp_steps:
             mix = {}
             for k in keys:

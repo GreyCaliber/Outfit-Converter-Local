@@ -134,6 +134,8 @@ def build_fingerprint(
         "MorphEngine.py": hash_file(os.path.join(repo_root, "MorphEngine.py")),
         "Converter.py": hash_file(os.path.join(repo_root, "Converter.py")),
     }
+    if getattr(cfg, "ENABLE_ACTIVE_SET_CLEAR", False):
+        engine_payload["ActiveSetClear.py"] = hash_file(os.path.join(repo_root, "ActiveSetClear.py"))
     engine_hash = _sha256_short(_canonical_json(engine_payload))
 
     config_payload = build_config_payload(config_mod=cfg, resolved_presets=resolved_presets)

@@ -202,6 +202,10 @@ class TestReporting(unittest.TestCase):
             Report.build_fingerprint(config_mod=off_cfg)["config_hash"],
             Report.build_fingerprint(config_mod=on_cfg)["config_hash"],
         )
+        self.assertNotEqual(
+            Report.build_fingerprint(config_mod=off_cfg)["engine_hash"],
+            Report.build_fingerprint(config_mod=on_cfg)["engine_hash"],
+        )
 
 
 if __name__ == "__main__":
