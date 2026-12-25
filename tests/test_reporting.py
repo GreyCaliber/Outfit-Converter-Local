@@ -207,6 +207,19 @@ class TestReporting(unittest.TestCase):
             Report.build_fingerprint(config_mod=on_cfg)["engine_hash"],
         )
 
+    def test_dir_m_mag_cap_flag_fingerprint(self):
+        from types import SimpleNamespace
+        off_cfg = SimpleNamespace(ENABLE_DIR_M_MAG_CAP=False)
+        on_cfg = SimpleNamespace(ENABLE_DIR_M_MAG_CAP=True)
+        off_payload = Report.build_config_payload(config_mod=off_cfg)
+        on_payload = Report.build_config_payload(config_mod=on_cfg)
+        self.assertNotIn("ENABLE_DIR_M_MAG_CAP", off_payload)
+        self.assertIs(on_payload["ENABLE_DIR_M_MAG_CAP"], True)
+        self.assertNotEqual(
+            Report.build_fingerprint(config_mod=off_cfg)["config_hash"],
+            Report.build_fingerprint(config_mod=on_cfg)["config_hash"],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

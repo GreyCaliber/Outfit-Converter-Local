@@ -198,6 +198,8 @@ def compute_config_hash():
     }
     if Config.ENABLE_STRESS_DIR_M_SMOOTH:
         payload["enable_stress_dir_m_smooth"] = True
+    if getattr(Config, "ENABLE_DIR_M_MAG_CAP", False):
+        payload["enable_dir_m_mag_cap"] = True
     if getattr(Config, "ENABLE_ACTIVE_SET_CLEAR", False):
         payload["enable_active_set_clear"] = True
     raw = json.dumps(payload, sort_keys=True).encode("utf-8")

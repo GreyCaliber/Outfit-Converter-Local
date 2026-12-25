@@ -180,6 +180,11 @@ STRESS_FEATHER_ITERS = 2      # final feathering iterations
 # Restored Canary #2 experimental baseline: ENABLE_COARSE_STRETCH_FIX=True, ENABLE_STRESS_DIR_M_SMOOTH=True, 4/6/0.45.
 ENABLE_STRESS_DIR_M_SMOOTH = True
 
+# Opt-in dir_m magnitude cap (single-hypothesis experiment vs 20261225_024616_083_p23948; H9b default: False).
+# True  = Keep the smoothed direction shift while clamping restored pushout magnitude to old_mag
+#         (fixes ||s_perp + old_mag * p_dirs|| > old_mag lateral inflation on curved armor/straps).
+ENABLE_DIR_M_MAG_CAP = True
+
 # Opt-in Stage 5 bounded multi-preset active-set clearance pass (a_clr_sl; enabled 2026-12-24 as Canary #4b experimental baseline).
 # Canary #4 (unguarded, 20261224_063649_949_p27740) was rejected due to Fold/Crsh blowup (sum@1 Fold 7729->11082, Crsh 1159->1513).
 # Canary #4b (fold/crush guard, 20261224_170658_575_p9156, matched fast:active):

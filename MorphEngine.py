@@ -31,6 +31,7 @@ from Config import (
     STRESS_FEATHER_HOPS,
     STRESS_FEATHER_ITERS,
     ENABLE_STRESS_DIR_M_SMOOTH,
+    ENABLE_DIR_M_MAG_CAP,
     RIGID_CHARM_MAX_VERTS,
     RIGID_CHARM_MAX_EXTENT,
     ENABLE_CLOSED_CHARM_FIX,
@@ -2543,7 +2544,13 @@ class MorphConformEngine:
                     if np.any(restore):
                         a_idx = np.where(smooth_adj)[0][restore]
                         if ENABLE_STRESS_DIR_M_SMOOTH:
-                            smoothed[a_idx] = smoothed[a_idx] + (old_mag[restore] - new_proj[restore])[:, None] * p_dirs[restore]
+                            restored = smoothed[a_idx] + (old_mag[restore] - new_proj[restore])[:, None] * p_dirs[restore]
+                            if ENABLE_DIR_M_MAG_CAP:
+                                r_mag = np.linalg.norm(restored, axis=1, keepdims=True)
+                                over_r = r_mag[:, 0] > old_mag[restore]
+                                if np.any(over_r):
+                                    restored[over_r] *= (old_mag[restore][over_r, None] / np.maximum(r_mag[over_r], 1e-8))
+                            smoothed[a_idx] = restored
                         else:
                             smoothed[a_idx] = pinned[restore]
                     total_push = sync_seam_push(rigidify_push(smoothed, topo, binding=binding), topo)

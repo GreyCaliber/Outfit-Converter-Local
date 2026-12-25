@@ -101,6 +101,8 @@ def build_config_payload(config_mod=None, resolved_presets=None):
         payload[key] = val
     if getattr(cfg, "ENABLE_STRESS_DIR_M_SMOOTH", False):
         payload["ENABLE_STRESS_DIR_M_SMOOTH"] = True
+    if getattr(cfg, "ENABLE_DIR_M_MAG_CAP", False):
+        payload["ENABLE_DIR_M_MAG_CAP"] = True
     if getattr(cfg, "ENABLE_ACTIVE_SET_CLEAR", False):
         payload["ENABLE_ACTIVE_SET_CLEAR"] = True
     if resolved_presets is not None:
