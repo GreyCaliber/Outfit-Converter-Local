@@ -194,6 +194,10 @@ class TestReporting(unittest.TestCase):
         from types import SimpleNamespace
         off_cfg = SimpleNamespace(ENABLE_ACTIVE_SET_CLEAR=False)
         on_cfg = SimpleNamespace(ENABLE_ACTIVE_SET_CLEAR=True)
+        trials = [SimpleNamespace(ENABLE_ACTIVE_SET_CLEAR=True, ACTIVE_SET_TRIAL=t)
+                  for t in ("C4b", "C4c", "C4d")]
+        self.assertEqual(Report.build_config_payload(trials[0]), Report.build_config_payload(on_cfg))
+        self.assertEqual(len({Report.build_fingerprint(config_mod=t)["config_hash"] for t in trials}), 3)
         off_payload = Report.build_config_payload(config_mod=off_cfg)
         on_payload = Report.build_config_payload(config_mod=on_cfg)
         self.assertNotIn("ENABLE_ACTIVE_SET_CLEAR", off_payload)

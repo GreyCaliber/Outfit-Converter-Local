@@ -518,6 +518,15 @@ _NEW_LOOP_ACCUM_C = (
     "        _ws5_last_step = iter_push.copy()"
 )
 
+_DIR_M_RESTORE = (
+    "                        restored = smoothed[a_idx] + (old_mag[restore] - new_proj[restore])[:, None] * p_dirs[restore]\n"
+    "                        if ENABLE_DIR_M_MAG_CAP:\n"
+    "                            r_mag = np.linalg.norm(restored, axis=1, keepdims=True)\n"
+    "                            over_r = r_mag[:, 0] > old_mag[restore]\n"
+    "                            if np.any(over_r):\n"
+    "                                restored[over_r] *= (old_mag[restore][over_r, None] / np.maximum(r_mag[over_r], 1e-8))\n"
+    "                        smoothed[a_idx] = restored\n"
+)
 _OLD_INLOOP_SMOOTH = (
     "                pinned = total_push[smooth_adj].copy()\n"
     "                ring = adjusted_ring(smooth_adj, topo, hops=STRESS_SMOOTH_HOPS, verts=armor_verts, max_edge_len=3.0)\n"
@@ -541,7 +550,7 @@ _OLD_INLOOP_SMOOTH = (
     "                if np.any(restore):\n"
     "                    a_idx = np.where(smooth_adj)[0][restore]\n"
     "                    if ENABLE_STRESS_DIR_M_SMOOTH:\n"
-    "                        smoothed[a_idx] = smoothed[a_idx] + (old_mag[restore] - new_proj[restore])[:, None] * p_dirs[restore]\n"
+    + _DIR_M_RESTORE +
     "                    else:\n"
     "                        smoothed[a_idx] = pinned[restore]\n"
     "                total_push = sync_seam_push(rigidify_push(smoothed, topo, binding=binding), topo)\n"
@@ -570,7 +579,7 @@ _NEW_INLOOP_SMOOTH_C = (
     "                if np.any(restore):\n"
     "                    a_idx = np.where(smooth_adj)[0][restore]\n"
     "                    if ENABLE_STRESS_DIR_M_SMOOTH:\n"
-    "                        smoothed[a_idx] = smoothed[a_idx] + (old_mag[restore] - new_proj[restore])[:, None] * p_dirs[restore]\n"
+    + _DIR_M_RESTORE +
     "                    else:\n"
     "                        smoothed[a_idx] = pinned[restore]\n"
     "                _ws5_last_step = smoothed\n"

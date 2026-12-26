@@ -469,6 +469,36 @@ def run_capture(folder, verify_zaps, archived_selection, *, ref_osp="", ref_slid
     }
 
 
+def follow_affinity(verts, armor_bw, ref_verts, ref_bw):
+    """Screen the raw named-bone overlap before any room test or rebinding."""
+    from scipy.spatial import cKDTree
+
+    bones = sorted(ref_bw)
+    def weights(rows, count):
+        matrix = np.zeros((count, len(bones)))
+        for col, bone in enumerate(bones):
+            for vi, weight in rows.get(bone, ()):
+                matrix[vi, col] += weight
+        sums = matrix.sum(axis=1, keepdims=True)
+        return np.divide(matrix, sums, out=np.zeros_like(matrix), where=sums > 0)
+
+    garment = weights(armor_bw, len(verts))
+    body = weights(ref_bw, len(ref_verts))
+    distances, indices = cKDTree(ref_verts).query(verts, k=min(8, len(body)))
+    indices = indices.reshape(len(verts), -1)
+    influence = 1.0 / (distances.reshape(indices.shape) ** 2 + 1e-4)
+    # For normalized distributions, shared weight equals one minus total variation.
+    matches = np.zeros(len(verts))
+    for col, ids in enumerate(indices.T):
+        overlap = np.minimum(garment, body[ids]).sum(axis=1)
+        matches += influence[:, col] * overlap
+    matches /= influence.sum(axis=1)
+    known = garment.sum(axis=1) > 0
+    candidates = np.flatnonzero(known & (matches < 0.60))
+    return {"matched_skeleton_verts": int(known.sum()), "below_060": len(candidates),
+            "candidates": [{"vid": int(i), "overlap": round(float(matches[i]), 5)} for i in candidates]}
+
+
 def run_osp_shape(osp_path, shape_query, *, sliderset_name="", ref_osp="", ref_sliderset=""):
     import MorphEngine as morph
     import Converter as converter
@@ -511,6 +541,7 @@ def run_osp_shape(osp_path, shape_query, *, sliderset_name="", ref_osp="", ref_s
     )
     return {
         "mode": "osp_direct",
+        "follow_affinity": follow_affinity(verts, armor_bw, ref_lib.base_verts, ref_bw),
         "shape": target_name,
         "nif_shape": nif_shape_name,
         "sliderset": sset.get("name"),
@@ -543,6 +574,9 @@ def print_report(results):
             f"{s.get('mean_group_l1', 0.0):6.3f} | {wf.get('count', 0):5d} "
             f"{wf.get('non_breast_to_breast_pct', 0.0):5.1f} {wf.get('body_breast_bound_pct', 0.0):5.1f} {sb_d}"
         )
+        if "follow_affinity" in item:
+            fa = item["follow_affinity"]
+            print(f"  Follow overlap <0.60: {fa['below_060']}/{fa['matched_skeleton_verts']} mapped vertices")
         bones_s = ", ".join(f"{b}({info['verts']}:{info['mean_weight']:.2f})" for b, info in sorted(item.get("armor_bones", {}).items()))
         if bones_s:
             print(f"  bones: {bones_s}")

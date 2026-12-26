@@ -5,6 +5,7 @@ Edit your file paths, MO2 behavior, and geometric tolerances here.
 NOTE: Margin, extent, and threshold values directly control 3D geometry behavior.
 """
 
+import os
 import re
 
 # =========================================================================
@@ -198,6 +199,10 @@ ENABLE_ACTIVE_SET_CLEAR = True
 # Closed (20261225_140248_734_p16408 vs 20261225_024616_083_p23948): 4 rounds slightly regressed all 5 totals
 # (Conf 1848->1850, Poke 4737->4757, Spk 339->341, Fold 1979->1988, Crsh 384->388; sweep 1/49 clean). Keep 2.
 ACTIVE_SET_CLEAR_MAX_ROUNDS = 2
+# Process-local WS5 trials. C4d adds the distance-query change on top of C4c.
+ACTIVE_SET_TRIAL = os.getenv("DV_ASC_TRIAL", "C4b").strip()
+if ACTIVE_SET_TRIAL not in ("C4b", "C4c", "C4d"):
+    raise ValueError("DV_ASC_TRIAL must be C4b, C4c or C4d")
 
 # Surface normal alignment threshold (0.0 to 1.0):
 # Prevents front-facing clothing from binding to back-facing body skin through thin geometry.

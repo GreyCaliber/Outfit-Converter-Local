@@ -53,6 +53,39 @@ Pass `--verify-zaps` on cached runs. Legacy `20261218`/`20261219` capture IDs ar
 
 ## 4. Next Queue & Quick Commands
 
+**C4c / C4d prepared, owner native runs pending.** C4b is still the default. In one PowerShell session run the three fast controls in order. Check that the first matches locked C4b before interpreting either change. Keep the converted folders for the per-shape Plus LP counters in `conversion.log`. Compare only adjacent runs. The first comparison will show updated engine and reporting hashes. Judge 1.4 metrics are unchanged.
+
+```powershell
+function Invoke-AscTrial([string]$Trial, [string]$Against) {
+    $prior = $env:DV_ASC_TRIAL
+    try {
+        $env:DV_ASC_TRIAL = $Trial
+        py -3 -X utf8 bench\Bench.py run --mode fast --zaps active --keep-converted | Select-String 'Bench run |Batch [0-9]|Saved run to|fallback|Kept converted|WARNING|ERROR' | Out-Host
+        if ($LASTEXITCODE -ne 0) { throw "Failed $Trial" }
+        $run = Get-Content .dv_bench\runs\latest.json -Raw -Encoding utf8 | ConvertFrom-Json
+        $id = $run.extra.run_id
+        $out = ".dv_bench\runs\$id\compare_$Trial.json"
+        py -3 -X utf8 bench\Bench.py compare $Against $id --json $out | Select-String '^Grouped:|^Totals:|WARNING' | Out-Host
+        if (-not (Test-Path -LiteralPath $out)) { throw "Missing comparison for $Trial" }
+        $comparison = Get-Content -LiteralPath $out -Raw -Encoding utf8 | ConvertFrom-Json
+        if ($comparison.matched -ne 49 -or $comparison.non_comparable -or ($Trial -eq 'C4b' -and $comparison.same -ne 49)) { throw "Inspect $out" }
+        if ($Trial -eq 'C4b') {
+            $locked = Get-Content ".dv_bench\runs\$Against\scorecard.json" -Raw -Encoding utf8 | ConvertFrom-Json
+            if (Compare-Object $locked.records $run.records -Property key,mesh_hash,delta_hash -CaseSensitive) { throw "C4b output changed. Inspect $out" }
+        }
+        return $id
+    } finally { $env:DV_ASC_TRIAL = $prior }
+}
+& {
+    $b = Invoke-AscTrial C4b 20261225_184826_288_p24356
+    $c = Invoke-AscTrial C4c $b
+    $d = Invoke-AscTrial C4d $c
+    py -3 -X utf8 tools\ws5_bone_binding_diag.py --osp 'D:\Modlists\JOJ\mods\TEWOBA Replacer (3BA)\CalienteTools\BodySlide\SliderSets\Bikini Rep-Imp Light(3BA).osp' --shape T1-strap
+}
+```
+
+C4c uses pose tags for eligibility while keeping protected deltas fixed. Compare per-pose Plus confirmed, poke, float and grow in `scorecard.json`. `limiting` counts active outward bounds with a nonzero objective cost before backtracking, not rejected edits. C4d adds vertex-incident triangles to the same solve. The strap check reports named-bone overlap before any proposed rebinding. Stop here for review. No preview, adoption or rewrite in these runs.
+
 1. **Priorities 1–3 COMPLETE (Serialized Disk Parity + 4-Endpoint Stage 0 + `pre_rigid` 1/2/4 Sweep):**
    - **Unit tests:** `test_reporting.py`, `test_ws5_ube_bc_screen.py`, `test_ws5_env_metal_diag.py` — **27/27 PASS**.
    - **Stage 0 4-endpoint attribution (`ws5_matched_pose_20261224_014333/matched_pose.json`):** Verified exact H9b/C2/C3 calibrated endpoints + all 4 C2 cache endpoints (`Winter70%`, `Winter100%`, `Plus75%`, `Plus100%`) across `@caps`; `Steel` disk parity confirmed (`Poke=3,080`, `PenT=2,844`, `Smear=4,061`); `Imp Light T1-strap` `Winter70%` `Float 25/29/26` (`Grow 2.840/2.838/3.316`), `Plus75%` `Poke 44→1,167→9`.

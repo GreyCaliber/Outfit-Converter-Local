@@ -16,6 +16,14 @@ import ws5_bone_binding_diag as bone_diag
 
 
 class TestWS5BoneBindingDiag(unittest.TestCase):
+    def test_follow_checks_individual_bones_and_skips_unmapped(self):
+        body = {"L Breast01": [(0, 1.0)], "L Breast02": [(1, 1.0)]}
+        armor = {"L Breast01": [(0, 1.0), (1, 1.0)], "unknown": [(2, 1.0)]}
+        pts = np.array([[0., 0., 0.], [1., 0., 0.], [2., 0., 0.]])
+        out = bone_diag.follow_affinity(pts, armor, pts[:2], body)
+        self.assertEqual(out["matched_skeleton_verts"], 2)
+        self.assertEqual([c["vid"] for c in out["candidates"]], [1])
+
     def test_classify_bone_name_groups(self):
         self.assertEqual(bone_diag.classify_bone_name("NPC L Breast"), "L_BREAST")
         self.assertEqual(bone_diag.classify_bone_name("NPC R Breast"), "R_BREAST")

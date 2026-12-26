@@ -204,6 +204,8 @@ def compute_config_hash():
         payload["enable_coarse_pass_c_normal_proj"] = True
     if getattr(Config, "ENABLE_ACTIVE_SET_CLEAR", False):
         payload["enable_active_set_clear"] = True
+        if Config.ACTIVE_SET_TRIAL != "C4b":
+            payload["active_set_trial"] = Config.ACTIVE_SET_TRIAL
         asc_mr = int(getattr(Config, "ACTIVE_SET_CLEAR_MAX_ROUNDS", 2))
         if asc_mr != 2:
             payload["active_set_clear_max_rounds"] = asc_mr
@@ -1169,6 +1171,7 @@ def process_sliderset(
                     new_deltas, asc_stats = ActiveSetClear.apply_active_set_clear(
                         engine, sg, prev_deltas, editable_sliders[t_name], stress_poses,
                         stack_weighted_deltas, surf_cache=asc_surf_cache,
+                        trial=Config.ACTIVE_SET_TRIAL,
                         max_rounds=int(getattr(Config, "ACTIVE_SET_CLEAR_MAX_ROUNDS", ActiveSetClear.DEFAULT_MAX_ROUNDS)),
                     )
                     if asc_stats["changed"] > 0:
@@ -1179,6 +1182,9 @@ def process_sliderset(
                     rf = asc_stats.get("rej_fold", 0)
                     rc = asc_stats.get("rej_crush", 0)
                     rr = asc_stats.get("rounds_run", 0)
+                    if detail_log is not None and "plus_lp" in asc_stats:
+                        detail_log.append(f"  [ASC {Config.ACTIVE_SET_TRIAL}] {t_name} Plus LP rows "
+                                          + json.dumps(asc_stats["plus_lp"], sort_keys=True))
                     asc_summary.append(f"{t_name}={asc_stats['solved']}/{asc_stats['changed']}(r{rr},rf{rf},rc{rc},{asc_stats['seconds']:.1f}s)")
                     asc_rows.append((asc_stats["changed"], asc_stats["solved"], asc_stats["seconds"], t_name))
                 except Exception as exc:

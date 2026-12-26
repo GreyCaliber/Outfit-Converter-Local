@@ -615,6 +615,8 @@ def score_osp_list(osp_items, pack, mode="fast", ref_lib=None, stress_poses=None
                         "pen_overhang": s.pen_overhang,
                         "pen_max": round(s.pen_max, 4),
                         "body_poke": s.body_poke,
+                        "float_n": s.float_n,
+                        "grow": s.grow if orig_posed_by_pose is not None else None,
                         "smear": s.smear,
                         "crush": s.crush,
                         "stretch_edges": s.stretch_edges,

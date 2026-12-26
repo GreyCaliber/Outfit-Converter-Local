@@ -863,13 +863,8 @@ def run_stage4_active_set(
         if s in disk_fields and s not in excluded_sliders
         and any(abs(float(g["weights"].get(s, 0.0))) > 1e-6 for g in guards)
     )
-    tier3_mask = np.array(
-        [
-            pk.startswith("Tier3:") or any(abs(float(guards[pi]["weights"].get(s, 0.0))) > 1e-6 for s in excluded_sliders)
-            for pi, pk in enumerate(pose_keys)
-        ],
-        dtype=bool,
-    )
+    # A protected contribution to a Plus guard is fixed, not a change of pose tier.
+    tier3_mask = np.array([pk.startswith("Tier3:") for pk in pose_keys], dtype=bool)
     w_mat = np.array(
         [[float(g["weights"].get(s, 0.0)) for s in active_sliders] for g in guards],
         dtype=np.float64,

@@ -179,6 +179,19 @@ def prepare_surface(verts, tris, normals=None):
     )
 
 
+def _incident_faces(n_verts, tris):
+    """Retain the first ten faces per vertex in mesh order, as in Judge 1.4."""
+    flat = tris.ravel()
+    order = np.argsort(flat, kind="stable")
+    counts = np.bincount(flat, minlength=n_verts)
+    starts = np.cumsum(counts) - counts
+    slots = np.arange(len(flat)) - starts[flat[order]]
+    keep = slots < 10
+    faces = np.full((n_verts, 10), -1, dtype=np.int32)
+    faces[flat[order[keep]], slots[keep]] = order[keep] // 3
+    return faces
+
+
 def query_signed_distance(pts, surf, eps=0.05, k_tri=16, k_vert=4):
     p = np.asarray(pts, dtype=np.float64)
     p_cnt = len(p)
@@ -191,11 +204,19 @@ def query_signed_distance(pts, surf, eps=0.05, k_tri=16, k_vert=4):
     _, c_tri = surf.tri_tree.query(p, k=kt)
     if kt == 1:
         c_tri = c_tri[:, None]
-    safe = c_tri.astype(np.int32)
+    if k_vert > 0:
+        if not hasattr(surf, "incident_faces"):
+            surf.incident_faces = _incident_faces(len(surf.verts), surf.tris)
+        _, near = surf.vert_tree.query(p, k=min(k_vert, len(surf.verts)))
+        extra = surf.incident_faces[near].reshape(p_cnt, -1)
+        c_tri = np.hstack((c_tri, extra))
+    safe = np.maximum(c_tri, 0).astype(np.int32)
     tv = surf.verts[surf.tris[safe]]
     cp, bu, bv, bw = _closest_points_on_triangles(p, tv[:, :, 0], tv[:, :, 1], tv[:, :, 2])
     diff = p[:, None, :] - cp
     dists = np.linalg.norm(diff, axis=2)
+    if k_vert > 0:
+        dists[c_tri < 0] = np.inf
     best = np.argmin(dists, axis=1)
     rows = np.arange(p_cnt)
     t_idx = safe[rows, best]
@@ -710,7 +731,8 @@ def _pose_normal_row(w_row, nvec, freeze_x):
     return row
 
 
-def _solve_group_lp(sd_g, norm_g, w_mat, freeze_x, tier3_mask, edge_constraints=None, float_margin=1.5):
+def _solve_group_lp(sd_g, norm_g, w_mat, freeze_x, tier3_mask, edge_constraints=None, float_margin=1.5,
+                    *, plus_poses=(), plus_lp=None):
     p_cnt, m_cnt = sd_g.shape
     k_cnt = w_mat.shape[1]
     buried = []
@@ -752,6 +774,7 @@ def _solve_group_lp(sd_g, norm_g, w_mat, freeze_x, tier3_mask, edge_constraints=
 
     a_rows = []
     b_rhs = []
+    plus_cap_rows = []
 
     for j, (pi, mi, _sd) in enumerate(buried):
         rv = _pose_normal_row(w_mat[pi], norm_g[pi, mi], freeze_x)
@@ -778,6 +801,8 @@ def _solve_group_lp(sd_g, norm_g, w_mat, freeze_x, tier3_mask, edge_constraints=
             ro = np.zeros(n_vars, dtype=np.float64)
             ro[:n_delta] = rv
             ro[n_delta:2 * n_delta] = -rv
+            if pi in plus_poses:
+                plus_cap_rows.append(len(a_rows))
             a_rows.append(ro)
             b_rhs.append(OUTWARD_LIMIT_DEFAULT)
 
@@ -821,6 +846,14 @@ def _solve_group_lp(sd_g, norm_g, w_mat, freeze_x, tier3_mask, edge_constraints=
     res = linprog(c, A_ub=np.asarray(a_rows, dtype=np.float64), b_ub=np.asarray(b_rhs, dtype=np.float64), bounds=bounds, method="highs")
     if not res.success or not np.isfinite(res.x).all():
         return None
+    if plus_lp is not None:
+        # Count LP rows before backtracking. A tight cap can have zero marginal cost.
+        plus_lp["buried"] += sum(pi in plus_poses for pi, _, _ in buried)
+        plus_lp["float_watch"] += sum(pi in plus_poses for pi, _, _ in f_watch)
+        plus_lp["caps"] += len(plus_cap_rows)
+        if plus_cap_rows:
+            plus_lp["tight"] += int(np.count_nonzero(res.ineqlin.residual[plus_cap_rows] <= 1e-7))
+            plus_lp["limiting"] += int(np.count_nonzero(res.ineqlin.marginals[plus_cap_rows] < -1e-7))
     x = res.x
     delta = (x[:n_delta] - x[n_delta:2 * n_delta]).reshape(k_cnt, 3)
     gain = float(np.sum(x[2 * n_delta:2 * n_delta + t_cnt]))
@@ -829,7 +862,7 @@ def _solve_group_lp(sd_g, norm_g, w_mat, freeze_x, tier3_mask, edge_constraints=
     return delta
 
 
-def compute_lock_and_freeze(engine, sg, rest_surf):
+def compute_lock_and_freeze(engine, sg, rest_surf, *, k_vert=4):
     """Mirror MorphEngine lock protections plus inactive and rest-inside locks."""
     v, t, b = sg.verts, sg.topo, sg.binding
     n = len(v)
@@ -866,7 +899,7 @@ def compute_lock_and_freeze(engine, sg, rest_surf):
     inactive[active_idx] = False
     locked |= inactive
 
-    inside = query_signed_distance(v, rest_surf)["signed_dist"] < INSIDE_EPS
+    inside = query_signed_distance(v, rest_surf, k_vert=k_vert)["signed_dist"] < INSIDE_EPS
     locked |= inside
 
     freeze_x = np.asarray(engine._front_chest_mask(v), dtype=bool) if hasattr(engine, "_front_chest_mask") else np.zeros(n, dtype=bool)
@@ -887,6 +920,7 @@ def apply_active_set_clear(
     eps=0.05,
     float_margin=1.5,
     fold_crush_guard=True,
+    trial="C4b",
 ):
     """Run opt-in Stage 5 `a_clr_sl` clearance pass in-place-safe fashion on one shape.
 
@@ -927,7 +961,8 @@ def apply_active_set_clear(
     rest_verts = np.asarray(sg.verts, dtype=np.float64)
     tris = np.asarray(sg.tris, dtype=np.int32)
     n_verts = len(rest_verts)
-    locked_mask, freeze_x_mask = compute_lock_and_freeze(engine, sg, rest_surf)
+    k_vert = 4 if trial == "C4d" else 0
+    locked_mask, freeze_x_mask = compute_lock_and_freeze(engine, sg, rest_surf, k_vert=k_vert)
     follow_couples = engine._get_tube_couples(sg.verts, sg.topo, sg.binding, sg.normals)
     groups, roots = _build_coupled_groups(n_verts, topo=sg.topo, binding=sg.binding, follow_couples=follow_couples)
 
@@ -939,13 +974,12 @@ def apply_active_set_clear(
             adj_edges[v].append((u, v))
     fc_topo = _precompute_fold_crush_topo(rest_verts, tris) if fold_crush_guard and len(tris) else None
 
-    tier3_mask = np.array(
-        [
-            g["is_tier3"] or any(abs(float(g["weights"].get(s, 0.0))) > 1e-6 for s in excluded)
-            for g in guards
-        ],
-        dtype=bool,
-    )
+    # C4c keeps protected sliders in the stack but out of the LP variables.
+    tier3_mask = np.array([g["is_tier3"] for g in guards], dtype=bool)
+    if trial == "C4b":
+        tier3_mask |= [any(abs(g["weights"].get(s, 0.0)) > 1e-6 for s in excluded) for g in guards]
+    plus_poses = {i for i, g in enumerate(guards) if g["pose_key"].startswith(("PlusOnBaphomet@", "PlusScale@"))}
+    plus_lp = dict(buried=0, float_watch=0, caps=0, tight=0, limiting=0) if trial != "C4b" else None
     w_mat = np.array(
         [[float(g["weights"].get(s, 0.0)) for s in active_sliders] for g in guards],
         dtype=np.float64,
@@ -959,7 +993,7 @@ def apply_active_set_clear(
     ctrl_norm = []
     for pi, g in enumerate(guards):
         surf = pose_surfs[g["pose_key"]]
-        q = query_signed_distance(ctrl_posed[pi], surf, eps=eps)
+        q = query_signed_distance(ctrl_posed[pi], surf, eps=eps, k_vert=k_vert)
         ctrl_sd.append(q["signed_dist"])
         ctrl_norm.append(_surface_outward_normals(ctrl_posed[pi], surf, q["nearest_tri"]))
 
@@ -992,7 +1026,8 @@ def apply_active_set_clear(
             e_cons = _build_group_edge_constraints(rest_verts, work_posed, ctrl_posed, members, inc_edges, edge_slack=edge_slack)
             norm_g = np.stack([n[members] for n in work_norm], axis=0)
             freeze_g = bool(np.any(freeze_x_mask[members]))
-            delta = _solve_group_lp(sd_g, norm_g, w_mat, freeze_g, tier3_mask, edge_constraints=e_cons, float_margin=float_margin)
+            delta = _solve_group_lp(sd_g, norm_g, w_mat, freeze_g, tier3_mask, edge_constraints=e_cons,
+                                    float_margin=float_margin, plus_poses=plus_poses, plus_lp=plus_lp)
             if delta is None:
                 continue
 
@@ -1038,7 +1073,7 @@ def apply_active_set_clear(
                         continue
                     cand_pts = work_posed[pi][members] + d_pose[None, :]
                     cand_grp_posed.append(cand_pts)
-                    q = query_signed_distance(cand_pts, pose_surfs[g["pose_key"]], eps=eps)
+                    q = query_signed_distance(cand_pts, pose_surfs[g["pose_key"]], eps=eps, k_vert=k_vert)
                     c_sd = q["signed_dist"]
                     if not (
                         np.all(_vertex_no_harm_ok(ctrl_sd[pi][members], c_sd))
@@ -1096,5 +1131,6 @@ def apply_active_set_clear(
         "rej_fold": int(rej_fold),
         "rej_crush": int(rej_crush),
         "rounds_run": int(rounds_run),
+        **({"plus_lp": plus_lp} if plus_lp is not None else {}),
         "seconds": round(time.perf_counter() - t0, 3),
     }

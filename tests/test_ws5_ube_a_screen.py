@@ -64,6 +64,20 @@ def _flat_surface(y_val):
 
 
 class TestWS5UbeAScreen(unittest.TestCase):
+    def test_protected_weight_does_not_reclassify_plus_as_tier3(self):
+        rest = np.array([[0., .2, 0.], [1., .2, 0.], [1., .2, 1.]])
+        fields = {"Primary": np.tile([0., -.1, 0.], (3, 1)),
+                  "SSBBW WGBelly": np.tile([0., -4., 0.], (3, 1))}
+        guards = [{"pose_key": "PlusOnBaphomet@1", "weights": {"Primary": 1., "SSBBW WGBelly": .08}}]
+        def stack(d, w, _):
+            return sum(w[k] * v for k, v in d.items())
+        edited, stats = ube_a.run_stage4_active_set(
+            _PlanarMetrics(), rest, np.array([[0, 1, 2]]), fields, set(fields), {"SSBBW WGBelly"},
+            np.zeros(3, dtype=bool), np.zeros(3, dtype=bool), guards,
+            {"PlusOnBaphomet@1": _flat_surface(0.)}, stack)
+        self.assertGreater(stats["solved_group_commits"], 0)
+        np.testing.assert_array_equal(edited["SSBBW WGBelly"], fields["SSBBW WGBelly"])
+
     def test_feasible_multi_preset_burial_resolves_with_zero_harm(self):
         rest = np.array([
             [0.0, 0.2, 0.0],

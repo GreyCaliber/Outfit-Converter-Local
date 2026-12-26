@@ -1,9 +1,69 @@
 import unittest
+from types import SimpleNamespace
 
 import numpy as np
 
 import ActiveSetClear as asc
 from bench import Metrics
+
+
+class TestClearanceTrials(unittest.TestCase):
+    def test_plus_can_drive_repairs_with_protected_contributions(self):
+        tris = np.array([[0, 1, 2]])
+        body = np.array([[-4., -4., 0.], [4., -4., 0.], [0., 5., 0.]])
+        verts = np.array([[0., 0., .15], [1., 0., .15], [0., 1., .15]])
+        sg = SimpleNamespace(verts=verts, tris=tris, normals=None, binding={}, is_body=False,
+                             topo={"rigid_charms": []})
+        engine = SimpleNamespace(
+            ref=SimpleNamespace(base_verts=body, base_tri_arr=tris, body_eval_deltas={}),
+            _get_cleav_knot_mask=lambda *_: None, _get_cleav_ribbon_mask=lambda *_: None,
+            _get_cleav_bridge_components=lambda *_: (None, []), _get_tube_couples=lambda *_: None)
+        fields = {"Primary": np.tile([0., 0., -.04], (3, 1)),
+                  "SSBBW WGBelly": np.tile([0., 0., -2.75], (3, 1))}
+        weights = {"Primary": 2., "SSBBW WGBelly": .08}
+        def stack(d, w, v):
+            return sum((w.get(k, 0) * x for k, x in d.items()), np.zeros_like(v))
+        for trial, name, repaired in (("C4b", "PlusOnBaphomet", False),
+                                      ("C4c", "PlusOnBaphomet", True),
+                                      ("C4d", "PlusOnBaphomet", True),
+                                      ("C4c", "DevourmentBelly", False)):
+            with self.subTest(trial=trial, pose=name):
+                out, stats = asc.apply_active_set_clear(
+                    engine, sg, fields, set(fields), [{"name": name, "weights": weights}],
+                    stack, trial=trial)
+                self.assertEqual(stats["changed"], int(repaired))
+                np.testing.assert_array_equal(out["SSBBW WGBelly"], fields["SSBBW WGBelly"])
+                posed = verts + stack(out, weights, verts)
+                np.testing.assert_allclose(posed[:, 2], asc.TARGET_CLEAR if repaired else -.15, atol=1e-6)
+
+    def test_plus_cap_can_limit_an_otherwise_feasible_step(self):
+        counters = dict(buried=0, float_watch=0, caps=0, tight=0, limiting=0)
+        delta = asc._solve_group_lp(
+            np.array([[-.4], [1.]]), np.array([[[0., 0., 1.]]] * 2),
+            np.ones((2, 1)), False, [False, False], plus_poses={0, 1}, plus_lp=counters)
+        self.assertAlmostEqual(delta[0, 2], .10)
+        self.assertEqual(counters, dict(buried=1, float_watch=1, caps=1, tight=1, limiting=1))
+
+    def test_incident_faces_recover_long_triangle_missed_by_centroids(self):
+        verts = [[0, 0, 0], [15, 0, 0], [0, 1, 0]]
+        for x in np.linspace(-.5, -1.7, 16):
+            verts.extend([[x, 0, .3], [x + .05, 0, .3], [x, .1, .3]])
+        tris = np.arange(len(verts)).reshape(-1, 3)
+        surface = asc.prepare_surface(verts, tris)
+        pts = np.array([[.02, .02, .1], [.02, .02, -.1]])
+        old = asc.query_signed_distance(pts, surface, k_vert=0)
+        self.assertLess(old["signed_dist"][0], 0)
+        for k in (1, 4):
+            got = asc.query_signed_distance(pts, surface, k_vert=k)
+            ref = Metrics.query_signed_distance(pts, Metrics.prepare_body_surface(verts, tris), k_vert=k)
+            np.testing.assert_array_equal(got["nearest_tri"], ref["nearest_tri"])
+            np.testing.assert_allclose(got["signed_dist"], ref["signed_dist"])
+
+    def test_incident_face_order_padding_and_high_valence(self):
+        tris = np.array([[0, i, i + 1] for i in range(1, 13)])
+        faces = asc._incident_faces(15, tris)
+        np.testing.assert_array_equal(faces[0], np.arange(10))
+        np.testing.assert_array_equal(faces[14], -np.ones(10))
 
 
 class TestActiveSetClearFoldCrushGuard(unittest.TestCase):
@@ -135,7 +195,8 @@ class TestActiveSetClearFoldCrushGuard(unittest.TestCase):
             self.assertEqual(keys, sorted(keys))
 
     def test_clean_room_imports_only(self):
-        src = open("ActiveSetClear.py", encoding="utf-8").read()
+        with open("ActiveSetClear.py", encoding="utf-8") as f:
+            src = f.read()
         self.assertNotIn("import bench", src)
         self.assertNotIn("from bench", src)
         self.assertNotIn("import tools", src)
