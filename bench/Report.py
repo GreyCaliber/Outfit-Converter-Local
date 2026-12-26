@@ -113,6 +113,8 @@ def build_config_payload(config_mod=None, resolved_presets=None):
         asc_mr = int(getattr(cfg, "ACTIVE_SET_CLEAR_MAX_ROUNDS", 2))
         if asc_mr != 2:
             payload["ACTIVE_SET_CLEAR_MAX_ROUNDS"] = asc_mr
+        if getattr(cfg, "ENABLE_ASC_POSE_LEVEL_TIER3", False):
+            payload["ENABLE_ASC_POSE_LEVEL_TIER3"] = True
     if resolved_presets is not None:
         # Include resolved weights from external preset XMLs so edits there change the fingerprint too
         payload["_resolved_presets"] = [

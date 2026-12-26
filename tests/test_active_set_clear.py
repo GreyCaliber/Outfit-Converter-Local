@@ -1,3 +1,4 @@
+from types import SimpleNamespace
 import unittest
 from types import SimpleNamespace
 
@@ -193,6 +194,114 @@ class TestActiveSetClearFoldCrushGuard(unittest.TestCase):
         self.assertEqual(ramps_a, ramps_b)
         for keys in ramps_a:
             self.assertEqual(keys, sorted(keys))
+
+    def test_build_tier3_mask_separates_plus_pose_from_protected_sliders(self):
+        stress_poses = [
+            {"name": "BustierXL", "weights": {"Editable": 0.5}, "targets": {"Editable"}},
+            {"name": "WinterOnBustier", "weights": {"Editable": 1.0}, "targets": {"Editable"}},
+            {
+                "name": "PlusOnBaphomet",
+                "weights": {"Editable": 1.0, "Giant belly (coldsteelj)": 0.08, "SSBBW WGBelly": 0.08},
+                "targets": {"Editable"},
+            },
+            {
+                "name": "DevourmentBelly",
+                "weights": {"Giant belly (coldsteelj)": 1.03, "SSBBW WGBelly": 0.80},
+                "targets": {"Giant belly (coldsteelj)", "SSBBW WGBelly"},
+            },
+        ]
+        guards = asc.build_guard_schedule(stress_poses)
+        excluded = asc.tier3_sliders(stress_poses)
+        by_key_old = {g["pose_key"]: bool(m) for g, m in zip(guards, asc._build_tier3_mask(guards, excluded, pose_level_tier3=False))}
+        by_key_new = {g["pose_key"]: bool(m) for g, m in zip(guards, asc._build_tier3_mask(guards, excluded, pose_level_tier3=True))}
+
+        for pk in ("PlusOnBaphomet@1", "PlusScale@0.5", "PlusScale@0.75"):
+            self.assertTrue(by_key_old[pk])
+            self.assertFalse(by_key_new[pk])
+        self.assertTrue(by_key_new["Tier3:DevourmentBelly@1"])
+
+    def test_plus_pose_with_protected_slider_clears_without_editing_tier3(self):
+        body_verts = np.array([
+            [-5.0, -5.0, 0.0],
+            [5.0, -5.0, 0.0],
+            [-5.0, 5.0, 0.0],
+            [5.0, 5.0, 0.0],
+        ], dtype=np.float64)
+        body_tris = np.array([[0, 1, 2], [1, 3, 2]], dtype=np.int32)
+        body_norms = np.tile(np.array([[0.0, 0.0, 1.0]], dtype=np.float64), (4, 1))
+        ref = SimpleNamespace(
+            base_verts=body_verts,
+            base_tri_arr=body_tris,
+            base_normals=body_norms,
+            body_eval_deltas={},
+        )
+        engine = SimpleNamespace(
+            ref=ref,
+            _get_tube_couples=lambda *a, **k: None,
+            _get_cleav_knot_mask=lambda *a, **k: None,
+            _get_cleav_ribbon_mask=lambda *a, **k: None,
+            _get_cleav_bridge_components=lambda *a, **k: (None, []),
+            _front_chest_mask=lambda v: np.zeros(len(v), dtype=bool),
+        )
+        cloth_verts = np.array([
+            [0.0, 0.0, 0.05],
+            [1.0, 0.0, 0.05],
+            [0.0, 1.0, 0.05],
+        ], dtype=np.float64)
+        cloth_tris = np.array([[0, 1, 2]], dtype=np.int32)
+        cloth_norms = np.tile(np.array([[0.0, 0.0, 1.0]], dtype=np.float64), (3, 1))
+        sg = SimpleNamespace(
+            is_body=False,
+            verts=cloth_verts,
+            tris=cloth_tris,
+            normals=cloth_norms,
+            topo={},
+            binding={},
+        )
+        protected_delta = np.tile(np.array([[0.0, 0.0, -2.5]], dtype=np.float32), (3, 1))
+        zero_delta = np.zeros((3, 3), dtype=np.float32)
+        shape_deltas = {
+            "Editable": zero_delta.copy(),
+            "SSBBW WGBelly": protected_delta.copy(),
+            "Giant belly (coldsteelj)": zero_delta.copy(),
+        }
+        stress_poses = [
+            {
+                "name": "PlusOnBaphomet",
+                "weights": {"Editable": 1.0, "Giant belly (coldsteelj)": 0.08, "SSBBW WGBelly": 0.08},
+                "targets": {"Editable"},
+            },
+            {
+                "name": "DevourmentBelly",
+                "weights": {"Giant belly (coldsteelj)": 1.03, "SSBBW WGBelly": 0.80},
+                "targets": {"Giant belly (coldsteelj)", "SSBBW WGBelly"},
+            },
+        ]
+
+        def stack_weighted(fields, weights, verts):
+            out = np.zeros((len(verts), 3), dtype=np.float32)
+            for k in sorted(weights):
+                if k in fields:
+                    out += np.float32(weights[k]) * fields[k]
+            return out
+
+        out_off, stats_off = asc.apply_active_set_clear(
+            engine, sg, shape_deltas, {"Editable"}, stress_poses, stack_weighted, pose_level_tier3=False,
+        )
+        self.assertEqual(stats_off["solved"], 0)
+        self.assertEqual(stats_off["changed"], 0)
+        np.testing.assert_array_equal(out_off["Editable"], zero_delta)
+
+        out_on, stats_on = asc.apply_active_set_clear(
+            engine, sg, shape_deltas, {"Editable"}, stress_poses, stack_weighted, pose_level_tier3=True,
+        )
+        self.assertGreater(stats_on["solved"], 0)
+        self.assertGreater(stats_on["changed"], 0)
+        # Protected Tier 3 sliders stay byte-identical while their -0.20 displacement drove the edit.
+        np.testing.assert_array_equal(out_on["SSBBW WGBelly"], protected_delta)
+        np.testing.assert_array_equal(out_on["Giant belly (coldsteelj)"], zero_delta)
+        posed_plus = cloth_verts + stack_weighted(out_on, stress_poses[0]["weights"], cloth_verts)
+        self.assertTrue(np.all(posed_plus[:, 2] >= asc.TARGET_CLEAR - 1e-3))
 
     def test_clean_room_imports_only(self):
         with open("ActiveSetClear.py", encoding="utf-8") as f:

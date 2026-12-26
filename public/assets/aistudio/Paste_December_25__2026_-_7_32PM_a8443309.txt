@@ -1,0 +1,788 @@
+UBE Converter vs our current pipeline
+I went through the bundled Ultimate UBE Conversion Tool 0.3.5-beta, including its female and male conversion paths, slider transfer, clipping correction, material detection, and reference fitting. I also checked the archived assets and diagnostics against our current MorphEngine.py and Converter.py.
+
+My biggest takeaway is that UBE has several useful ideas for preventing bad deformation before clipping correction even begins. Our proposed implementation plan focuses heavily on correcting deformation afterward. I think we should investigate both.
+
+There are some particularly interesting techniques beyond the six already identified.
+1. How the pipelines compare
+Stage	Our DV Converter	UBE Converter
+Primary purpose	Extend existing 3BA outfits for DV and extreme stacked presets	Convert outfits between substantially different body families
+Reference fitting	Barycentric surface binding and nearest-neighbor blending	Non-rigid displacement field, projection and IDW
+Slider transfer	Surface transport, normal rotation and specialized protections	Proximity transfer with optional bone-aware selection
+Material awareness	Geometric charm and island detection	Environment-map detection and component-specific motion
+Intentional compression	Tucked geometry and clearance protections	Detects authored body-compression sliders
+Loose clothing	Specialized bridges, wraps and topology rules	Dedicated Curtain, Dress and Cloak references
+Clipping correction	Iterative pushout, stress calibration, stretch limiting and recalibration	Optional simultaneous multi-preset correction with incremental smoothing
+Regression protection	Independent Judge 1.4, Compare v2 and experimental fallback	Per-point acceptance and shape-level rejection
+Skin visibility	Preserves existing zap choices	Can generate additional hidden-body zaps
+Extreme preset testing	Continuous stacked WW sweeps and signed weights	Selected presets at two body weights
+Physics	Primarily preserves existing outfit data	Bone transfer, SMP validation and collision-body handling
+Our pipeline has considerably more specialized protections for the particular geometry we're dealing with. UBE has broader mechanisms for understanding what clothes are supposed to follow.
+2. The most interesting discovery — bone-aware slider transfer
+This is the biggest omission from our previous proposal.
+
+[UBE — Follow class (line 512)](D:/Modlists/Tools/Outfit%20Converter/public/assets/ube%20conversion%20tool/female/make_projects.py#L512)
+
+UBE recognizes that the closest body surface isn't necessarily the body region that should control a piece of clothing.
+
+For example:
+- A loose sleeve hanging beside a thigh should follow the arm.
+- A skirt panel hanging near one leg shouldn't necessarily follow that individual leg.
+- A chest strap passing over a breast may primarily be attached to the torso.
+- A shoulder-mounted cloak shouldn't necessarily inherit the full underlying breast deformation.
+UBE compares the garment's bone weights with those of nearby body vertices. Where they disagree, it constructs an alternative transfer from body vertices associated with the garment's bones.
+
+It then checks whether the alternative motion would consume too much available clearance before allowing it.
+Why this matters to us
+Consider this archived Winter screenshot from our assets.
+
+The strap extends considerably beyond the body.
+
+Our previous analysis established that this problem was already substantial under H9b. That makes upstream slider transfer worth investigating.
+
+Our current [binding and transport implementation (line 1555)](D:/Modlists/Tools/Outfit%20Converter/MorphEngine.py#L1555) uses geometric proximity, surface normals, barycentric coordinates and other geometric protections. I found no equivalent skeletal-affinity selection in that path.
+
+Proposed Technique G — Bone-aware binding
+
+Before changing anything, measure:
+- Which bones control the affected garment vertices.
+- Which bones control their current reference binding.
+- How much motion each binding contributes under Winter and Plus.
+- Whether alternative bindings reduce excessive displacement.
+Preserve the original skin weights. Use bone information to guide morph transfer only.
+
+One important adaptation is necessary. UBE's clearance estimate does not establish safety for our large signed slider combinations. We would need to evaluate the actual stacked weights.
+
+Priority: Very high for diagnosis.
+3. Dedicated reference surfaces for loose clothing
+[UBE — Dress, Cloak and Curtain reference handling (line 521)](D:/Modlists/Tools/Outfit%20Converter/public/assets/ube%20conversion%20tool/female/s1_projects.py#L521)
+
+UBE's initial conversion stage recognizes different garment categories and can use specialized conversion references.
+Garment	Reference approach
+Fitted clothing	Normal body surface
+Skirt or loincloth	Curtain reference
+Long dress	Dress-shaped reference
+Cloak	Cloak-specific reference
+This addresses a fundamental problem with conforming garments directly to anatomical surfaces.
+
+Imagine a skirt spanning both legs. If each side inherits the nearest leg's movement, the fabric between the legs can stretch, crease or tear.
+
+The same principle may apply to our cleavage-spanning pieces.
+Proposed Technique H — Garment-specific reference surfaces
+We already implement a localized version of this concept through our harmonic cleavage bridge.
+
+We could investigate extending it into a virtual reference surface that spans anatomical gaps before slider transfer.
+Anatomical reference              Garment reference
+
+    /\        /\                     __________
+   /  \      /  \                   /          \
+  /    \____/    \                 /            \
+         ↑                               ↑
+ Deep anatomical gap              Continuous garment span
+Possible applications include:
+- Imperial Light Cloak-main
+- Gorget
+- T1-strap
+- Hanging skirt panels
+- Breastplates spanning both breasts
+This could be particularly relevant to Gorget and Cloak-main because their remaining Plus holes originate before stress calibration.
+
+We would still need to preserve intentional tucking, contact and existing authored motion.
+
+Priority: High for bridging and loose garments.
+4. Material-aware deformation
+[UBE — Metal detection and component processing (line 369)](D:/Modlists/Tools/Outfit%20Converter/public/assets/ube%20conversion%20tool/female/make_projects.py#L369)
+
+The previously identified EnvMap and EnvMask approach is legitimate, and its implementation is more interesting than simply flagging an outfit as armor.
+
+UBE separates connected metal components by size.
+Component	Treatment
+Small metal parts up to 3 units	Similarity transform
+Larger metal plates	Four rounds of slider-motion smoothing
+Ordinary fabric	Regular transfer
+One-bone accessories	Preserve authored skin weights
+The similarity transform allows translation, rotation and uniform scaling. This enables a buckle to follow an expanding garment while retaining its proportions.
+
+Our existing rigid charm system already covers some of this problem.
+What we could improve
+I would investigate a component classification system with three behaviors:
+Behavior	Examples	Motion
+Rigid	Rivets, buttons, clasps	Similarity transform
+Semi-rigid	Breastplates, shoulder plates	Smoothed motion with bounded local distortion
+Flexible	Cloth, leather, ribbons	Existing deformation pipeline
+Environment maps should provide supporting evidence for classification. Shiny leather and decorative fabrics could otherwise be misidentified.
+Why I would avoid fully rigid armor
+UBE's own source comments document a significant failure from fully solid plate conversion.
+
+Across 123 pieces and four presets, inside-body outfit points increased from 5,110 to 64,086.
+
+Their subsequent smoothed approach reduced surface relief by 52%, but still increased clipping:
+Metric	Before	Smoothed metal
+Inside-body points	550	746
+Skin pokes	2,332	3,091
+UBE relies partly on hiding covered skin to compensate.
+
+That tradeoff is problematic for our requirements.
+
+Priority: Medium-high, particularly for Steel.
+5. Clearance budgeting — another useful discovery
+[UBE — Available room calculation (line 1021)](D:/Modlists/Tools/Outfit%20Converter/public/assets/ube%20conversion%20tool/female/make_projects.py#L1021)
+
+UBE calculates how much clearance a garment vertex already possesses at rest and uses that information when deciding whether alternative slider motion is safe.
+
+This is especially interesting for our ballooning problem.
+
+Our pipeline has several clearance requirements and displacement limits, but we could explicitly track excess outward movement accumulated throughout conversion.
+Proposed Technique I — Outward displacement budgeting
+For each relevant garment region, record:
+- Original authored clearance.
+- Clearance after single-slider conversion.
+- Clearance after stretch limiting.
+- Clearance after each stress round.
+- Clearance after feather smoothing.
+- Final serialized clearance.
+Then investigate a bounded preference for preserving the original clearance profile wherever collision safety permits.
+
+For example:
+Vertex	Authored clearance	Final clearance	Interpretation
+A	0.3	0.4	Reasonable preservation
+B	0.3	3.8	Potential ballooning
+C	3.0	3.2	Potentially intentional spacing
+D	0.3	-0.5	Penetration
+These are illustrative values.
+
+This would help distinguish natural armor spacing from excessive correction without assuming every outfit should fit tightly against the skin.
+
+I would make the initial version diagnostic-only.
+
+Priority: Very high for Steel.
+6. Intentional compression detection
+[UBE — squeeze_body (line 247)](D:/Modlists/Tools/Outfit%20Converter/public/assets/ube%20conversion%20tool/female/make_projects.py#L247)
+
+UBE explicitly recognizes outfits that have authored sliders intended to compress or reshape the underlying body.
+
+Examples include:
+- Corsets
+- Tight latex
+- Compression clothing
+- Specialized outfit-specific body shapes
+It preserves and transfers those effects, and its anti-clip tool skips detected squeeze projects.
+
+Our existing tucked-undergarment rules address a related issue geometrically.
+
+We could supplement those rules by examining the source BodySlide project's slider metadata and authored body deltas for evidence of intentional compression.
+
+This could prevent attempts to correct geometry that the original author deliberately placed inside the ordinary body surface.
+
+Priority: Medium.
+7. UBE's actual anti-clip solver
+[UBE — fix_clip.py (line 221)](D:/Modlists/Tools/Outfit%20Converter/public/assets/ube%20conversion%20tool/female/fix_clip.py#L221)
+
+The revised proposal captures most of this correctly.
+
+UBE's female anti-clip solver uses:
+- Simultaneous multi-preset correction.
+- Regularized least-squares approximation.
+- A rest-normal correction direction.
+- Incremental motion smoothing.
+- Step-size reduction for rejected changes.
+- Per-point and whole-shape rejection.
+- Final unsmoothed refinement.
+Its default parameters include:
+Parameter	UBE
+Desired gap	0.15
+Near-body distance	3.0
+Smoothed rounds	2
+Unsmoothed rounds	3
+Maximum individual slider step	4.0
+Where our pipeline is stronger
+UBE's signed-distance measurement treats sufficiently deep or ambiguous points as unknown. Its clipping band is 1.5 units.
+
+That matters because our historical Steel inversion reached approximately 3.39 units inside the body.
+
+Blindly adopting their measurements could leave those defects unaccounted for during optimization.
+
+Our existing Judge and geometry protections are valuable here:
+- Adaptive triangle penetration.
+- Body-through-garment poke detection.
+- Cross-region overhang handling.
+- Fold, crush, smear and spike detection.
+- Midline crossing protection.
+- Seam and tube coupling.
+- Continuous stacked-preset testing.
+I would retain our entire evaluation framework while adapting UBE's correction strategies.
+8. Other useful engineering ideas
+UBE also contains several practical safeguards worth considering independently of the solver.
+Feature	Potential benefit
+Conversion method versioning	Identify outfits requiring reconversion after solver improvements.
+Original mesh provenance	Prevent accidental conversion of previously converted geometry.
+BODYTRI validation	Detect stale morph references that could interfere with OBody.
+One-bone accessory detection	Improve rigid accessory classification.
+SMP bone validation	Detect newly invalid physics relationships.
+Source-body compatibility checks	Identify outfits whose embedded body differs substantially from the expected reference.
+Optional local adjustment sliders	Give users manual control over difficult areas, subject to a separate decision about preserving slider definitions.
+Some overlap with our existing hashes, workspace isolation and invariant checks. BODYTRI and physics validation would be useful as read-only diagnostics before considering any automatic repairs.
+9. What I would change in our implementation plan
+I would keep the revised plan, expand Stage 0 and add three separate research candidates.
+Technique	Recommendation	Priority
+A — Multi-preset solver	Retain, deferred	Medium
+B — No-harm guard	First solver experiment	Very high
+C — Incremental smoothing	Second isolated experiment	High
+D — Non-rigid body field	Defer	Low
+E — Automatic body hiding	Defer	Low
+F — Material-aware motion	Independent armor experiment	High
+G — Bone-aware binding	New upstream diagnostic	Very high
+H — Garment-specific reference surfaces	New upstream experiment	High
+I — Clearance budgeting	New Stage 0 diagnostic	Very high
+J — Intentional compression detection	Source protection	Medium
+Recommended investigation by outfit
+Problem	First investigation	Subsequent experiment
+Steel Plus holes	B — Feather inversion prevention	C
+Steel Winter ballooning	I — Clearance attribution	C or F
+Imperial Light strap wings	G — Bone-binding disagreement	H
+Gorget Plus holes	H — Garment reference	A
+Cloak-main Plus arch	H — Garment reference	A
+Blades T4	Preserve as visual control	F only if justified
+Skirt distortion	G — Bone-binding disagreement	H
+Small metal accessories	Component classification	F
+Final assessment
+I wouldn't replace our morph engine with UBE's. We already have more extensive collision evaluation and protections specifically designed for extreme DV and WinterWeight combinations.
+
+What I think UBE offers us is a better way to decide which body movement each piece of clothing should inherit in the first place.
+
+The possibility that we're transferring excessive or inappropriate anatomical movement and subsequently spending considerable effort repairing it deserves serious investigation.
+
+My recommendation is to expand Stage 0 with bone-affinity measurements and per-stage clearance attribution, then proceed with Technique B as planned. Those diagnostics could substantially change which solver experiments are worth pursuing.
+
+This was a read-only source and asset review. I haven't run the UBE converter, performed new native conversions, or changed any project files.
+
+implementation_plan.md
+Reviewing this + latest local testing, evaluate/update/add input.
+Worked for 2m 40s
+Updated review — latest local testing
+I recommend Option 1 before Stage 4, with one important correction to the screening methodology first.
+
+I reviewed the updated proposal, all six fresh Canary #2 capture manifests, the B/C experiments, the metal rigidification experiments, and the latest successful material inspection.
+
+I've added a detailed review to [WS5_UBE_REVIEW_20261224.md](D:/Modlists/Tools/Outfit%20Converter/docs/WS5_UBE_REVIEW_20261224.md).
+1. Critical finding — the shadow screens omit fixed morphs
+The proposal acknowledges differences between the in-memory control and serialized output. After investigating, I found those differences are considerably larger than suggested.
+
+Both experimental screens evaluate the replayed slider fields directly. Those fields exclude some existing, fixed morphs present in the exported outfit.
+
+Here are the actual control differences across all 27 guards.
+Shape	Shadow poke	Disk poke	Shadow PenT	Disk PenT
+Steel	3,390	3,080	3,222	2,844
+Gorget	44	135	469	1,019
+Cloak-main	206	233	1,319	1,129
+Cloak-upper	3	0	358	194
+Nordic S2	0	0	36	8
+Blades T4	1,164	271	5,269	3,979
+Steel alone has 92 observer fields versus 112 disk fields. The omitted VanillaSSELo morph contributes up to 1.39 units of weighted displacement.
+
+This matters because collision detection is nonlinear. Even when the missing fields are identical between experimental arms, they can change whether a correction creates or resolves clipping.
+
+The existing experiments remain useful research evidence, but their precise clipping results need qualification.
+
+Fortunately, we already have [ws5_native_context.materialize (line 69)](D:/Modlists/Tools/Outfit%20Converter/tools/ws5_native_context.py#L69) for handling this correctly. The six captures should remain usable if validation passes.
+2. Technique F — promising, with significant caveats
+The pre-stress smoothing result is genuinely interesting.
+Steel Breastplate — pre_rigid4
+Metric	Control	Candidate	Assessment
+Spikes	1,125	825	🟢 −27%
+Folds	1,898	893	🟢 −53%
+Penetrating triangles	3,222	2,592	🟢 −20%
+Crushes	144	105	🟢 −27%
+Body pokes	3,390	3,887	🔴 +15%
+Smears	4,118	5,299	🔴 +29%
+Float	2,852	3,111	🔴 +9%
+Winter grow	1.105	1.390	🔴 +26%
+These are the existing in-memory screening measurements.
+
+The proposal underemphasizes the 1,181 additional smears and the Winter poke increase from 46 to 174.
+
+We appear to be exchanging localized distortion for broader deformation and lost clearance.
+
+Four rounds are excessive for Steel under the current approach. Testing one and two rounds is justified.
+3. Answers to the proposal's three questions
+Should we run Option 1 before Stage 4?
+Yes.
+
+Stage 4 introduces considerably more complexity and overlaps earlier constrained-solver experiments.
+
+I would first establish whether a smaller amount of upstream smoothing makes the existing stress solver's job easier.
+Arm	Purpose
+control	Verified serialized Canary #2
+pre_rigid1	Minimal smoothing
+pre_rigid2	Moderate smoothing
+pre_rigid4	Reproduce previous result with corrected scoring
+Keep every other parameter identical.
+Is material or component geometry the better discriminator?
+Neither is sufficient independently.
+
+The latest inspection successfully read all six materials. However, the original full rigidification experiment failed material lookup and tested every shape. The later material inspection ran without geometry experiments.
+
+Consequently, the proposed material gate has not actually been tested end-to-end.
+
+There is also an important counterexample within the existing results:
+Shape	Environment map	Components	Poke change
+Cloak-main	No	1 large	206 → 130
+Cloak-upper	No	1 large	3 → 12
+Steel	Yes	4 large	3,390 → 3,887
+S2	Yes	6 large	0 → 0
+Cloak-main and Cloak-upper have identical broad classifications and opposite clipping outcomes.
+
+I would use material and topology to identify potential candidates, then require measured geometric safety and per-shape fallback.
+
+Also, Steel and S2 have zero small rigid components. Their current pre_rigid4 results already represent large-component smoothing. A separate smooth-only arm on those two would be redundant.
+Is NewBur=0 too strict?
+Keep it hard for promotion. Allow failed candidates to remain eligible for research and analysis.
+
+I extracted Steel's 301 newly buried occurrences from the saved report.
+Pose group	Newly buried occurrences
+Winter sweep	77
+Plus sweep	161
+Configured Winter and Plus	24
+PlusXLOnly	14
+Tier 3	25
+Total	301
+These are vertex-pose occurrences. The number of unique affected vertices remains unknown.
+
+More importantly:
+- Full Winter contributed 12.
+- Full Plus contributed 44.
+- Every one of the 27 guards experienced new or deeper burial.
+- The largest signed-distance deterioration was 7.18 units at Plus 30%.
+This is too substantial to dismiss as intermediate-pose noise.
+
+S2 is a more interesting borderline case. All four newly buried occurrences came from Plus at 0% WW. That deserves localized investigation.
+4. Additional recommendations
+Complete Stage 0 attribution
+The existing matched-pose diagnostic covers calibrated Winter and full Plus under C2. We should explicitly distinguish all four relevant endpoints.
+
+I extracted the missing control measurements from the Steel capture.
+Steel pose	WW	Poke	PenT	Float
+Winter calibrated	70%	50	85	173
+Winter full	100%	161	117	178
+Plus calibrated	75%	155	126	106
+Plus full	100%	187	143	115
+Matched H9b and C3 measurements are still needed before attributing the ballooning specifically to C2.
+Retain the bone-aware binding investigation
+Technique G remains worth investigating for Imperial Light T1-strap. The latest experiments have supplied no evidence that smoothing alone resolves its underlying movement problem.
+Improve the no-harm reporting
+Both screens currently omit lost measurements from the aggregate shape-level pass calculation, despite identifying them in the individual pose checks.
+
+I would correct that alongside serialized scoring and add:
+- Unique affected vertex IDs.
+- Newly buried versus resolved contacts.
+- Before-and-after depth.
+- Recurrence across poses.
+- Affected triangle and body-poke changes.
+5. Recommended revised order
+Priority	Experiment	Decision
+1	Correct shadow scoring and verify disk parity	Required first
+2	Pre-stress smoothing rounds 1/2/4	Proceed
+3	Localize residual burial and excessive growth	Proceed
+4	Bone-aware binding diagnostic	Separate upstream investigation
+5	Stage 4 multi-preset solver	Conditional on residual defects
+6	Native canary and WW sweeps	Only after passing screens
+I would retain Canary #2 as the experimental baseline and H9b in production.
+Verification
+- Reviewed all six fresh capture manifests and latest saved screening reports.
+- Independently checked the 27-guard control totals.
+- Verified all twelve saved matched-pose rows against corresponding captured disk metrics.
+- 14/14 focused synthetic unit tests passed.
+- git diff --check passed.
+The [review addendum](D:/Modlists/Tools/Outfit%20Converter/docs/WS5_UBE_REVIEW_20261224.md) contains the detailed findings and recommended implementation safeguards. I left the downloaded proposal, solver, configuration, Judge and existing experiment ledger unchanged. No new native or visual testing was performed.
+
+Bottom line: The upstream smoothing direction deserves another experiment. Correcting the measurement path first will give us substantially more confidence in whether it actually improves the exported outfits.
+Edited WS5_UBE_REVIEW_20261224.md+49-0View changesUndoView changes
+
+There was some pushes to the git, do any of them change anything.
+Worked for 39s
+No changes to my previous recommendation. The latest locally synced commit is 0edef9c, which only updates documentation.
+Commit	Change	Impact
+0edef9c	Technique F results and handoff documentation	No behavioral changes
+34a914d	Fixed PyNifly import	Already accounted for
+b8b238c	Fixed unnecessary seam synchronization	Already accounted for
+29d165c	Added metal detection diagnostics	Already reviewed
+The latest documentation still overlooks two important findings:
+- Shadow scoring omits fixed morph fields.
+- The successful material inspection was separate from the geometry experiment, so automatic T4 exclusion hasn't been demonstrated end-to-end.
+My recommended order remains:
+1. Correct serialized shadow scoring.
+2. Run pre_rigid1/2/4 comparisons.
+3. Investigate residual clipping before Stage 4.
+4. Keep H9b in production.
+No newer local experiment results were present. GitHub authentication was cancelled during the live remote check, so I couldn't verify any additional unpulled commits beyond 0edef9c.
+
+Reasoning effort changed from Medium to High
+I cloned and read both GreyCaliber/Outfit-Converter-Local and NARCISSISXM98/ult…
+Many updates occured. Evaluate this proposal:
+Worked for 3m 40s
+Proposal review — C4b and the proposed core rewrite
+I agree with the architectural direction, but I would not authorize the proposed drop-in rewrite as written. There are legitimate weaknesses in our deformation pipeline, and I found an additional issue that may explain why our current multi-preset solver has struggled with Plus.
+
+I verified the latest GitHub revisions of both repositories, the current local branch, the experimental history, and the saved benchmark results.
+- DV Converter: 0ce2d45
+- UBE Converter: 3670101
+- Experimental baseline: C4b
+- Production baseline: H9b
+Your recent updates substantially change my assessment.
+1. The most important discovery — Plus is effectively excluded from active-set optimization
+This is the first thing I would investigate.
+
+In [ActiveSetClear.py (line 942)](D:/Modlists/Tools/Outfit%20Converter/ActiveSetClear.py#L942), we currently determine whether a pose is Tier 3 using:
+tier3_mask = np.array(
+    [
+        g["is_tier3"] or any(
+            abs(float(g["weights"].get(s, 0.0))) > 1e-6
+            for s in excluded
+        )
+        for g in guards
+    ],
+    dtype=bool,
+)
+The problem is that the normal PlusOnBaphomet preset already contains two protected sliders.
+Slider	Plus weight
+Giant belly (coldsteelj)	0.08
+SSBBW WGBelly	0.08
+Consequently, the solver treats the entire Plus pose as Tier 3.
+
+I verified this using the captured preset weights, which reproduce the current C4b configuration fingerprint.
+What the solver actually optimizes
+Pose	Active correction target	Safety constraint
+BustierXL	✅	✅
+Winter ramp	✅	✅
+Winter calibrated 70%	✅	✅
+Winter full 100%	❌	❌
+Plus calibrated 75%	❌	✅
+Plus scaled variants	❌	✅
+Plus full 100%	❌	❌
+DevourmentBelly	❌	✅
+BVore	❌	✅
+All three Plus poses in the current solver are excluded from its clearance objective. The previous 27-guard Stage 4 shadow implementation has the same issue across the entire Plus sweep.
+
+That means Plus-only buried vertices cannot initiate an active-set correction. They can benefit incidentally from corrections made for Winter.
+I reproduced this synthetically
+I constructed a simple triangle with three buried vertices and an editable slider. The protected slider had zero displacement, so adding its weight made no geometric difference.
+Test	Initial depth	Final depth	Solved groups
+Plus without protected slider weight	−0.15	+0.03	3
+Identical geometry with SSBBW WGBelly=0.08	−0.15	−0.15	0
+The protected slider remained unchanged in both tests.
+Recommended correction
+Separate these two concepts:
+- Pose classification: Which poses are optimization targets?
+- Slider eligibility: Which slider fields may be modified?
+Plus should remain an optimization target while its protected sliders remain immutable. Their displacement must still participate in collision evaluation.
+
+This preserves Tier 3 isolation.
+
+I would call this experiment C4c, and run it independently before relaxing any movement limits.
+2. How good is C4b actually?
+I independently recalculated the latest 49-shape results.
+Metric	H9b	C2	C4b	C4b vs H9b
+Confirmed contacts	1,894	1,962	1,848	−2.4%
+Body pokes	4,874	4,677	4,737	−2.8%
+Spikes	536	335	339	−36.8%
+Folds	3,011	1,943	1,979	−34.3%
+Crushes	358	398	384	+7.3%
+C4b also beats H9b and C2 across all five metrics when summing all five configured @1 poses, including temporary presets.
+
+However, individual preset results reveal something particularly interesting.
+Winter vs Plus
+Metric	H9b	C2	C4b
+Winter confirmed	1,187	1,239	982
+Winter poke	3,502	3,093	3,100
+Winter spikes	565	376	373
+Winter folds	2,824	1,524	1,471
+Plus confirmed	1,688	1,743	1,729
+Plus poke	5,398	5,952	6,002
+Plus spikes	455	276	278
+Plus folds	3,169	2,019	1,973
+C4b reduced Winter confirmed contacts by 257 relative to C2, while Plus improved by only 14.
+
+This is consistent with the Tier 3 classification issue. It doesn't prove how much fixing that issue will recover.
+The Imperial Light strap remains significant
+Plus body poke	H9b	C2	C4b
+T1-strap	44	1,167	1,166
+Remaining 48 shapes	5,354	4,785	4,836
+That one strap accounts for more than the entire net Plus poke regression against H9b.
+
+It deserves a dedicated investigation regardless of the broader solver decision.
+
+One documentation correction as well. Running Compare v2 against the latest saved C4b scorecard gives 8 Better, 2 Same, 2 Drift, 37 Mixed, 0 Worse, 37 regressions against H9b. The handoff reports 9 Better and 36 Mixed.
+
+[Latest C4b scorecard](D:/Modlists/Tools/Outfit%20Converter/.dv_bench/runs/20261225_184826_288_p24356/scorecard.json)
+3. Evaluation of the proposal's six architectural criticisms
+① Five-stage correction passes fighting each other
+Verdict: Strongly agree with the underlying concern.
+
+The current pipeline effectively works like this:
+Single-slider conform
+        ↓
+Single-slider clearance correction
+        ↓
+Single-slider stretch limiter
+        ↓
+Sequential stress calibration
+        ↓
+Pose stretch limiter
+        ↓
+Stress recalibration
+        ↓
+Multi-preset active-set correction
+        ↓
+Final verification and serialization
+Several of these operations optimize different objectives without explicitly considering the others.
+
+For example, a stretch limiter can reduce an edge violation while reintroducing skin penetration. Recalibration can then reverse part of that correction.
+
+The earlier experiments demonstrate these competing objectives repeatedly.
+
+However, removing the existing stages simultaneously would also remove protections that took considerable experimentation to establish.
+
+Our historical Pass A experiment demonstrated that disabling it increased Nordic S2 confirmed penetration from 2 to 156.
+
+Recommendation: Develop a joint replacement solver alongside the existing pipeline, with individual stages removed through controlled experiments.
+② dir_m mathematically inflates displacement
+Verdict: Mathematically correct. Causality remains partially unproven.
+
+The proposal correctly identifies the behavior in [MorphEngine.py (line 2558)](D:/Modlists/Tools/Outfit%20Converter/MorphEngine.py#L2558).
+
+Suppose the original push has magnitude 4, and smoothing introduces an orthogonal component of 3.
+
+Restoring the original directional projection produces:
+\[
+\sqrt{4^2+3^2}=5
+\]
+The displacement grows by 25%.
+
+The important distinction is that the restored direction is the original push direction, which may differ from the actual body surface normal.
+
+Your recent magnitude-cap experiment demonstrates why simple normalization has tradeoffs.
+Metric	C4b	Magnitude cap
+Confirmed	1,848	1,840
+Poke	4,737	4,719
+Spikes	339	348
+Folds	1,979	1,977
+Crushes	384	380
+The cap merits its existing rejection given the spike regression.
+Better long-term solution
+Make outward displacement and surface smoothness explicit terms in a joint objective. This would allow the solver to determine how much lateral motion is justified by clearance and deformation requirements.
+
+I would avoid another isolated magnitude-cap variant.
+③ Split binding trees and linearized normal transport
+Verdict: Valid architectural concern and a promising independent experiment.
+
+I verified both implementations.
+
+Our [MorphEngine binding (line 1555)](D:/Modlists/Tools/Outfit%20Converter/MorphEngine.py#L1555) uses:
+- 24 nearest vertex candidates.
+- Four selected inverse-distance contributors.
+- 16 nearest triangle-centroid candidates.
+- Normal compatibility penalties.
+- Barycentric transport.
+- Normal-direction offset correction.
+UBE's projection implementation instead expands nearest vertices into their incident triangles and resolves equivalent projections deterministically.
+An additional inconsistency I discovered
+Our own Judge already uses a more comprehensive candidate search than the active-set solver.
+Implementation	Triangle centroids	Vertex incident triangles
+MorphEngine binding	✅	❌
+ActiveSetClear distance query	✅	❌
+UBE projection	❌	✅
+Judge 1.4 distance query	✅	✅
+[ActiveSetClear.py (line 182)](D:/Modlists/Tools/Outfit%20Converter/ActiveSetClear.py#L182) even accepts a k_vert=4 argument but never uses it.
+
+I constructed a synthetic elongated-triangle example to test this.
+Distance query	Selected triangle	Signed distance
+ActiveSetClear	1	−0.20
+Judge 1.4	0	+0.10
+The same point was classified as buried by the solver and clear by the Judge.
+
+This establishes a genuine failure mode. Its frequency on our actual outfits remains unmeasured.
+My recommendation
+Use the union of centroid candidates and vertex-incident triangles, with deterministic tie-breaking and preserved normal compatibility.
+
+Incident-triangle lookup alone also cannot guarantee finding the globally closest triangle. For a diagnostic reference, use exhaustive projection on selected troublesome vertices or an exact spatial hierarchy.
+
+Keep the Judge independent and frozen.
+Important historical evidence
+Our [P23 binding audit (line 1044)](D:/Modlists/Tools/Outfit%20Converter/docs/WS5_EXPERIMENT_HISTORY.md#L1044) already found:
+- 94% of armor spike occurrences coincided with binding-motion discontinuities.
+- Authored and fixed fields alone reproduced 2,476 persistent spike occurrences.
+- Another 797 required both authored and generated fields.
+This makes improved binding worth investigating, although replacing binding alone cannot resolve the whole problem.
+④ Push attribution, hardcoded regions and inverted sliders
+Verdict: Mostly valid, with an important correction.
+
+The proposal is right that our attribution logic is heuristic.
+
+The current a_mat process distributes correction using smoothed reference-slider alignments, fallback regions and low-weight caps.
+
+Our earlier P19a–P19i experiments already established that changing redistribution alone trades one failure mode for another.
+
+A constrained optimizer is preferable long-term.
+Inverted sliders
+I checked the actual BodySlide implementation. It evaluates inverted sliders using:
+\[
+(1-w)\Delta
+\]
+Our current implementation uses:
+\[
+-w\Delta
+\]
+These are equivalent only when the constant offset has already been incorporated into the base geometry.
+
+However, I also inspected the XML metadata of all nine benchmark SliderSets and the Devourment reference SliderSet.
+
+There are zero inverted, non-zap, non-UV sliders with data in those ten SliderSets.
+
+So this is a legitimate future compatibility concern, but it does not explain our current benchmark problems.
+⑤ ActiveSetClear is excessively restricted
+Verdict: Partially agree. The proposal identifies the wrong first restriction to remove.
+
+Our solver has several constraints.
+Constraint	Current value
+Individual slider component step	0.50
+Posed component step	1.50
+Outward allowance on sufficiently clear non-Tier-3 poses	0.10
+Existing over-limit edge slack	0.05
+Maximum rounds	2
+Backtracking attempts	5
+UBE permits larger individual corrective steps, but it solves along a single rest-normal direction. Our solver optimizes XYZ corrections across coupled groups, making the numerical limits directly incomparable.
+
+Also, UBE retains a whole-shape rejection check in fix_clip.py:342.
+Why I would retain the fold/crush protections
+The difference between the original C4 and guarded C4b is compelling.
+All configured @1 occurrences	C4	Latest C4b
+Confirmed	8,909	9,359
+Poke	21,424	20,890
+Spikes	3,009	3,010
+Folds	11,082	7,486
+Crushes	1,513	1,145
+The guarded implementation accepts less clearance improvement in exchange for substantially better deformation.
+
+That is a worthwhile tradeoff.
+What I would change first
+1. Correct Plus pose eligibility.
+2. Measure solver and Judge distance-query disagreement.
+3. Establish complete fixed-field evaluation inside the solver.
+4. Evaluate authentic WW sweep poses.
+5. Measure how frequently each numerical bound actually prevents useful corrections.
+Only then consider increasing step sizes or outward limits.
+⑥ Unsolvable chord geometry
+Verdict: Correct geometric observation, overstated conclusion.
+
+A straight triangle can intersect a curved body even when every corner is outside it.
+       Garment edge
+     ●─────────────●
+          /‾‾‾\
+         /     \
+        / Body  \
+However, this does not automatically establish mathematical infeasibility. The triangle may be movable outward or rotatable within acceptable distortion limits.
+
+A true infeasibility finding requires considering available editable fields, neighboring geometry, maximum travel, clearance and distortion constraints.
+
+Our recent [Steel body-poke attribution (line 2763)](D:/Modlists/Tools/Outfit%20Converter/docs/WS5_EXPERIMENT_HISTORY.md#L2763) is especially relevant.
+
+Of 675 newly detected body-poke occurrences in that Stage 4 experiment:
+Classification	Occurrences
+Still had a buried corner	614
+Corners cleared with chord sag	32
+All corners clear	29
+Chord geometry exists, but it was a minority of those particular new occurrences.
+
+I support adding a triangle-interior feasibility diagnostic. I would avoid automatically declaring a shape mesh-limited based on midpoint penetration alone.
+4. My proposed replacement architecture
+I would preserve the existing project infrastructure while developing a separate solver core.
+              Existing Converter.py
+        MO2 / XML / OSD / multiprocessing
+                       │
+                       ▼
+        ┌────────────────────────────┐
+        │ 1. Unified surface queries │
+        │    Consistent projections  │
+        │    Deterministic binding   │
+        └──────────────┬─────────────┘
+                       ▼
+        ┌────────────────────────────┐
+        │ 2. Initial morph transfer  │
+        │    Authored field anchors  │
+        │    Generated slider motion │
+        │    Topology protections    │
+        └──────────────┬─────────────┘
+                       ▼
+        ┌────────────────────────────┐
+        │ 3. Joint multi-pose solve  │
+        │    Clearance               │
+        │    Triangle interiors      │
+        │    Stretch and curvature   │
+        │    Outward displacement    │
+        │    Seam / tube coupling    │
+        └──────────────┬─────────────┘
+                       ▼
+        ┌────────────────────────────┐
+        │ 4. Serialized verification │
+        │    Independent Judge 1.4   │
+        │    Per-shape fallback      │
+        └────────────────────────────┘
+Where I disagree with the proposed rewrite
+The proposal suggests preserving every authored 3BA slider unchanged and transferring only missing sliders.
+
+That would remove a significant capability of our converter. Existing authored sliders are themselves responsible for substantial distortion under extreme stacking.
+
+I would instead distinguish:
+- Fixed fields: Immutable, always included in posed evaluation.
+- Eligible authored fields: Strongly anchored to original motion, with bounded corrections.
+- Generated fields: Greater corrective freedom.
+- Tier 3 fields: Isolated according to existing rules.
+Likewise, Taubin smoothing deserves a controlled trial. Its resistance to shrinkage does not guarantee clearance or preservation of thin garment structures.
+5. Another concern for the rewrite — replay parity
+The recent materialized scoring work addressed the previous shadow-screen problem. There is now a separate integration issue.
+
+The current [ws5_upstream.replay (line 60)](D:/Modlists/Tools/Outfit%20Converter/tools/ws5_upstream.py#L60) reproduces stress calibration, pose stretch limiting and recalibration. It does not invoke the newly integrated ActiveSetClear stage.
+
+The [replay cache dependency list (line 79)](D:/Modlists/Tools/Outfit%20Converter/tools/ws5_replay_cache.py#L79) also lacks ActiveSetClear.py.
+
+Before evaluating a replacement against C4b through replay, establish C4b-compatible capture and replay parity. Otherwise, we risk comparing the replacement against an incomplete control again.
+6. Recommended execution order
+Stage	Experiment	Priority
+C4c	Separate Plus pose eligibility from protected slider eligibility	Immediate
+C4d	Compare solver distance queries against expanded triangle candidates	Immediate
+C4e	Verify fixed-field and complete stacked-pose evaluation	High
+R0	Establish exact C4b replay and serialization parity	Required for rewrite
+R1	Unified binding prototype with existing downstream solver	High
+R2	Joint solver prototype with existing binding	High
+R3	Combine accepted binding and solver changes	Conditional
+R4	Triangle-interior feasibility and mesh-limited classification	High
+R5	Native 49-shape benchmark, continuous sweeps and visual review	Required
+The important distinction is that R1 and R2 should be independently measurable. Combining both immediately would make it difficult to identify whether changes came from binding or optimization.
+
+One matched fast benchmark is suitable for initial screening. Production adoption still requires continuous sweeps, passing-control protection, deterministic results, runtime and memory measurements, and owner visual approval.
+Final verdict
+Proposal component	Assessment
+Preserve infrastructure and Judge	Approve
+Replace competing correction stages with joint optimization	Approve as research direction
+Unified surface binding	Approve for isolated testing
+Preserve every authored slider unchanged	Revise
+Increase solver movement limits immediately	Defer
+Remove coupled-group rejection	Reject
+Add triangle-interior diagnostics	Approve
+Immediately replace the existing engine	Reject for now
+I think we have reached the point where a clean solver architecture is worth developing. The accumulated interaction between correction stages is becoming increasingly difficult to reason about and maintain.
+
+But the Plus exclusion issue changes the immediate priority considerably. We have spent substantial effort evaluating a multi-preset solver that currently cannot directly optimize one of our two primary stacked presets.
+
+I would establish how much that explains before committing to a larger rewrite.
+Verification performed
+- Verified both GitHub repository revisions.
+- Independently recalculated saved C4b benchmark results.
+- Inspected all ten relevant SliderSet XML definitions for inverted sliders.
+- Reproduced the Plus eligibility issue synthetically.
+- Reproduced the surface-query disagreement synthetically.
+- Passed all eight existing ActiveSetClear unit tests.
+No native conversions, new visual validation, configuration changes or repository edits were performed.
+
+My recommendation to Sol would be:
+Implement C4c as one isolated, opt-in experimental correction. Separate pose-level Tier 3 classification from protected slider eligibility in ActiveSetClear and its shadow equivalent. Keep all protected fields immutable and included in posed evaluation. Preserve the existing fold/crush guards, movement bounds, two-round limit, seam and tube coupling, Judge 1.4 and C4b control. Add synthetic regression tests for Plus poses containing protected slider weights. Establish matched C4b parity before the native comparison. Defer the larger rewrite until this result is available.

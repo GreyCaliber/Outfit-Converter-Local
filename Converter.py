@@ -209,6 +209,8 @@ def compute_config_hash():
         asc_mr = int(getattr(Config, "ACTIVE_SET_CLEAR_MAX_ROUNDS", 2))
         if asc_mr != 2:
             payload["active_set_clear_max_rounds"] = asc_mr
+        if getattr(Config, "ENABLE_ASC_POSE_LEVEL_TIER3", False):
+            payload["enable_asc_pose_level_tier3"] = True
     raw = json.dumps(payload, sort_keys=True).encode("utf-8")
     return hashlib.sha256(raw).hexdigest()[:12]
 
@@ -1173,6 +1175,7 @@ def process_sliderset(
                         stack_weighted_deltas, surf_cache=asc_surf_cache,
                         trial=Config.ACTIVE_SET_TRIAL,
                         max_rounds=int(getattr(Config, "ACTIVE_SET_CLEAR_MAX_ROUNDS", ActiveSetClear.DEFAULT_MAX_ROUNDS)),
+                        pose_level_tier3=bool(getattr(Config, "ENABLE_ASC_POSE_LEVEL_TIER3", False)),
                     )
                     if asc_stats["changed"] > 0:
                         for s_k in editable_sliders[t_name]:
