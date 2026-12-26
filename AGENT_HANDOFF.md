@@ -53,7 +53,7 @@ Pass `--verify-zaps` on cached runs. Legacy `20261218`/`20261219` capture IDs ar
 
 ## 4. Next Queue & Quick Commands
 
-**C4c / C4d prepared, owner native runs pending.** C4b is still the default. In one PowerShell session run the three fast controls in order. Check that the first matches locked C4b before interpreting either change. Keep the converted folders for the per-shape Plus LP counters in `conversion.log`. Compare only adjacent runs. The first comparison will show updated engine and reporting hashes. Judge 1.4 metrics are unchanged.
+**Native trials complete. Keep C4b.** [Results and next decision](docs/WS5_EXPERIMENT_HISTORY.md#native-c4b-c4c-c4d-and-t1-strap-2026-12-25). Both candidates had 21 regressions against C4b. Investigate T1-strap locally before further solver changes. The block below is for reproduction only.
 
 ```powershell
 function Invoke-AscTrial([string]$Trial, [string]$Against) {

@@ -2805,6 +2805,21 @@ python -X utf8 tools/ws5_feather_mode_screen.py "$root/ws5_probe_20261220_052814
 - C4d matched C4c byte-for-byte on materialized fields for all six. A separate archived geometry check found 7 centroid-only nearest-face disagreements in 230,391 queries, none crossing −0.05. C4d matched Judge 1.4's nearest faces throughout. Summed ASC times were 7.10 / 10.30 / 13.42 s for b/c/d with concurrent shapes. Both increases exceed 10% in this screen. Native timing remains open.
 - Keep C4b. Use the owner commands in [the handoff](../AGENT_HANDOFF.md#4-next-queue--quick-commands) for current 49-shape comparisons and the separate T1-strap audit before deciding on adoption or a rewrite.
 
+### Native C4b, C4c, C4d and T1-strap (2026-12-25)
+
+Owner fast:active, 49 matched shapes, eng 659aa8, in 1170d2, Judge 1.4 e1d88c. All 15 conversion logs were free of reported failures. No visual or continuous sweep results in these runs.
+
+| Trial | Run | Confirmed | Pokes | Spikes | Folds | Crush | Approx. runtime |
+|---|---|---:|---:|---:|---:|---:|---:|
+| C4b | 20261225_212112_236_p34872 | 1848 | 4737 | 339 | 1979 | 384 | 17m51s |
+| C4c | 20261225_213904_676_p11620 | 1755 | 4675 | 334 | 1895 | 393 | 20m01s |
+| C4d | 20261225_215907_546_p28436 | 1753 | 4690 | 334 | 1889 | 393 | 25m11s |
+
+- C4b matched all 49 locked mesh and delta hashes. C4c and C4d each had 8 better, 13 same, 7 drift, 20 mixed and 1 worse (Blades S1R) against C4b, with 21 regressions each. C4d vs C4c had 3 better, 40 same, 6 drift and zero regressions, with 20 changed output hash pairs and ~26% more runtime.
+- C4b → C4c → C4d Plus confirmed 1729 → 1620 → 1618, poke 6002 → 5957 → 5954, float 3227 → 3217 → 3216, smear 6060 → 6414 → 6416. Winter confirmed 982 → 1030 → 1030, poke 3100 → 3181 → 3193. Blades B1 contributed +43 Winter confirmed and −45 Plus confirmed. Imperial Light B1-crotch added 49 Plus and 35 Winter pokes in C4c. The cap had marginal cost on 12,499/115,615 C4c rows across all 227 logged entries before backtracking. No causal attribution from these counters.
+- Audit ws5_bone_bind_20261225_222420 identified 8/91 below 0.60 overlap (14, 15, 22, 23, 62, 63, 70, 72). All eight are breast-dominant garment vertices on spine-dominant body triangles. The old rule tests the opposite direction. Direct rest audit only. Plus pokes held at 1166 on all three trials.
+- Retain C4b. First isolate the strap response to Canary #3 smoothing on the current control and localize the poke witnesses relative to the eight vertices. Keep protected fields and per-shape fallback. No global cap relaxation, rebinding or adoption from this screen.
+
 
 
 
