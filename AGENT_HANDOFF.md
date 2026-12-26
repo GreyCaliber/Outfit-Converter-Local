@@ -53,7 +53,7 @@ Pass `--verify-zaps` on cached runs. Legacy `20261218`/`20261219` capture IDs ar
 
 ## 4. Next Queue & Quick Commands
 
-**Blades B1 L3 complete. Keep C4b and L2 as checkpoints.** [Cached results](docs/WS5_EXPERIMENT_HISTORY.md#blades-b1-l3-distance-ties-2026-12-26) in `ws5_qp_l3_b1_20261226_041819_900207`. Protecting positive witness distance ties raised retention from 234 to 432/1,647 with no new confirmed vs pre. Mixed regression vs C4b. No expansion or adoption.
+**Blades B1 L4 complete. Keep L3, L2 and C4b as checkpoints.** [Cached results](docs/WS5_EXPERIMENT_HISTORY.md#blades-b1-l4-slider-cap-2026-12-26) in `ws5_qp_l4_b1_20261226_055418_949242`. Widening the slider cap alone retained 438 vs L3's 432/1,647. No new confirmed vs pre, fast Mixed regression vs C4b. Fold leads first vetoes (172), followed by edge (114). No L5, expansion or adoption.
 
 **T1-strap complete.** [Native results](docs/WS5_EXPERIMENT_HISTORY.md#imperial-light-t1-strap-2026-12-25) in `ws5_strap_20261225_225634_746_p34984`. Reject 3/3/0.35 and defer rebinding. Retain C4b. Recommended next design is a bounded joint solver with direct C4b parity, triangle poke witnesses, Winter grow and fold guards, immutable protected fields and per-shape rollback. No repeat of the historical block needed.
 

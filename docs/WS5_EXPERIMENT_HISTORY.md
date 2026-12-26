@@ -2935,6 +2935,14 @@ Cached `ws5_qp_l3_b1_20261226_041819_900207`. Reproduce with `$env:OPENBLAS_NUM_
 
 L3 retained 432/1,647 (215 regained, 17 reversed vs L2), 498 extra repairs, zero new confirmed vs pre. Exact serialized parity and identical pre/C4b scores. Across 27 guards confirmed 8,048, poke 3,990, folds 3,880, crush 369, smear 8,822, float 770, mean grow 0.805591, spikes 191. Confirmed improved on 25 poses and tied on two vs L2. Fast Mixed with regression flag vs C4b. Worst confirmed gap +149 at BustierXL@0.5, exact Winter +131. Suspect vetoes fell from 283 to 96 initial and 227 to 68 retry. Total retries 433 → 151. 257/317 patches accepted, solver failures zero, 23.54 s and peak working set 543,076,352 bytes. Cached numerical screen only. See `L3_summary.json` and `L3_per_pose.csv`.
 
+### Blades B1 L4 slider cap (2026-12-26)
+
+Cached B1 only, `ws5_qp_l4_b1_20261226_055418_949242`. Reproduce with `$env:OPENBLAS_NUM_THREADS="1"; $env:OMP_NUM_THREADS="1"; py -3 -B -X utf8 tools\ws5_qp_safe_b1.py --l4`. Both QP and post-float32 cumulative slider limits use ±0.50. L3 remains selectable at ±0.15. Largest accepted component 0.376428. Same lift, distance ties, masking, 1e-6 tolerance and objective. No smear treatment. Verified serialized pose parity and identical pre/C4b panel scores. No native or visual test.
+
+Fast Mixed regression vs C4b. Retained 438/1,647 (+21 regained, 15 reversed vs L3) and 525 extra, 963 total repairs, zero new confirmed vs pre. Across 27 guards confirmed 8,015, poke 3,954, folds 3,875, crush 380, smear 8,808, float 772, mean grow 0.805654, spikes 191. Vs L3, 33 fewer confirmed and 36 fewer pokes, 11 more crush and two more float. Plus exact +5 confirmed and +2 smear vs L3. Worst confirmed gap vs C4b +147 at BustierXL@0.5.
+
+258/317 accepted. Initial vetoes vs L3 for bound 34 → 0, edge 83 → 114, fold 173 → 172, pre-deepened 86 → 89. Retry suspect transitions 68 → 76. Zero solver failures, 25.29 s, peak working set 542,937,088 bytes. See `L4_summary.json` for full histograms and `L4_per_pose.csv` for both comparisons. Keep L3 as checkpoint pending L5 decision.
+
 
 
 

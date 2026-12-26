@@ -137,7 +137,7 @@ def suspect_ties(metrics, surf, points):
 
 
 def constraints(u, lift, group, normals, labels, sd, initial, depth, offset,
-                rest, posed, ctrl, ids, inc, fc, counts, *, tie_context=None):
+                rest, posed, ctrl, ids, inc, fc, counts, *, tie_context=None, slider_cap=.15):
     """Generate rows in group × pose mode × XYZ order. No C4b output enters here."""
     n, rank = int(group.max())+1, u.shape[1]
     dim = n*rank*3
@@ -191,7 +191,7 @@ def constraints(u, lift, group, normals, labels, sd, initial, depth, offset,
     slider = np.kron(np.eye(n), np.kron(lift, np.eye(3)))
     for sign in (1., -1.):
         rows.append(sign * slider)
-        limits.append(np.stack([(.15-sign*offset[:, group == g]).min(axis=1)
+        limits.append(np.stack([(slider_cap-sign*offset[:, group == g]).min(axis=1)
                                 for g in range(n)]).ravel())
     a, b = np.vstack(rows), np.concatenate(limits)
     counts["rows"] += len(b)
@@ -207,12 +207,16 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--l2", action="store_true", help="Isolate suspect groups during backtracking")
     mode.add_argument("--l3", action="store_true", help="L2 plus linearized suspect distance ties")
+    mode.add_argument("--l4", action="store_true", help="L3 with a cumulative 0.50 slider cap")
     args = parser.parse_args()
-    isolate = args.l2 or args.l3
-    prefix = "ws5_qp_l3_b1_" if args.l3 else "ws5_qp_l2_b1_" if args.l2 else "ws5_qp_safe_b1_"
+    tie_guard = args.l3 or args.l4
+    isolate = args.l2 or tie_guard
+    level = "l4" if args.l4 else "l3" if args.l3 else "l2" if args.l2 else "safe"
+    prefix = f"ws5_qp_{level}_b1_"
     folder = qp.ROOT / ".dv_bench" / "runs" / datetime.now().strftime(prefix+"%Y%m%d_%H%M%S_%f")
     folder.mkdir()
     print(folder, flush=True)
     with (folder/"conversion.log").open("w", encoding="utf8") as log, redirect_stdout(log):
-        status = qp.run(folder, constraints, isolate=isolate, tie_guard=args.l3)
+        status = qp.run(folder, constraints, isolate=isolate, tie_guard=tie_guard,
+                        slider_cap=.50 if args.l4 else .15)
     print("B1", status)

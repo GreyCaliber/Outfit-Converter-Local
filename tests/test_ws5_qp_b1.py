@@ -113,6 +113,17 @@ class TestPatchQP(unittest.TestCase):
         delta = qp.proposal(u, u, group, np.zeros(2, bool), [(0, 1)], normals, -sd, solver)
         np.testing.assert_allclose(delta[0, :, 2], [.01, .15], atol=1e-7)
 
+    def test_l4_cumulative_box_intersects_both_coupled_members(self):
+        group = np.array([0, 0])
+        labels = np.array([["confirmed", "confirmed"]])
+        sd = np.full((1, 2), -.2)
+        normals = np.array([[[0., 0., 1.], [0., 0., 1.]]])
+        offset = np.array([[[.23, -.01, 0.], [.01, -.31, 0.]]])
+        solver = safe.constraints(np.eye(1), np.eye(1), group, normals, labels, sd, labels, sd,
+                                  offset, None, None, None, group, [], None, Counter(), slider_cap=.50)
+        step = solver(np.eye(3), np.array([1., -1., 1.]), np.ones((1, 1, 3), bool))
+        np.testing.assert_allclose(step, [.27, -.19, .50], atol=1e-7)
+
     def test_running_suspect_and_edge_rows(self):
         u = np.eye(1)
         group = np.array([0])

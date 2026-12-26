@@ -179,7 +179,7 @@ def backtrack(delta, group, attempt, counts, events=None):
 
 
 def solve(engine, sg, fields, editable, stress, stack, *, judge, panel, pre, authored, constraints=None,
-          events=None, tie_guard=False, **kwargs):
+          events=None, tie_guard=False, slider_cap=.15, **kwargs):
     start = time.perf_counter()
     v, tri = sg.verts, sg.tris
     require(sg.applied_xf is None and len(v) == 2610, "B1 identity-transform capture required")
@@ -231,7 +231,7 @@ def solve(engine, sg, fields, editable, stress, stack, *, judge, panel, pre, aut
             if constraints is not None:
                 safety = constraints(u, lift, group, normals, labels[:, ids], sd[:, ids],
                                      initial[:, ids], depth[:, ids], work[:, ids]-base[:, ids],
-                                     v, posed, ctrl, ids, inc, fc, counts,
+                                     v, posed, ctrl, ids, inc, fc, counts, slider_cap=slider_cap,
                                      **({"tie_context": (judge.m, surfs)} if tie_guard else {}))
             delta = proposal(u, lift, group, frozen, links, normals, target, safety)
             if delta is None:
@@ -240,7 +240,7 @@ def solve(engine, sg, fields, editable, stress, stack, *, judge, panel, pre, aut
 
             def attempt(step):
                 raw = (work[:, ids] + step).astype(np.float32)
-                if np.max(abs(raw-base[:, ids])) > .15:
+                if np.max(abs(raw-base[:, ids])) > slider_cap:
                     return "bound", None
                 local = {**fixed, **dict(zip(names, sparse(raw)))}
                 pts = [v[ids] + stack(local, p["weights"], v[ids]) for p in panel]
@@ -278,10 +278,13 @@ def solve(engine, sg, fields, editable, stress, stack, *, judge, panel, pre, aut
     require(np.array_equal(base[:, locked], work[:, locked]), "Locked edit")
     require(np.array_equal(base[:, freeze, 0], work[:, freeze, 0]), "Midline edit")
     require(np.all(np.any(np.linalg.norm(work, axis=2) > 1e-5, axis=1)), "Empty block")
+    max_change = float(np.max(abs(work-base)))
+    require(max_change <= slider_cap, "Cumulative slider cap exceeded")
     return {**fields, **dict(zip(names, work))}, dict(counts=dict(counts), rank=u.shape[1],
+        slider_cap=slider_cap, max_change=max_change,
         sliders=names, seconds=time.perf_counter()-start, posed=posed, labels=labels, initial=initial)
 
-def run(path, constraints=None, isolate=False, tie_guard=False):
+def run(path, constraints=None, isolate=False, tie_guard=False, slider_cap=.15):
     import copy
     from functools import partial
     import ws5_cached
@@ -331,7 +334,7 @@ def run(path, constraints=None, isolate=False, tie_guard=False):
     events = [] if isolate else None
     candidate, trial = upstream.replay_clearance(probe.Converter, copy.deepcopy(state), stack,
         partial(solve, judge=judge, panel=panel, pre=pre, authored=set(case.orig), constraints=constraints,
-                events=events, tie_guard=tie_guard))
+                events=events, tie_guard=tie_guard, slider_cap=slider_cap))
     p0.check_fields(fields, candidate, candidate, protected)
     decoded, writes = decode(candidate)
     actual = np.stack([case.v + stack(decoded, p["weights"], case.v) for p in panel])
