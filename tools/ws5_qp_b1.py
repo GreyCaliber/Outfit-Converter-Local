@@ -179,7 +179,7 @@ def backtrack(delta, group, attempt, counts, events=None):
 
 
 def solve(engine, sg, fields, editable, stress, stack, *, judge, panel, pre, authored, constraints=None,
-          events=None, tie_guard=False, slider_cap=.15, **kwargs):
+          events=None, tie_guard=False, slider_cap=.15, target_cap=.25, **kwargs):
     start = time.perf_counter()
     v, tri = sg.verts, sg.tris
     require(sg.applied_xf is None and len(v) == 2610, "B1 identity-transform capture required")
@@ -223,7 +223,7 @@ def solve(engine, sg, fields, editable, stress, stack, *, judge, panel, pre, aut
             frozen = np.array([freeze[groups[r]].any() for r in patch])
             normals = np.stack([asc._surface_outward_normals(pts[ids], surf, f[ids])
                                 for pts, surf, f in zip(posed, surfs, faces)])
-            target = np.where(labels[:, ids] == "confirmed", np.clip(.015-sd[:, ids], 0, .25), 0.)
+            target = np.where(labels[:, ids] == "confirmed", np.clip(.015-sd[:, ids], 0, target_cap), 0.)
             inc = sorted(set().union(*(edges[i] for i in ids)))
             tris = sorted({t for i in ids for t in topo["inc_tris"][i]})
             fc = asc._prepare_fold_crush_patch(topo, posed, ctrl, ids, tris)
@@ -281,10 +281,10 @@ def solve(engine, sg, fields, editable, stress, stack, *, judge, panel, pre, aut
     max_change = float(np.max(abs(work-base)))
     require(max_change <= slider_cap, "Cumulative slider cap exceeded")
     return {**fields, **dict(zip(names, work))}, dict(counts=dict(counts), rank=u.shape[1],
-        slider_cap=slider_cap, max_change=max_change,
+        slider_cap=slider_cap, target_cap=target_cap, max_change=max_change,
         sliders=names, seconds=time.perf_counter()-start, posed=posed, labels=labels, initial=initial)
 
-def run(path, constraints=None, isolate=False, tie_guard=False, slider_cap=.15):
+def run(path, constraints=None, isolate=False, tie_guard=False, slider_cap=.15, target_cap=.25):
     import copy
     from functools import partial
     import ws5_cached
@@ -334,7 +334,7 @@ def run(path, constraints=None, isolate=False, tie_guard=False, slider_cap=.15):
     events = [] if isolate else None
     candidate, trial = upstream.replay_clearance(probe.Converter, copy.deepcopy(state), stack,
         partial(solve, judge=judge, panel=panel, pre=pre, authored=set(case.orig), constraints=constraints,
-                events=events, tie_guard=tie_guard, slider_cap=slider_cap))
+                events=events, tie_guard=tie_guard, slider_cap=slider_cap, target_cap=target_cap))
     p0.check_fields(fields, candidate, candidate, protected)
     decoded, writes = decode(candidate)
     actual = np.stack([case.v + stack(decoded, p["weights"], case.v) for p in panel])

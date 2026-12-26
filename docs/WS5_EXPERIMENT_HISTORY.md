@@ -2974,6 +2974,14 @@ Mixed regression vs C4b. 466/1,647 retained (23 regained, 24 reversed vs L5), 59
 
 Same-setting read-only observer matched counts, suspect log and serialized poses. Six of the 458 original losses recovered, seven other C4b repairs lost on these poses. Of 452 still lost, 358 had no full-alpha clearing proposal. Of those 358, 306 encountered the target cap and 268 a tight tie row, with 229 overlapping. No tight slider box on those groups. These observations do not isolate causality. Keep L5 as checkpoint. Proposed L7 varies only the per-pass target on L5. See L6_summary.json, L6_per_pose.csv, original_458.csv and focus_rounds.json. No native or visual validation.
 
+### Blades B1 L7 target cap (2026-12-26)
+
+Cached `ws5_qp_l7_b1_20261226_075936_694728`. Reproduce from project root with `$env:OPENBLAS_NUM_THREADS="1"; $env:OMP_NUM_THREADS="1"; py -3 -B -X utf8 tools\ws5_qp_safe_b1.py --l7`. Only the per-pass target changed from 0.25 to 0.50 on L5. Two rounds and float32 ±0.15 unchanged. Pre and C4b scores matched L5. Serialized pose parity passed. Observer reproduced counts and suspect events.
+
+Fast mixed with regression. Retained 480/1,647 (91 regained, 78 reversed vs L5), 660 extra, 1,140 total. Zero newly confirmed vs pre, zero solver failures. 42.66 s solver, 546,476,032 bytes peak. Confirmed 7,838, poke 3,945, fold 3,692, crush 350, stretch edges 4,195, smear 8,816, float 754, mean grow 0.804720, spikes 190. Focus deficit +392 vs L5 +402. Exact Plus −33 confirmed vs C4b.
+
+Of 458 L5 focus losses, recovered 28 while losing 24 other C4b repairs. Capped twice 252 → 69, no clearing full step 362 → 294, tight slider box 210 → 350, tight distance tie 346 → 380. Both tight for 176 of the 294. Initial bound vetoes 33 → 57. Keep L5. Recommend widening only the L7 slider box next to complete the comparison with L5 and L6. Binding counts overlap and do not establish causality. See L7_summary.json, L7_per_pose.csv, original_458.csv and focus_rounds.json. No native or visual validation.
+
 
 
 
