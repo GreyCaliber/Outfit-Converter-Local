@@ -53,7 +53,7 @@ Pass `--verify-zaps` on cached runs. Legacy `20261218`/`20261219` capture IDs ar
 
 ## 4. Next Queue & Quick Commands
 
-**Active B1 checkpoint L5 alongside L3 and C4b.** [Focused audit](docs/WS5_EXPERIMENT_HISTORY.md#blades-b1-l5-lost-repairs-2026-12-26) in `ws5_b1_l5_audit_20261226_070130_689295`. Reproduce L5 on P0 with `py -3 -B -X utf8 tools\ws5_qp_safe_b1.py --l5`. Of 458 lost repairs, 362 had no attempted clearing step. Proposed L6 is L5 with only the cumulative slider box widened to ±0.50. No L6 implementation or adoption.
+**Active B1 checkpoint L5 alongside L3 and C4b.** [Cached L6 comparison](docs/WS5_EXPERIMENT_HISTORY.md#blades-b1-l6-slider-cap-2026-12-26) in `ws5_qp_l6_b1_20261226_073232_150110`. Widening only the slider box to ±0.50 moved retention from 467 to 466/1,647 and the three-pose deficit from +402 to +404. Keep L5. Proposed L7 tests the per-pass target cap alone on L5. No L7 implementation or adoption.
 
 **T1-strap complete.** [Native results](docs/WS5_EXPERIMENT_HISTORY.md#imperial-light-t1-strap-2026-12-25) in `ws5_strap_20261225_225634_746_p34984`. Reject 3/3/0.35 and defer rebinding. Retain C4b. Recommended next design is a bounded joint solver with direct C4b parity, triangle poke witnesses, Winter grow and fold guards, immutable protected fields and per-shape rollback. No repeat of the historical block needed.
 

@@ -2966,6 +2966,14 @@ Read-only `ws5_b1_l5_audit_20261226_070130_689295` contains summary.json, lost_r
 
 Across 201 sampled scales, 291 losses had a C4b-direction step introducing zero confirmed occurrences on all 27 guards. 167 had none sampled. Projecting slider loads into the weighted lift and applying the depth veto gave 148 at ±0.15 and 270 at ±0.50. This proxy excludes edge/fold/crush checks and uses original sparse C4b poses before projected-field reserialization. It cannot establish general feasibility. Proposed L6 tests only ±0.50 on L5, retaining 1e-6 and watching crush 351, stretch edges 4,214 and smear 8,780. No solver behavior trial, native conversion or expansion.
 
+### Blades B1 L6 slider cap (2026-12-26)
+
+Cached `ws5_qp_l6_b1_20261226_073232_150110` vs L5 `ws5_qp_l5_b1_20261226_064026_132281`. Reproduce from the project root with `$env:OPENBLAS_NUM_THREADS="1"; $env:OMP_NUM_THREADS="1"; py -3 -B -X utf8 tools\ws5_qp_safe_b1.py --l6`. L6 uses L5's crease floor and all existing checks with ±0.50 at both the QP and float32 box checks. Two rounds, target 0.25 and 1e-6 unchanged.
+
+Mixed regression vs C4b. 466/1,647 retained (23 regained, 24 reversed vs L5), 593 extra, 1,059 total, zero new clips vs pre and no solver failures. Max component 0.463081. 36.33 s, peak 548,130,816 bytes. Timing is indicative. Pre and C4b scores matched, serialized pose parity verified. Confirmed 7,919, poke 3,894, fold 3,792, crush 360, stretch edges 4,214, smear 8,766, float 766, mean grow 0.806235, spikes 190. Initial bound vetoes 33 → 0, edge 80 → 112. Focus deficit +404 vs +402 at L5.
+
+Same-setting read-only observer matched counts, suspect log and serialized poses. Six of the 458 original losses recovered, seven other C4b repairs lost on these poses. Of 452 still lost, 358 had no full-alpha clearing proposal. Of those 358, 306 encountered the target cap and 268 a tight tie row, with 229 overlapping. No tight slider box on those groups. These observations do not isolate causality. Keep L5 as checkpoint. Proposed L7 varies only the per-pass target on L5. See L6_summary.json, L6_per_pose.csv, original_458.csv and focus_rounds.json. No native or visual validation.
+
 
 
 
