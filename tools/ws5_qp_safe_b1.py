@@ -1,0 +1,165 @@
+"""B1-only constrained variant. Same objective, two passes and exact gates as ws5_qp_b1."""
+from contextlib import redirect_stdout
+from datetime import datetime
+from pathlib import Path
+import sys
+
+import numpy as np
+from scipy.linalg import solve_triangular
+from scipy.optimize import minimize
+
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from tools import ws5_qp_b1 as qp
+else:
+    from . import ws5_qp_b1 as qp
+
+asc = qp.asc
+
+
+def project(mat, rhs, a, b, counts):
+    """Minimize ||mat x-rhs||² with a x <= b. Zero must remain feasible."""
+    qp.require(np.isfinite(a).all() and np.isfinite(b).all() and b.min() >= -1e-7,
+               "Invalid linearized constraints")
+    b = np.maximum(b, 0.)
+    size = np.linalg.norm(a, axis=1)
+    keep = size > 1e-10
+    a, b = a[keep]/size[keep, None], b[keep]/size[keep]
+    # QR changes the quadratic to Euclidean projection. Add violated rows until
+    # the minimizer of the restricted problem satisfies the entire patch.
+    q, r = np.linalg.qr(mat, mode="reduced")
+    center = q.T @ rhs
+    inv = solve_triangular(r, np.eye(len(r)))
+    y = center.copy()
+    selected = np.zeros(len(b), bool)
+    for _ in range(40):
+        x = inv @ y
+        bad = (a @ x - b) > 1e-8
+        if not bad.any():
+            counts["active_rows"] += int(selected.sum())
+            return x
+        if not (bad & ~selected).any():
+            break
+        selected |= bad
+        c, d = a[selected] @ inv, b[selected]
+        result = minimize(lambda z: .5*np.sum((z-center)**2), np.zeros_like(y),
+                          jac=lambda z: z-center, method="SLSQP",
+                          constraints=dict(type="ineq", fun=lambda z: d-c@z, jac=lambda z: -c),
+                          options=dict(ftol=1e-10, maxiter=100))
+        if not result.success or not np.isfinite(result.x).all():
+            break
+        y = result.x
+    counts["solver_failed"] += 1
+    return np.zeros(mat.shape[1])
+
+
+def triangle_margins(fc, group, n):
+    """Local finite differences for minimum scale, live area and normal dot products."""
+    topo = fc["remapped_topo"]
+    pts = np.stack([p["base_u"] for p in fc["poses"]]).astype(float)
+    members = group[fc["mem_grp"]]
+    ia, ib = topo["pair_a"], topo["pair_b"]
+    t = fc["chk_t_local"]
+    floor = np.stack([np.where(p["crush_always"], asc.CRUSH_MIN_SCALE,
+                               p["ref_min"]-asc.CRUSH_WORSE_EPS) for p in fc["poses"]])
+    area = np.stack([p["area_alive"] for p in fc["poses"]]) * asc.TRI_VALID_AREA_POSED
+
+    def values(x):
+        def cross(tris):
+            a, b, c = (x[:, col] for col in tris.T)
+            return np.cross(b-a, c-a)
+
+        a, b, c = (x[:, col] for col in t.T)
+        u = (b-a)/fc["a0"][:, None]
+        v = (c-a-u*fc["b0"][:, None])/fc["c0"][:, None]
+        aa, bb, ab = (np.sum(z, axis=-1) for z in (u*u, v*v, u*v))
+        scale = np.sqrt(np.maximum(0., .5*(aa+bb-np.hypot(aa-bb, 2*ab))))
+        normal = cross(topo["tris"])
+        normal /= np.maximum(np.linalg.norm(normal, axis=-1, keepdims=True), 1e-12)
+        flip = np.sum(normal*topo["rest_fn"], axis=-1)
+        dot = np.sum(normal[:, ia]*normal[:, ib], axis=-1)
+        return scale, .5*np.linalg.norm(cross(t), axis=-1), flip, dot
+
+    scale, area_now, flip, dot = values(pts)
+    # Protect triangles that are currently on the safe side of a fold boundary.
+    valid = topo["valid_rest"]
+    kink = (flip[:, ia] < asc.FOLD_FLIP_DOT) | (flip[:, ib] < asc.FOLD_FLIP_DOT)
+    limit = np.where(kink, 0., np.where(topo["pair_smooth"], asc.FOLD_FLIP_DOT, -2.))
+    keep_pair = (dot >= limit) & (limit > -2.) & valid[ia] & valid[ib]
+    keep_flip = valid & (flip >= asc.FOLD_FLIP_DOT)
+    keep = np.hstack((np.ones_like(scale, bool), area > 0, keep_flip, keep_pair))
+    slack = np.hstack((scale-floor, area_now-area, flip-asc.FOLD_FLIP_DOT, dot-limit))
+    jac = np.zeros((*slack.shape, n, 3))
+    h = 1e-6
+    for g in range(n):
+        loc = fc["mem_loc"][members == g]
+        for axis in range(3):
+            step = np.zeros_like(pts)
+            step[:, loc, axis] = h
+            jac[:, :, g, axis] = (np.hstack(values(pts+step))-np.hstack(values(pts-step)))/(2*h)
+    return jac, slack, keep
+
+
+def constraints(u, lift, group, normals, labels, sd, initial, depth, offset,
+                rest, posed, ctrl, ids, inc, fc, counts):
+    """Generate rows in group × pose mode × XYZ order. No C4b output enters here."""
+    n, rank = int(group.max())+1, u.shape[1]
+    dim = n*rank*3
+    rows, limits = [], []
+
+    def lower(jac, slack, keep):
+        p, j = np.nonzero(keep)
+        row = -np.einsum("igc,ir->igrc", jac[p, j], u[p]).reshape(len(p), dim)
+        rows.append(row)
+        limits.append(np.maximum(0., slack[p, j]))
+
+    # Suspect and overhang transitions are discrete. Limit inward movement at
+    # these vertices and leave final classification to the two exact checks.
+    jac = np.zeros((*sd.shape, n, 3))
+    jac[:, np.arange(len(ids)), group] = normals
+    floor = np.maximum(np.where(initial == "confirmed", depth-1e-6, -.001),
+                       np.where(labels == "confirmed", sd-1e-6, -.001))
+    lower(jac, sd-floor, labels != "excluded")
+
+    if inc:
+        a, b = np.array(inc).T
+        vec = posed[:, a].astype(float)-posed[:, b]
+        length = np.linalg.norm(vec, axis=-1)
+        orig = np.linalg.norm(ctrl[:, a].astype(float)-ctrl[:, b], axis=-1)
+        rest_len = np.linalg.norm(rest[a]-rest[b], axis=-1)
+        ceiling = np.array([[min(asc._edge_ceiling_len(r, x)[0], asc._edge_ceiling_len(r, y)[0])
+                             for r, x, y in zip(rest_len, now, old)]
+                            for now, old in zip(length, orig)])
+        lookup = np.full(len(rest), n, int)
+        lookup[ids] = group
+        eye = np.eye(n+1)[:, :n]
+        diff = eye[lookup[b]] - eye[lookup[a]]
+        unit = vec/np.maximum(length[:, :, None], 1e-12)
+        lower(np.einsum("pec,eg->pegc", unit, diff), ceiling-length, length > 1e-9)
+    if fc is not None:
+        lower(*triangle_margins(fc, group, n))
+
+    # Each group's slider step is shared. Intersect the residual boxes of all
+    # coupled members, including any displacement already made in round one.
+    slider = np.kron(np.eye(n), np.kron(lift, np.eye(3)))
+    for sign in (1., -1.):
+        rows.append(sign * slider)
+        limits.append(np.stack([(.15-sign*offset[:, group == g]).min(axis=1)
+                                for g in range(n)]).ravel())
+    rows.extend((np.eye(dim), -np.eye(dim)))
+    limits.append(np.full(2*dim, .35))
+    a, b = np.vstack(rows), np.concatenate(limits)
+    counts["rows"] += len(b)
+
+    def optimize(mat, rhs, free):
+        return project(mat, rhs, a[:, free.ravel()], b, counts)
+    return optimize
+
+
+if __name__ == "__main__":
+    folder = qp.ROOT / ".dv_bench" / "runs" / datetime.now().strftime("ws5_qp_safe_b1_%Y%m%d_%H%M%S_%f")
+    folder.mkdir()
+    print(folder, flush=True)
+    with (folder/"conversion.log").open("w", encoding="utf8") as log, redirect_stdout(log):
+        status = qp.run(folder, constraints)
+    print("B1", status)

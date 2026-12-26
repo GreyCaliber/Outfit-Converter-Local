@@ -2865,6 +2865,52 @@ Across 135 pose-shape rows, pre-ASC 14,697 confirmed occurrences, C4b 13,225, P1
 
 Reject standalone P1b and skip combination. Useful edits survived, but local acceptance on partial fields and compact poses failed to protect the serialized panel. Recommend testing a joint QP on B1 first, with full fixed geometry, pre-ASC safety and independent offline C4b scoring before expanding.
 
+### Blades B1 joint QP (2026-12-26)
+
+Cached `ws5_qp_b1_20261226_020734_283731` from P0 B1. Reproduce from project root in PowerShell with `$env:OPENBLAS_NUM_THREADS="1"; $env:OMP_NUM_THREADS="1"; py -3 -B -X utf8 tools\ws5_qp_b1.py`. No native conversion, visual validation or production changes. C4b reproduced all 27 guards and five fast scores. B1 only, identity transform. Both real Bench sweeps at 0.1 increments plus five additional guards. Frozen Judge 1.4 at 0.001. Complete sparse input with ten disk-only fields read-only. C4b used offline for control and reconstruction. The optimizer receives the reconstructed pre-ASC state and no C4b targets.
+
+Two passes of bounded least squares over up to eight neighboring coupled groups. Five independent pose directions over 64 nonzero editable fields, downweight authored slider contributions by 0.25 before the minimum-norm lift. Fit confirmed normal offsets with displacement and adjacent-motion penalties. Step bounds ±0.35 in pose coordinates, cumulative per-component slider cap 0.15. Acceptance checks sparse float32 poses against pre-ASC and running labels. Existing confirmed depth may increase by at most 1e-6. Edge, fold and crush checks remain local. Peak process working set 545,517,568 bytes. Solver 18.03 s vs 14.93 s C4b in this run.
+
+| 27-guard metric | Pre-ASC | C4b | QP |
+|---|---:|---:|---:|
+| Confirmed | 8978 | 7849 | 8860 |
+| Suspect | 4501 | 4126 | 4519 |
+| Penetrating triangles | 22786 | 21076 | 22621 |
+| Body poke | 4007 | 4010 | 4005 |
+| Fold | 3987 | 3880 | 3984 |
+| Crush | 405 | 392 | 402 |
+| Smear | 8712 | 8669 | 8718 |
+| Float | 782 | 762 | 781 |
+| Mean grow | 0.80599 | 0.80152 | 0.80619 |
+| Spikes | 195 | 191 | 196 |
+
+Fast **Worse**. Retained 43/1,647 C4b repairs, lost 1,604, made 75 extra and avoided 518 C4b additions. No new confirmed vertex occurrences vs pre-ASC. Confirmed totals pre / C4b / QP at BustierXL@0.6 were 358 / 186 / 354, exact Winter 395 / 220 / 391 and exact Plus 300 / 300 / 300. Plus poke 167 / 154 / 168 and fold 221 / 208 / 223 illustrate the limits of vertex safety.
+
+Accepted 129/319 patches including 74/240 multi-group patches. First rejections across 1,129 step attempts included 283 slider bounds, 229 suspect → confirmed, 179 fold, 174 edge, 79 crush, 28 pre deepening and 25 clear → confirmed. Running checks caught two deepenings and one cleared vertex reverting after passing pre checks. No inference about how often P1b reverted. See `repairs.json` for vertex IDs and `pre.json`, `c4b.json`, `qp.json` for full scores.
+
+Reject this formulation and keep the panel closed. The box QP optimizes clearance and smoothness, then line search can only scale the whole patch. Proposed next B1-only test would incorporate linearized safety inequalities in the optimization so individual motions can adapt before both exact checks. No evidence yet that the change would recover enough repairs.
+
+### Blades B1 constrained QP (2026-12-26)
+
+Single cached B1 experiment `ws5_qp_safe_b1_20261226_021641_891670`. Reproduce in PowerShell with `$env:OPENBLAS_NUM_THREADS="1"; $env:OMP_NUM_THREADS="1"; py -3 -B -X utf8 tools\ws5_qp_safe_b1.py`. Same objective, pose basis, patch construction, two rounds and sparse exact gates as the first QP. Added cumulative slider bounds, signed-distance and edge inequalities, and finite-difference local area, crush and fold constraints inside the solve. Suspect and overhang classifications still need exact queries. The QP limits inward motion at these vertices. Both pre-ASC and running-state checks retained. The first and second experiments had identical pre-ASC and C4b scores on all 27 guards. Fast C4b control verified too. No native or visual test.
+
+| 27-guard metric | Pre-ASC | C4b | First QP | Constrained QP |
+|---|---:|---:|---:|---:|
+| Retained C4b repairs | 0 | 1647 | 43 | 54 |
+| Confirmed | 8978 | 7849 | 8860 | 8770 |
+| Suspect | 4501 | 4126 | 4519 | 4537 |
+| Penetrating triangles | 22786 | 21076 | 22621 | 22486 |
+| Body poke | 4007 | 4010 | 4005 | 4018 |
+| Fold | 3987 | 3880 | 3984 | 3934 |
+| Crush | 405 | 392 | 402 | 394 |
+| Smear | 8712 | 8669 | 8718 | 8786 |
+| Float | 782 | 762 | 781 | 779 |
+| Mean grow | 0.80599 | 0.80152 | 0.80619 | 0.80649 |
+
+Fast **Worse**. Across pose-vertex occurrences, 54 retained (3.28%), 1,593 lost, 154 extra repairs, zero additions vs pre-ASC, 518 C4b additions avoided. Relative to the first QP, 17 C4b repairs recovered and six reversed. At BustierXL@0.5 only 2/213 retained (+192 confirmed vs C4b), at 0.6 only 6/178 (+164), exact Winter 5/187 (+169), exact Plus 0/7 (−4 confirmed, +11 pokes). See `comparison.csv` in the archived run and vertex IDs in `repairs.json`.
+
+177/317 patches accepted, including 108/240 joint patches. Zero solver failures. Slider bound vetoes 283 → 30 and crush 79 → 9. Pre-ASC suspect → confirmed vetoes 229 → 454. The running gate caught four deepenings and three suspect → confirmed transitions. Counts are first vetoes per attempt, with different attempts and ordering across trials. Peak working set 543,080,448 bytes. Solve 25.15 s vs C4b 12.07 s. Reject and close this B1 formulation. More accepted steps produced few additional C4b repairs. No expansion.
+
 
 
 

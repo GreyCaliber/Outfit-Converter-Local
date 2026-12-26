@@ -1,0 +1,101 @@
+"""Small synthetic checks for the cached B1 joint solver."""
+import unittest
+from collections import Counter
+
+import numpy as np
+
+from tools import ws5_qp_b1 as qp
+from tools import ws5_qp_safe_b1 as safe
+
+
+class TestPatchQP(unittest.TestCase):
+    def test_constrained_projection_redirects_motion(self):
+        counts = Counter()
+        # x+y <= 1 initially binds. Re-solving reveals the y >= 0 floor.
+        x = safe.project(np.eye(2), np.array([2., .2]),
+                         np.array([[1., 1.], [0., -1.]]), np.array([1., 0.]), counts)
+        np.testing.assert_allclose(x, [1., 0.], atol=1e-8)
+        self.assertEqual(counts["active_rows"], 2)
+        self.assertFalse(counts["solver_failed"])
+
+    def test_inside_qp_limits_only_affected_group(self):
+        normals = np.array([[[0., 0., 1.], [0., 0., 1.]]])
+        labels = np.array([["confirmed", "confirmed"]])
+        sd = np.array([[-.2, -.2]])
+        offset = np.zeros((1, 2, 3))
+        offset[0, 0, 2] = .14
+        u, group = np.eye(1), np.array([0, 1])
+        solver = safe.constraints(u, u, group, normals, labels, sd, labels, sd, offset,
+                                  None, None, None, group, [], None, Counter())
+        delta = qp.proposal(u, u, group, np.zeros(2, bool), [(0, 1)], normals, -sd, solver)
+        np.testing.assert_allclose(delta[0, :, 2], [.01, .15], atol=1e-7)
+
+    def test_running_suspect_and_edge_rows(self):
+        u = np.eye(1)
+        group = np.array([0])
+        normals = np.array([[[0., 0., 1.]]])
+        rest = np.array([[0., 0., 0.], [1., 0., 0.]])
+        pos = np.array([[[0., 0., 0.], [-10., 0., 0.]]])
+        solver = safe.constraints(u, u, group, normals, np.array([["suspect"]]),
+                                  np.array([[-.01]]), np.array([["confirmed"]]),
+                                  np.array([[-.2]]), np.zeros((1, 1, 3)), rest, pos, pos,
+                                  group, [(0, 1)], None, Counter())
+        delta = solver(np.eye(3), np.array([.1, .02, -.1]), np.ones((1, 1, 3), bool))
+        np.testing.assert_allclose(delta, [qp.asc.DEFAULT_EDGE_SLACK, .02, 0.], atol=1e-7)
+
+    def test_triangle_scale_derivative(self):
+        v = np.eye(3)
+        v[0] = 0.
+        tri = np.array([[0, 1, 2]])
+        posed = v.copy()
+        posed[1] *= .4
+        topo = qp.asc._precompute_fold_crush_topo(v, tri)
+        fc = qp.asc._prepare_fold_crush_patch(topo, [posed], [posed], np.array([1]), [0])
+        jac, slack, keep = safe.triangle_margins(fc, np.array([0]), 1)
+        self.assertTrue(keep[0, 0])
+        self.assertAlmostEqual(slack[0, 0], .2)
+        self.assertAlmostEqual(jac[0, 0, 0, 1], 1.)
+
+    def test_repaired_vertex_cannot_revert(self):
+        def state(label, distance):
+            return np.array([label]), np.array([distance])
+
+        buried = state("confirmed", -.1)
+        recovered = state("clear", .01)
+        suspect = state("suspect", -.003)
+        shallow = state("confirmed", -.002)
+        self.assertEqual(qp.dual(buried, recovered, shallow), "running_clear_to_confirmed")
+        self.assertEqual(qp.dual(suspect, buried, shallow), "pre_suspect_to_confirmed")
+        self.assertEqual(qp.dual(buried, shallow, buried), "running_deepened")
+        self.assertIsNone(qp.dual(buried, shallow, recovered))
+
+    def test_signed_pose_basis_and_authored_prior(self):
+        weights = np.array([[1., 1., -2.], [0., 0., 1.], [2., 2., -4.]])
+        u, lift = qp.basis(weights, [True, False, False])
+        self.assertEqual(u.shape, (3, 2))
+        np.testing.assert_allclose(weights @ lift, u, atol=1e-12)
+        np.testing.assert_allclose(lift[0]*16, lift[1], atol=1e-12)
+
+    def test_joint_motion_and_coupling(self):
+        n = np.array([[[0., 0., 1.], [0., 0., 1.], [1., 0., 0.]]])
+        delta = qp.proposal(np.eye(1), np.eye(1), np.array([0, 0, 1]),
+                            np.array([False, True]), [(0, 1)], n, np.array([[.1, .1, .1]]))
+        np.testing.assert_array_equal(delta[:, 0], delta[:, 1])
+        self.assertEqual(delta[0, 2, 0], 0.)
+        self.assertGreater(delta[0, 2, 2], 0.)
+        self.assertGreater(delta[0, 0, 2], delta[0, 2, 2])
+
+    def test_locked_coupled_member_and_patch_limit(self):
+        groups = {0: np.array([0, 1]), **{i: np.array([i]) for i in range(2, 17)}}
+        neighbors = {i: set(groups) for i in groups}
+        locked = np.zeros(17, bool)
+        locked[1] = True
+        patches = list(qp.patches(groups, neighbors, locked, np.ones(17, bool)))
+        self.assertTrue(all(len(p) <= qp.PATCH for p in patches))
+        self.assertEqual(sum(patches, []), list(range(2, 17)))
+
+    def test_sparse_boundary(self):
+        x = np.array([[1e-5, 0., 0.], [1.1e-5, 0., 0.]])
+        self.assertEqual(qp.sparse(x).dtype, np.float32)
+        self.assertFalse(qp.sparse(x)[0].any())
+        self.assertTrue(qp.sparse(x)[1].any())
