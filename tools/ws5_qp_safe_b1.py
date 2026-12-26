@@ -146,8 +146,6 @@ def constraints(u, lift, group, normals, labels, sd, initial, depth, offset,
         rows.append(sign * slider)
         limits.append(np.stack([(.15-sign*offset[:, group == g]).min(axis=1)
                                 for g in range(n)]).ravel())
-    rows.extend((np.eye(dim), -np.eye(dim)))
-    limits.append(np.full(2*dim, .35))
     a, b = np.vstack(rows), np.concatenate(limits)
     counts["rows"] += len(b)
 
@@ -157,9 +155,14 @@ def constraints(u, lift, group, normals, labels, sd, initial, depth, offset,
 
 
 if __name__ == "__main__":
-    folder = qp.ROOT / ".dv_bench" / "runs" / datetime.now().strftime("ws5_qp_safe_b1_%Y%m%d_%H%M%S_%f")
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--l2", action="store_true", help="Isolate suspect groups during backtracking")
+    isolate = parser.parse_args().l2
+    prefix = "ws5_qp_l2_b1_" if isolate else "ws5_qp_safe_b1_"
+    folder = qp.ROOT / ".dv_bench" / "runs" / datetime.now().strftime(prefix+"%Y%m%d_%H%M%S_%f")
     folder.mkdir()
     print(folder, flush=True)
     with (folder/"conversion.log").open("w", encoding="utf8") as log, redirect_stdout(log):
-        status = qp.run(folder, constraints)
+        status = qp.run(folder, constraints, isolate=isolate)
     print("B1", status)

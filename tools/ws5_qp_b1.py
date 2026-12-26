@@ -122,7 +122,64 @@ def patches(groups, neighbors, locked, hits):
         yield patch
 
 
-def solve(engine, sg, fields, editable, stress, stack, *, judge, panel, pre, authored, constraints=None, **kwargs):
+def suspect_groups(group, ids, old, sd, status, dist, running):
+    """One event per failing vertex. Judge suspect implies any_pos_near, confirmed excludes it."""
+    bad = np.flatnonzero((old == "suspect") & (status == "confirmed"))
+    require(len(bad), "Missing suspect witness")
+    witnesses = []
+    for j in bad:
+        members = group == group[j]
+        witnesses.append(dict(vertex=int(ids[j]), group=int(group[j]),
+            relation="same_group" if np.any(old[members] == "confirmed") else "cross_group",
+            target_here=bool(np.any(running[members] == "confirmed")),
+            kind="sd_worsened" if dist[j] < sd[j] else "pos_near_flipped",
+            before=float(sd[j]), after=float(dist[j])))
+    return np.isin(group, group[bad]), witnesses
+
+
+def backtrack(delta, group, attempt, counts, events=None):
+    """Recheck the full original footprint on each retry. No QP access here."""
+    alphas = (1., .5, .25, .125)
+    triggered = False
+    for index, alpha in enumerate(alphas):
+        active = np.ones(len(group), bool)
+        counts["attempts"] += 1
+        while active.any():
+            reduced = not active.all()
+            step = alpha * delta
+            step[:, ~active] = 0.
+            reason, result = attempt(step)
+            if reduced:
+                counts["retry_checks"] += 1
+            if not reason:
+                if reduced:
+                    counts["reduced_accepted"] += 1
+                    # Read-only counterfactual on exactly the same patch and running state.
+                    smaller = any(not attempt(a * delta)[0] for a in alphas[index+1:])
+                    counts["smaller_also_passes" if smaller else "rescued"] += 1
+                elif triggered:
+                    counts["later_full"] += 1
+                counts["accepted"] += 1
+                counts["joint_accepted"] += int(len(np.unique(group[active])) > 1)
+                return result
+            counts[("retry_" if reduced else "") + reason] += 1
+            if events is None or reason not in ("pre_suspect_to_confirmed", "running_suspect_to_confirmed"):
+                break
+            triggered = True
+            remove, witnesses, pose = result
+            require(active[remove].all(), "Inactive group changed state")
+            active[remove] = False
+            events.append(dict(patch=counts["patches"], alpha=alpha, retry=reduced, reason=reason,
+                               pose=pose, remaining=len(np.unique(group[active])), witnesses=witnesses))
+            if not active.any():
+                counts["empty_mask"] += 1
+    if triggered:
+        counts["still_rejected"] += 1
+    return None
+
+
+def solve(engine, sg, fields, editable, stress, stack, *, judge, panel, pre, authored, constraints=None,
+          events=None, **kwargs):
     start = time.perf_counter()
     v, tri = sg.verts, sg.tris
     require(sg.applied_xf is None and len(v) == 2610, "B1 identity-transform capture required")
@@ -179,43 +236,43 @@ def solve(engine, sg, fields, editable, stress, stack, *, judge, panel, pre, aut
             if delta is None:
                 continue
             fixed = {k: x[ids] for k, x in pre.items() if k not in names}
-            for alpha in (1., .5, .25, .125):
-                counts["attempts"] += 1
-                raw = (work[:, ids] + alpha*delta).astype(np.float32)
+
+            def attempt(step):
+                raw = (work[:, ids] + step).astype(np.float32)
                 if np.max(abs(raw-base[:, ids])) > .15:
-                    counts["bound"] += 1
-                    continue
+                    return "bound", None
                 local = {**fixed, **dict(zip(names, sparse(raw)))}
                 pts = [v[ids] + stack(local, p["weights"], v[ids]) for p in panel]
                 if any(not asc._edge_safety_ok(v, pts, posed, ref, ids, inc) for ref in (ctrl, posed)):
-                    counts["edge"] += 1
-                    continue
+                    return "edge", None
                 ok, reason = asc._fold_crush_ok_prepared(fc, pts)
                 if not ok:
-                    counts[reason] += 1
-                    continue
+                    return reason, None
                 checks = []
                 for i, (surf, xyz) in enumerate(zip(surfs, pts)):
                     check = measure(judge, surf, xyz, ids)
                     reason = dual((initial[i, ids], depth[i, ids]), (labels[i, ids], sd[i, ids]), check[:2])
                     if reason:
-                        counts[reason] += 1
-                        break
+                        if events is not None and reason.endswith("_suspect_to_confirmed"):
+                            ref, ref_sd = (initial, depth) if reason.startswith("pre_") else (labels, sd)
+                            remove, witnesses = suspect_groups(group, ids, ref[i, ids], ref_sd[i, ids],
+                                                               *check[:2], labels[i, ids])
+                            return reason, (remove, witnesses, panel[i]["pose_key"])
+                        return reason, None
                     checks.append(check)
-                if reason:
-                    continue
                 status, dist, face = map(np.stack, zip(*checks))
                 buried = labels[:, ids] == "confirmed"
                 if not (np.any(buried & (status != "confirmed")) or
                         (dist[buried]-sd[:, ids][buried]).sum() > 1e-4):
-                    counts["gain"] += 1
-                    continue
+                    return "gain", None
+                return None, (raw, status, dist, face, pts)
+
+            accepted = backtrack(delta, group, attempt, counts, events)
+            if accepted is not None:
+                raw, status, dist, face, pts = accepted
                 work[:, ids] = raw
                 labels[:, ids], sd[:, ids], faces[:, ids] = status, dist, face
                 posed[:, ids] = pts
-                counts["accepted"] += 1
-                counts["joint_accepted"] += int(len(patch) > 1)
-                break
         print("Round", rnd+1, dict(counts), peak(), flush=True)
     require(np.array_equal(base[:, locked], work[:, locked]), "Locked edit")
     require(np.array_equal(base[:, freeze, 0], work[:, freeze, 0]), "Midline edit")
@@ -223,7 +280,7 @@ def solve(engine, sg, fields, editable, stress, stack, *, judge, panel, pre, aut
     return {**fields, **dict(zip(names, work))}, dict(counts=dict(counts), rank=u.shape[1],
         sliders=names, seconds=time.perf_counter()-start, posed=posed, labels=labels, initial=initial)
 
-def run(path, constraints=None):
+def run(path, constraints=None, isolate=False):
     import copy
     from functools import partial
     import ws5_cached
@@ -270,12 +327,17 @@ def run(path, constraints=None):
         x.flags.writeable = False
     judge = audit.Guard(probe, state, case.scoring_tris, cfg)
     print("Control replayed", peak(), flush=True)
+    events = [] if isolate else None
     candidate, trial = upstream.replay_clearance(probe.Converter, copy.deepcopy(state), stack,
-        partial(solve, judge=judge, panel=panel, pre=pre, authored=set(case.orig), constraints=constraints))
+        partial(solve, judge=judge, panel=panel, pre=pre, authored=set(case.orig), constraints=constraints,
+                events=events))
     p0.check_fields(fields, candidate, candidate, protected)
     decoded, writes = decode(candidate)
     actual = np.stack([case.v + stack(decoded, p["weights"], case.v) for p in panel])
     require(np.array_equal(actual, trial.pop("posed")), "Serialized pose mismatch")
+    if isolate:
+        p0.save(path/"suspects.json", events)
+        trial.update(isolate=True, serialized_pose_parity=True)
     initial, final = trial.pop("initial"), trial.pop("labels")
     summary = dict(complete=False, source=screen.P0, shape="B1", tool=cache.digest(__file__),
                    control=stats, trial=trial, writes=writes, fixed=sorted(pre.keys()-fields.keys()),

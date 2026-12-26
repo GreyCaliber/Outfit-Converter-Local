@@ -2911,6 +2911,22 @@ Fast **Worse**. Across pose-vertex occurrences, 54 retained (3.28%), 1,593 lost,
 
 177/317 patches accepted, including 108/240 joint patches. Zero solver failures. Slider bound vetoes 283 → 30 and crush 79 → 9. Pre-ASC suspect → confirmed vetoes 229 → 454. The running gate caught four deepenings and three suspect → confirmed transitions. Counts are first vetoes per attempt, with different attempts and ordering across trials. Peak working set 543,080,448 bytes. Solve 25.15 s vs C4b 12.07 s. Reject and close this B1 formulation. More accepted steps produced few additional C4b repairs. No expansion.
 
+### Blades B1 L1 mode bound (2026-12-26)
+
+Cached `ws5_qp_safe_b1_20261226_030800_901756`. Reproduce with `$env:OPENBLAS_NUM_THREADS="1"; $env:OMP_NUM_THREADS="1"; py -3 -B -X utf8 tools\ws5_qp_safe_b1.py`. Only the two ±0.35 rotated mode bound lines were removed from L0. Verified source hashes and identical pre/C4b scores across 27 guards. See `L1_summary.json` and `L1_per_pose.csv`. Cached numerical results only.
+
+Retained 78/1,647 vs 54 at L0 (26 regained, two reversed), 163 extra repairs, zero new confirmed vs pre. Confirmed 8,737, poke 4,034, folds 3,914, crush 389, smear 8,784, float 779, mean grow 0.806395, spikes 194. Fast Mixed with regression flag. Solver failures 0, 23.14 s, peak 542,892,032 bytes.
+
+183/317 patches accepted, 111 multi-group. Of 970 attempted steps, 787 first vetoes comprised suspect → confirmed 441 pre + 4 running, clear → confirmed 9 pre, deepened 50 pre + 1 running, fold 158, edge 87, bound 30, crush 7. Remaining reasons zero. Below the 150 gate. The offline C4b-direction sensitivity overpredicted the free optimizer's repair gain. Target suspect transitions next while preserving both exact checks. L2 and panel expansion pending.
+
+### Blades B1 L2 group isolation (2026-12-26)
+
+Cached `ws5_qp_l2_b1_20261226_031655_031945`. Reproduce with `$env:OPENBLAS_NUM_THREADS="1"; $env:OMP_NUM_THREADS="1"; py -3 -B -X utf8 tools\ws5_qp_safe_b1.py --l2`. L1 plus removal of the coupled groups with suspect → confirmed transitions at the first failing pose for each attempt. Frozen QP delta, fresh mask per alpha, all original vertices and incident geometry included in every recheck. No native or visual test.
+
+Retained 234/1,647 vs L1 78 (166 regained, 10 reversed), 314 extra, zero new confirmed vs pre. Exact serialized poses and control scores verified. 27-guard confirmed 8,430, poke 4,007, folds 3,918, crush 377, smear 8,824, float 776, mean grow 0.806351, spikes 194. Fast Mixed with regression flag. Solver failures 0. Solve 31.43 s including counterfactual checks, peak 545,218,560 bytes.
+
+257/317 patches accepted. Of 166 encountering a suspect veto, 113 accepted a reduced mask (61 failed all smaller unmasked steps at the same running state, 52 also had a smaller full step), 26 later accepted unmasked and 27 failed. 769 full attempts, 433 reduced retries. Initial suspect first witnesses in the failing pose were 243 cross-group and 40 same-group. All 283 lost any_pos_near without decreasing signed distance. Of 227 retry suspect vetoes, 226 also flipped without worsening. See `L2_summary.json`, `L2_per_pose.csv` and `suspects.json` for veto counts and witnesses. Isolation helped substantially but did not close the C4b gap.
+
 
 
 

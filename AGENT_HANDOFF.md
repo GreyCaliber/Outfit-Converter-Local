@@ -53,7 +53,7 @@ Pass `--verify-zaps` on cached runs. Legacy `20261218`/`20261219` capture IDs ar
 
 ## 4. Next Queue & Quick Commands
 
-**Blades B1 constrained QP complete. Retain C4b.** [Cached results](docs/WS5_EXPERIMENT_HISTORY.md#blades-b1-constrained-qp-2026-12-26) in `ws5_qp_safe_b1_20261226_021641_891670`. Fast Worse. No new confirmed occurrences vs pre-ASC. Retained 54/1,647 C4b repairs vs 43 in the first QP. Close this formulation without expanding. No adoption or upstream edits.
+**Blades B1 L2 complete. Retain C4b.** [Cached results](docs/WS5_EXPERIMENT_HISTORY.md#blades-b1-l2-group-isolation-2026-12-26) in `ws5_qp_l2_b1_20261226_031655_031945`. Isolating suspect groups raised retention from 78 to 234/1,647 with zero new confirmed vs pre. Mixed regression. All 283 first suspect vetoes flipped classification without signed-distance worsening. No expansion.
 
 **T1-strap complete.** [Native results](docs/WS5_EXPERIMENT_HISTORY.md#imperial-light-t1-strap-2026-12-25) in `ws5_strap_20261225_225634_746_p34984`. Reject 3/3/0.35 and defer rebinding. Retain C4b. Recommended next design is a bounded joint solver with direct C4b parity, triangle poke witnesses, Winter grow and fold guards, immutable protected fields and per-shape rollback. No repeat of the historical block needed.
 

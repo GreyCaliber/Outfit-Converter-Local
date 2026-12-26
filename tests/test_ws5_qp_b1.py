@@ -9,6 +9,60 @@ from tools import ws5_qp_safe_b1 as safe
 
 
 class TestPatchQP(unittest.TestCase):
+    def test_suspect_mask_includes_coupled_members_and_both_flip_types(self):
+        group = np.array([0, 0, 1, 2])
+        old = np.array(["confirmed", "suspect", "suspect", "clear"])
+        mask, witnesses = qp.suspect_groups(group, np.arange(4), old, np.full(4, -.1),
+            np.array(["clear", "confirmed", "confirmed", "clear"]), np.array([0., -.11, -.09, 0.]), old)
+        np.testing.assert_array_equal(mask, [True, True, True, False])
+        self.assertEqual([(w["relation"], w["kind"]) for w in witnesses],
+                         [("same_group", "sd_worsened"), ("cross_group", "pos_near_flipped")])
+
+    def test_retry_checks_reduced_patch_and_resets_next_alpha(self):
+        for veto in ("bound", "edge", "fold", "crush", "running_clear_to_confirmed", "gain"):
+            calls, events, counts = [], [], Counter()
+            delta = np.ones((1, 3, 3))
+
+            def attempt(step):
+                calls.append(step[0, :, 0].tolist())
+                if len(calls) == 1:
+                    return "pre_suspect_to_confirmed", (np.array([True, True, False]), [], "p")
+                if len(calls) == 2:
+                    return veto, None
+                return None, "ok"
+
+            self.assertEqual(qp.backtrack(delta, np.array([0, 0, 1]), attempt, counts, events), "ok")
+            self.assertEqual(calls, [[1., 1., 1.], [0., 0., 1.], [.5, .5, .5]])
+            self.assertEqual(counts["retry_"+veto], 1)
+            self.assertEqual(counts["later_full"], 1)
+            self.assertTrue(np.all(delta == 1))
+
+    def test_repeated_isolation_and_counterfactual(self):
+        for smaller in (True, False):
+            counts = Counter()
+
+            def attempt(step):
+                a, b, c = step[0, :, 0]
+                if c < 1:
+                    return (None, "smaller") if smaller else ("edge", None)
+                if a or b:
+                    return "running_suspect_to_confirmed", (np.array([bool(a), not a, False]), [], "p")
+                return None, "reduced"
+
+            result = qp.backtrack(np.ones((1, 3, 3)), np.arange(3), attempt, counts, [])
+            self.assertEqual(result, "reduced")
+            self.assertEqual(counts["rescued"], int(not smaller))
+            self.assertEqual(counts["smaller_also_passes"], int(smaller))
+            self.assertEqual(counts["retry_checks"], 2)
+
+    def test_empty_mask_no_commit(self):
+        counts = Counter()
+        def attempt(step):
+            return "pre_suspect_to_confirmed", (np.array([True]), [], "p")
+        self.assertIsNone(qp.backtrack(np.ones((1, 1, 3)), np.array([0]), attempt, counts, []))
+        self.assertEqual(counts["still_rejected"], 1)
+        self.assertEqual(counts["empty_mask"], 4)
+
     def test_constrained_projection_redirects_motion(self):
         counts = Counter()
         # x+y <= 1 initially binds. Re-solving reveals the y >= 0 floor.
