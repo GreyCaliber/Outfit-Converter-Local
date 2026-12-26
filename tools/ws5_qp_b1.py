@@ -179,7 +179,7 @@ def backtrack(delta, group, attempt, counts, events=None):
 
 
 def solve(engine, sg, fields, editable, stress, stack, *, judge, panel, pre, authored, constraints=None,
-          events=None, **kwargs):
+          events=None, tie_guard=False, **kwargs):
     start = time.perf_counter()
     v, tri = sg.verts, sg.tris
     require(sg.applied_xf is None and len(v) == 2610, "B1 identity-transform capture required")
@@ -231,7 +231,8 @@ def solve(engine, sg, fields, editable, stress, stack, *, judge, panel, pre, aut
             if constraints is not None:
                 safety = constraints(u, lift, group, normals, labels[:, ids], sd[:, ids],
                                      initial[:, ids], depth[:, ids], work[:, ids]-base[:, ids],
-                                     v, posed, ctrl, ids, inc, fc, counts)
+                                     v, posed, ctrl, ids, inc, fc, counts,
+                                     **({"tie_context": (judge.m, surfs)} if tie_guard else {}))
             delta = proposal(u, lift, group, frozen, links, normals, target, safety)
             if delta is None:
                 continue
@@ -280,7 +281,7 @@ def solve(engine, sg, fields, editable, stress, stack, *, judge, panel, pre, aut
     return {**fields, **dict(zip(names, work))}, dict(counts=dict(counts), rank=u.shape[1],
         sliders=names, seconds=time.perf_counter()-start, posed=posed, labels=labels, initial=initial)
 
-def run(path, constraints=None, isolate=False):
+def run(path, constraints=None, isolate=False, tie_guard=False):
     import copy
     from functools import partial
     import ws5_cached
@@ -330,14 +331,14 @@ def run(path, constraints=None, isolate=False):
     events = [] if isolate else None
     candidate, trial = upstream.replay_clearance(probe.Converter, copy.deepcopy(state), stack,
         partial(solve, judge=judge, panel=panel, pre=pre, authored=set(case.orig), constraints=constraints,
-                events=events))
+                events=events, tie_guard=tie_guard))
     p0.check_fields(fields, candidate, candidate, protected)
     decoded, writes = decode(candidate)
     actual = np.stack([case.v + stack(decoded, p["weights"], case.v) for p in panel])
     require(np.array_equal(actual, trial.pop("posed")), "Serialized pose mismatch")
     if isolate:
         p0.save(path/"suspects.json", events)
-        trial.update(isolate=True, serialized_pose_parity=True)
+        trial.update(isolate=True, serialized_pose_parity=True, tie_guard=tie_guard)
     initial, final = trial.pop("initial"), trial.pop("labels")
     summary = dict(complete=False, source=screen.P0, shape="B1", tool=cache.digest(__file__),
                    control=stats, trial=trial, writes=writes, fixed=sorted(pre.keys()-fields.keys()),

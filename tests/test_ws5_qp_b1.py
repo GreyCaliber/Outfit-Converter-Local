@@ -9,6 +9,35 @@ from tools import ws5_qp_safe_b1 as safe
 
 
 class TestPatchQP(unittest.TestCase):
+    def test_distance_tie_gradient_on_both_branches(self):
+        a = np.array([[0., 0., -.2], [0., .8, 0.]])
+        b = np.array([[.4, 0., 0.], [0., 0., 1.]])
+        slack, grad = safe.tie_margin(a, b)
+        np.testing.assert_allclose(slack, [.05, .15])
+        for axis in np.eye(3):
+            h = 1e-6 * axis
+            numerical = (safe.tie_margin(a+h, b+h)[0]-safe.tie_margin(a-h, b-h)[0])/2e-6
+            np.testing.assert_allclose(grad @ axis, numerical, atol=1e-8)
+
+    def test_suspect_tie_selects_closest_positive_and_limits_motion(self):
+        from bench import Metrics
+        # Three parallel layers. The nearest has a negative sign, the other two positive.
+        tri = np.array([[-2., -2., 0.], [2., -2., 0.], [0., 2., 0.]])
+        vertices = np.vstack([tri + [0., 0., z] for z in [.2, -.43, -.4]])
+        faces = np.tile(np.arange(9).reshape(3, 3), (6, 1))
+        surf = Metrics.prepare_body_surface(vertices, faces)
+        xyz = np.zeros((1, 3))
+        self.assertTrue(Metrics.query_signed_distance(xyz, surf, eps=.001)["suspect"][0])
+        slack, grad = safe.suspect_ties(Metrics, surf, xyz)
+        np.testing.assert_allclose(slack, [.05])
+        np.testing.assert_allclose(grad, [[0., 0., -2.25]])
+        labels, sd = np.array([["suspect"]]), np.array([[-.2]])
+        solver = safe.constraints(np.eye(1), np.eye(1), np.array([0]), np.array([[[0., 0., 1.]]]),
+                                  labels, sd, labels, sd, np.zeros((1, 1, 3)), xyz, xyz[None],
+                                  xyz[None], np.array([0]), [], None, Counter(), tie_context=(Metrics, [surf]))
+        delta = solver(np.eye(3), np.array([.01, .02, .12]), np.ones((1, 1, 3), bool))
+        np.testing.assert_allclose(delta, [.01, .02, .05/2.25], atol=1e-8)
+
     def test_suspect_mask_includes_coupled_members_and_both_flip_types(self):
         group = np.array([0, 0, 1, 2])
         old = np.array(["confirmed", "suspect", "suspect", "clear"])

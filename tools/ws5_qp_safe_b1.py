@@ -100,8 +100,44 @@ def triangle_margins(fc, group, n):
     return jac, slack, keep
 
 
+def tie_margin(nearest, witness):
+    """Slack and spatial gradient of Judge's distance tie for fixed triangle IDs."""
+    d = np.linalg.norm(nearest, axis=1)
+    w = np.linalg.norm(witness, axis=1)
+    slope = np.where(d < .6, 1.25, 1.)
+    grad = nearest * (slope / d)[:, None] - witness / w[:, None]
+    return d + np.minimum(.35, .20 + .25*d) - w, grad
+
+
+def suspect_ties(metrics, surf, points):
+    """Keep one positive candidate per running suspect, choosing the largest tie slack."""
+    pts = np.asarray(points, dtype=float)
+    near_faces = surf.tri_tree.query(pts, k=16)[1]
+    near_verts = surf.vert_tree.query(pts, k=4)[1]
+    candidates = np.hstack((near_faces, surf.v_tri_map[near_verts].reshape(len(pts), -1)))
+    faces = np.maximum(candidates, 0)
+    corners = surf.tris[faces]
+    cp, a, b, c = metrics.closest_points_on_triangles(
+        pts, *(surf.verts[corners[:, :, j]] for j in range(3)))
+    diff = pts[:, None, :] - cp
+    dist = np.where(candidates >= 0, np.linalg.norm(diff, axis=2), np.inf)
+    fn = surf.face_normals[faces]
+    vn = sum(surf.vert_normals[corners[:, :, j]] * weight[..., None]
+             for j, weight in enumerate((a, b, c)))
+    length = np.linalg.norm(vn, axis=2, keepdims=True)
+    vn = np.where(length > 1e-8, vn/np.maximum(length, 1e-8), fn)
+    positive = ((np.einsum("pcj,pcj->pc", diff, vn) > .002) |
+                (np.einsum("pcj,pcj->pc", diff, fn) > .002))
+    pos_dist = np.where(positive, dist, np.inf)
+    qp.require(np.isfinite(pos_dist.min(axis=1)).all(), "Missing positive suspect witness")
+    rows = np.arange(len(pts))
+    slack, grad = tie_margin(diff[rows, dist.argmin(axis=1)], diff[rows, pos_dist.argmin(axis=1)])
+    qp.require(np.all(slack >= -1e-10), "Suspect witness outside distance tie")
+    return slack, grad
+
+
 def constraints(u, lift, group, normals, labels, sd, initial, depth, offset,
-                rest, posed, ctrl, ids, inc, fc, counts):
+                rest, posed, ctrl, ids, inc, fc, counts, *, tie_context=None):
     """Generate rows in group × pose mode × XYZ order. No C4b output enters here."""
     n, rank = int(group.max())+1, u.shape[1]
     dim = n*rank*3
@@ -120,6 +156,17 @@ def constraints(u, lift, group, normals, labels, sd, initial, depth, offset,
     floor = np.maximum(np.where(initial == "confirmed", depth-1e-6, -.001),
                        np.where(labels == "confirmed", sd-1e-6, -.001))
     lower(jac, sd-floor, labels != "excluded")
+
+    if tie_context is not None:
+        metrics, surfs = tie_context
+        suspect = labels == "suspect"
+        tie_jac, slack = np.zeros_like(jac), np.zeros_like(sd)
+        for i in np.flatnonzero(suspect.any(axis=1)):
+            j = np.flatnonzero(suspect[i])
+            slack[i, j], tie_jac[i, j, group[j]] = suspect_ties(metrics, surfs[i], posed[i, ids[j]])
+        if suspect.any():
+            lower(tie_jac, slack, suspect)
+        counts["tie_rows"] += int(suspect.sum())
 
     if inc:
         a, b = np.array(inc).T
@@ -157,12 +204,15 @@ def constraints(u, lift, group, normals, labels, sd, initial, depth, offset,
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser()
-    parser.add_argument("--l2", action="store_true", help="Isolate suspect groups during backtracking")
-    isolate = parser.parse_args().l2
-    prefix = "ws5_qp_l2_b1_" if isolate else "ws5_qp_safe_b1_"
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--l2", action="store_true", help="Isolate suspect groups during backtracking")
+    mode.add_argument("--l3", action="store_true", help="L2 plus linearized suspect distance ties")
+    args = parser.parse_args()
+    isolate = args.l2 or args.l3
+    prefix = "ws5_qp_l3_b1_" if args.l3 else "ws5_qp_l2_b1_" if args.l2 else "ws5_qp_safe_b1_"
     folder = qp.ROOT / ".dv_bench" / "runs" / datetime.now().strftime(prefix+"%Y%m%d_%H%M%S_%f")
     folder.mkdir()
     print(folder, flush=True)
     with (folder/"conversion.log").open("w", encoding="utf8") as log, redirect_stdout(log):
-        status = qp.run(folder, constraints, isolate=isolate)
+        status = qp.run(folder, constraints, isolate=isolate, tie_guard=args.l3)
     print("B1", status)

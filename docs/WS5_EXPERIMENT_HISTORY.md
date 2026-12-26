@@ -2927,6 +2927,14 @@ Retained 234/1,647 vs L1 78 (166 regained, 10 reversed), 314 extra, zero new con
 
 257/317 patches accepted. Of 166 encountering a suspect veto, 113 accepted a reduced mask (61 failed all smaller unmasked steps at the same running state, 52 also had a smaller full step), 26 later accepted unmasked and 27 failed. 769 full attempts, 433 reduced retries. Initial suspect first witnesses in the failing pose were 243 cross-group and 40 same-group. All 283 lost any_pos_near without decreasing signed distance. Of 227 retry suspect vetoes, 226 also flipped without worsening. See `L2_summary.json`, `L2_per_pose.csv` and `suspects.json` for veto counts and witnesses. Isolation helped substantially but did not close the C4b gap.
 
+### Blades B1 L3 distance ties (2026-12-26)
+
+Read-only L2 replay `ws5_b1_witness_20261226_041610_678202` matched all 510 archived events. Among the 509 non-worsening first witnesses, 499 lost the distance tie (15 also lost other candidates), 8 lost all qualifying candidates and 2 lost the positive sign. All 450 cross-group cases had a target elsewhere. Measured from the veto reference to the proposed position, median / P95 motion 0.12545 / 0.34320, signed-distance increase 0.11899 / 0.33940, old nearest interpolated normal component 0.12037 / 0.34020 and tangential magnitude 0.01105 / 0.08103. All projected outward, 38 predominantly tangential.
+
+Cached `ws5_qp_l3_b1_20261226_041819_900207`. Reproduce with `$env:OPENBLAS_NUM_THREADS="1"; $env:OMP_NUM_THREADS="1"; py -3 -B -X utf8 tools\ws5_qp_safe_b1.py --l3`. L2 plus a linearized lower bound on tie_lim minus distance to the nearest currently qualifying positive triangle per running suspect. No new clearance targets or sign constraints. Both L2 and L3 strip all failing suspect groups in the first failing pose only, then recheck the entire footprint. L2 remains selectable with --l2.
+
+L3 retained 432/1,647 (215 regained, 17 reversed vs L2), 498 extra repairs, zero new confirmed vs pre. Exact serialized parity and identical pre/C4b scores. Across 27 guards confirmed 8,048, poke 3,990, folds 3,880, crush 369, smear 8,822, float 770, mean grow 0.805591, spikes 191. Confirmed improved on 25 poses and tied on two vs L2. Fast Mixed with regression flag vs C4b. Worst confirmed gap +149 at BustierXL@0.5, exact Winter +131. Suspect vetoes fell from 283 to 96 initial and 227 to 68 retry. Total retries 433 → 151. 257/317 patches accepted, solver failures zero, 23.54 s and peak working set 543,076,352 bytes. Cached numerical screen only. See `L3_summary.json` and `L3_per_pose.csv`.
+
 
 
 
