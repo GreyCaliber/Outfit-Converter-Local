@@ -53,7 +53,7 @@ Pass `--verify-zaps` on cached runs. Legacy `20261218`/`20261219` capture IDs ar
 
 ## 4. Next Queue & Quick Commands
 
-**Active B1 checkpoint L5 alongside L3 and C4b.** L7 first beat C4b on total confirmed with zero new clips vs pre. [Cached L8](docs/WS5_EXPERIMENT_HISTORY.md#blades-b1-l8-cap-interaction-2026-12-26) reached 7,801 confirmed but +387 across three poses and −0.282u median among 302 without a clearing full step. Fast mixed with regression. Close cap tuning. Next investigate cross-pose distance ties, starting with BustierXL@0.80. No adoption.
+**Frozen B1 checkpoint L5 alongside L3 and C4b.** B1 tuning closed, L9 skipped. [Cached generalization screen](docs/WS5_EXPERIMENT_HISTORY.md#cached-qp-generalization-2026-12-26) keeps L7/L8 as comparisons. All 12 new trials passed parity and zero-new-confirmed checks. Nordic unchanged, every active trial Fast mixed with regression. Next investigate missed C4b body-poke repairs on B1-crotch and Queen, particularly the BustierXL sweep. No adoption.
 
 **T1-strap complete.** [Native results](docs/WS5_EXPERIMENT_HISTORY.md#imperial-light-t1-strap-2026-12-25) in `ws5_strap_20261225_225634_746_p34984`. Reject 3/3/0.35 and defer rebinding. Retain C4b. Recommended next design is a bounded joint solver with direct C4b parity, triangle poke witnesses, Winter grow and fold guards, immutable protected fields and per-shape rollback. No repeat of the historical block needed.
 

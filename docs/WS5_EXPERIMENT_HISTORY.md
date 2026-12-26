@@ -2990,6 +2990,27 @@ L5/L6/L7/L8 confirmed 7,941/7,919/7,838/7,801 and focus deficits +402/+404/+392/
 
 Close cap tuning. Of 302 without a clearing full step, 251 had a cross-pose tight tie. BustierXL@0.80 touched 88, including 69 with no other tight tie source. BustierXL@0.70 and Winter exact touched the same 54 occurrences, including 44 of 50 with DevourmentBelly. Investigate the 0.80 interaction first. Binding counts do not establish causality. Keep L5. See L8_summary.json, L8_per_pose.csv, original_458.csv and focus_rounds.json. Cached only, no native or visual validation.
 
+### Cached QP generalization (2026-12-26)
+
+Read-only `ws5_b1_tie80_20261226_082419_077113` found nine newly non-confirmed proposals among 88 affected occurrences and zero passing the full dual checks. Close B1 tuning and skip L9. L5 stays frozen, L7/L8 remain comparisons.
+
+Panel `ws5_panel_summary_20261226_173652` contains summary.json, screen.csv, per_pose.csv, totals.csv, fast.json and first_veto.csv with run IDs in screen.csv. Reproduce the four additional cached P0 shapes from the repository root with:
+
+```powershell
+$env:OPENBLAS_NUM_THREADS="1"
+$env:OMP_NUM_THREADS="1"
+foreach ($shape in 'steel','crotch','queen','nordic') {
+    foreach ($level in 'L5','L7','L8') {
+        py -3 -B -X utf8 tools\ws5_qp_panel.py $shape $level
+        if ($LASTEXITCODE -ne 0) { throw "$shape $level failed" }
+    }
+}
+```
+
+Used separate processes with up to six concurrent workers. Timing is indicative. B1 uses archived --l5 reproduction, L7 and L8. All new captures had identity transforms. Frozen rank selection gave 6 on Steel, Queen and Nordic, 5 on crotch and B1. 12/12 sparse start checks and 324/324 serialized poses matched. Protected fields unchanged, zero new confirmed vs pre, zero solver failures. Queen peak 593.07 MB per process. Nordic zero patches, zero writes, same scores. All active Fast verdicts mixed with regression.
+
+Outside B1, L5/L7/L8 deltas vs C4b were −548/−599/−619 confirmed, +197/+213/+184 poke, −69/−136/−108 fold, −186/−197/−190 crush, +12/+6/+14 stretched edges and +5/+6/+10 spikes. Queen accounted for 49 of L7's 51 additional repairs over L5. L8 shifted initial bound vetoes 134 → 3 and edge 154 → 276 vs L7. No global promotion. B1-crotch L7 had 4,101 pokes vs 4,161 pre and 4,010 C4b. Queen L7 had 9,602 vs 9,669 pre and 9,502 C4b. Investigate body-poke witnesses across BustierXL before further changes. Smear remains separate. Cached only, no native or visual validation.
+
 
 
 
