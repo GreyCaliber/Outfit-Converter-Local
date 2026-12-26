@@ -57,6 +57,19 @@ class PreStressCapture:
         return (state[1],state[2]) if include_source else state[1]
 
 
+def replay_clearance(converter, state, stack, solve):
+    """Replay only the Stage 5 boundary from a freshly decoded P0 bundle."""
+    from types import SimpleNamespace
+    from scipy.spatial import cKDTree
+    ref = SimpleNamespace(**state["reference"])
+    ref.base_tree = cKDTree(ref.base_verts)
+    ref.base_tri_tree = cKDTree(ref.base_tri_centers, balanced_tree=False)
+    engine = converter.MorphConformEngine(ref, **state["options"])
+    return solve(engine, converter.ShapeGeom(**state["sg"]), state["fields"],
+                 state["editable"], state["stress"], stack, surf_cache={},
+                 trial=state["trial"], max_rounds=state["rounds"])
+
+
 def replay(converter, engine, sg, fields, editable, stress, *, rounds=None):
     """Reproduce Converter's stress-round/pose-limiter/recalibration orchestration.
 

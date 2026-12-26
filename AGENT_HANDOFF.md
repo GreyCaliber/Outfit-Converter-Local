@@ -53,6 +53,8 @@ Pass `--verify-zaps` on cached runs. Legacy `20261218`/`20261219` capture IDs ar
 
 ## 4. Next Queue & Quick Commands
 
+**P0 passed** [native controls and attribution](docs/WS5_EXPERIMENT_HISTORY.md#p0-stage-5-parity-and-attribution-2026-12-26), `ws5_p0_20261226_003657_384_p34520`. Keep C4b. Proposed P1a tests adding disk-only fixed contributions to ASC pose evaluation on the same five cached inputs. Preserve edit eligibility, thresholds, schedule, and C4b fallback. Compare to serialized C4b across 27 guards. No P1 trial yet.
+
 **T1-strap complete.** [Native results](docs/WS5_EXPERIMENT_HISTORY.md#imperial-light-t1-strap-2026-12-25) in `ws5_strap_20261225_225634_746_p34984`. Reject 3/3/0.35 and defer rebinding. Retain C4b. Recommended next design is a bounded joint solver with direct C4b parity, triangle poke witnesses, Winter grow and fold guards, immutable protected fields and per-shape rollback. No repeat of the historical block needed.
 
 **Native trials complete. Keep C4b.** [Results and next decision](docs/WS5_EXPERIMENT_HISTORY.md#native-c4b-c4c-c4d-and-t1-strap-2026-12-25). Both candidates had 21 regressions against C4b. Investigate T1-strap locally before further solver changes. The block below is for reproduction only.

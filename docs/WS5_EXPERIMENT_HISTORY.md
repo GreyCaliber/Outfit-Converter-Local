@@ -2826,6 +2826,13 @@ Owner fast:active, 49 matched shapes, eng 659aa8, in 1170d2, Judge 1.4 e1d88c. A
 - 4/6/0.45 → 3/3/0.35 for this strap only. Calibrated Plus poke 1166 → 9 (1158 resolved, one new), full Plus 1198 → 90. All 11 Plus ramp steps improved. Zero witness triangles touched the eight low-affinity vertices at either Plus endpoint in either arm. Control faces (12,20,21), (11,12,13), (57,60,61) accounted for 381 + 378 + 356 of 1166 calibrated hits. Defer Follow rebinding. Indirect influence remains possible.
 - Winter calibrated float 29 → 25, grow 2.820 → 3.215, folds 6 → 17. Full Winter float 37 → 27, grow 3.461 → 3.847, folds 16 → 24. Grow worsened at all 11 Winter ramp steps. Folds rose on 26/27 guards, spikes on 19/27. Among 39 changed fields were BVoreL, BVoreR and SSBBW WGBelly. BVore poke 578 → 916. Fast Compare v2 mixed, regression. Reject adoption, keep C4b.
 
+### P0 Stage 5 parity and attribution (2026-12-26)
+
+- Owner run `py -3 -B -X utf8 tools\ws5_p0.py`, `ws5_p0_20261226_003657_384_p34520`, after correcting rest-space overhang attribution. C4b `20261225_212112_236_p34872` reproduced on 5 shapes, 520 target OSD entries and 135 guard score comparisons against retained output. No fallbacks. S2 has 6 existing BVore confirmed occurrences and zero on other guards. No visual review.
+- B1 C4b → C4c Winter 55 added (47 clear, 8 suspect), 12 resolved. Plus 5 added, 50 resolved. Only 3 Winter additions share IDs with Plus resolutions. All 55 were already below −0.05 in the cached pre-ASC solver stack. Cached C4b/C4c relative position changes matched archived transition coordinates within 0.000008 per component. Absolute positions differed by up to 0.278 units.
+- Read-only follow-up on retained OSDs using Bench._read_osp_shape_deltas. Disk fields absent from the pre-ASC dictionary numbered 10/21/14/38/11 on B1/Steel/B1-crotch/Queen/S2. Maximum Winter contributions 0.754/1.727/0.658/1.978/0.395. B1 Winter additions have nonzero missing contributions from VanillaSSEHi and VanillaSSELo. Full disk stack reproduced C4b coordinates for these IDs. Combining missing fields with pre-ASC fields gave 49/55 below −0.05 and all 55 below −0.001 on the solver reference, before Judge exclusions. This is diagnostic, not candidate performance.
+- Strap C4b calibrated Plus three faces had all corners outside (+0.621 to +3.124), centroids −1.49 to −1.69 and area ratios 26–88× rest. Calibrated Winter centroids +4.85 to +5.14. Treat as a face-level problem. Proposed next isolated comparison is fixed-context-only Stage 5 with unchanged C4b eligibility and protected fields, then assess remaining loss of C4b repairs separately.
+
 
 
 

@@ -78,17 +78,23 @@ def dependencies(probe, target):
     assets = {str(p.resolve()): digest(p) if p.is_file() else None for p in files}
     code = {name: digest(ROOT / name) for name in (
         "Config.py", "Common.py", "Converter.py", "MorphEngine.py", "bench/Bench.py",
+        "ActiveSetClear.py", "bench/Report.py",
         "bench/Metrics.py", "tools/ws5_native_audit.py", "tools/ws5_pre_stress_trace.py",
         "tools/ws5_native_context.py", "tools/ws5_native_correction.py", "tools/ws5_stress_trace.py",
         "tools/ws5_upstream.py", "tools/ws5_probe.py", "tools/ws5_native.py",
         "tools/ws5_visual_audit.py", "tools/ws5_replay_cache.py",
     )}
     upstream = {name: upstream_hash(ROOT / name) for name in ("Converter.py", "MorphEngine.py")}
-    return dict(assets=assets, code=code, upstream=upstream, python=platform.python_version(), numpy=np.__version__,
+    cfg = converter.Config
+    asc = dict(enabled=cfg.ENABLE_ACTIVE_SET_CLEAR, trial=cfg.ACTIVE_SET_TRIAL,
+               rounds=cfg.ACTIVE_SET_CLEAR_MAX_ROUNDS)
+    return dict(assets=assets, code=code, upstream=upstream, asc=asc, python=platform.python_version(), numpy=np.__version__,
                 scipy=scipy.__version__, schema=SCHEMA)
 
 
 def check_dependencies(saved, current, *, allow_stress_replay=False):
+    if saved.get("asc") != current.get("asc"):
+        raise ValueError("Stale cache ASC configuration")
     for layer in ("schema", "python", "numpy", "scipy", "assets", "upstream", "code"):
         if saved[layer] != current[layer]:
             if layer in ("assets", "code", "upstream"):
