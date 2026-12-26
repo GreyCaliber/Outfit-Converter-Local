@@ -2943,6 +2943,21 @@ Fast Mixed regression vs C4b. Retained 438/1,647 (+21 regained, 15 reversed vs L
 
 258/317 accepted. Initial vetoes vs L3 for bound 34 → 0, edge 83 → 114, fold 173 → 172, pre-deepened 86 → 89. Retry suspect transitions 68 → 76. Zero solver failures, 25.29 s, peak working set 542,937,088 bytes. See `L4_summary.json` for full histograms and `L4_per_pose.csv` for both comparisons. Keep L3 as checkpoint pending L5 decision.
 
+### Blades B1 L5 crease floor (2026-12-26)
+
+Cached `ws5_qp_l5_b1_20261226_064026_132281`. The observer loads the hash-verified L3 driver at c82881f with isolation, distance ties and ±0.15. Only `l5_constraints` opts into restoring the smooth-pair floor for negative pair dots with a flipped neighbor. Existing keep_pair, keep_flip and exact checks unchanged. No changes to the L4 runner assertion. Reproduce locally from the project root into a fresh run folder using the archived observer.
+
+```powershell
+$run = New-Item -ItemType Directory -Path (Join-Path '.dv_bench/runs' ('ws5_qp_l5_b1_' + (Get-Date -Format yyyyMMdd_HHmmss_ffffff)))
+Copy-Item -LiteralPath '.dv_bench/runs/ws5_qp_l5_b1_20261226_064026_132281/observe.py' -Destination $run.FullName
+$env:OPENBLAS_NUM_THREADS="1"; $env:OMP_NUM_THREADS="1"
+py -3 -B -X utf8 (Join-Path $run.FullName 'observe.py')
+```
+
+1,380 restored rows across 113 patches. Missing-row first fold failures 119 → 0. Six first fold failures still involved that geometry with the row enforced. Initial folds 173 → 78, pre-deepened 86 → 86, suspect transitions 96 → 106, edge 83 → 80. Accepted 284/318. See mechanism.json, L5_summary.json and L5_per_pose.csv.
+
+Fast Mixed regression. Retained 467/1,647 (+38 regained, 3 reversed vs L3), 570 extra, 1,037 total, zero new confirmed vs pre. Across 27 guards confirmed 7,941, body poke 3,930, fold 3,810, crush 351, smear 8,780, float 764, mean grow 0.806118, spikes 190. Confirmed +92 vs C4b, with +402 across BustierXL@0.5, @0.6 and exact Winter. Serialized pose parity and identical pre/C4b control scores verified. Solver failures zero, 25.02 s including observer, peak working set 546,123,776 bytes. No native or visual validation.
+
 
 
 

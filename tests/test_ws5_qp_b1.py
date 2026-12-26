@@ -9,6 +9,32 @@ from tools import ws5_qp_safe_b1 as safe
 
 
 class TestPatchQP(unittest.TestCase):
+    def test_l5_recovers_only_feasible_smooth_crease_floor(self):
+        rest = np.array([[0., 0., 0.], [1., 0., 0.], [0., 1., 0.], [0., -1., 0.]])
+        tri = np.array([[0, 1, 2], [1, 0, 3]])
+        topo = qp.asc._precompute_fold_crush_topo(rest, tri)
+        poses = []
+        for angle in (21, 0, 60):
+            pts = rest.copy()
+            a, b = np.deg2rad([120, angle])
+            pts[2, 1:] = [np.cos(a), np.sin(a)]
+            pts[3, 1:] = [-np.cos(b), -np.sin(b)]
+            poses.append(pts)
+        fc = qp.asc._prepare_fold_crush_patch(topo, poses, poses, np.array([2]), [0])
+        def margins(restore):
+            return safe.triangle_margins(fc, np.array([0]), 1, restore_crease=restore)
+        jac, slack, keep = margins(False)
+        jac5, slack5, keep5 = margins(True)
+        np.testing.assert_array_equal(keep[:, -1], [False, False, True])
+        np.testing.assert_array_equal(keep5[:, -1], [True, False, True])
+        self.assertAlmostEqual(slack5[0, -1], np.cos(np.deg2rad(99))-qp.asc.FOLD_FLIP_DOT)
+        self.assertAlmostEqual(slack5[2, -1], .5)
+        np.testing.assert_array_equal(jac, jac5)
+        np.testing.assert_array_equal(keep[:, :-1], keep5[:, :-1])
+        np.testing.assert_array_equal(slack[:, :-1], slack5[:, :-1])
+        fc["remapped_topo"]["pair_smooth"][:] = False
+        np.testing.assert_array_equal(margins(True)[2][:, -1], [False, False, True])
+
     def test_distance_tie_gradient_on_both_branches(self):
         a = np.array([[0., 0., -.2], [0., .8, 0.]])
         b = np.array([[.4, 0., 0.], [0., 0., 1.]])

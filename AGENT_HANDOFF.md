@@ -53,7 +53,7 @@ Pass `--verify-zaps` on cached runs. Legacy `20261218`/`20261219` capture IDs ar
 
 ## 4. Next Queue & Quick Commands
 
-**Blades B1 L4 complete. Keep L3, L2 and C4b as checkpoints.** [Cached results](docs/WS5_EXPERIMENT_HISTORY.md#blades-b1-l4-slider-cap-2026-12-26) in `ws5_qp_l4_b1_20261226_055418_949242`. Widening the slider cap alone retained 438 vs L3's 432/1,647. No new confirmed vs pre, fast Mixed regression vs C4b. Fold leads first vetoes (172), followed by edge (114). No L5, expansion or adoption.
+**Blades B1 L5 complete. Keep L3, L2 and C4b as checkpoints.** [Cached results](docs/WS5_EXPERIMENT_HISTORY.md#blades-b1-l5-crease-floor-2026-12-26) in `ws5_qp_l5_b1_20261226_064026_132281`. Restoring the smooth-pair crease floor reduced initial fold vetoes from 173 to 78 and retained 467/1,647 repairs. Zero new confirmed vs pre, fast Mixed regression vs C4b. L5 used the archived L3 driver. No assertion edits, expansion or adoption.
 
 **T1-strap complete.** [Native results](docs/WS5_EXPERIMENT_HISTORY.md#imperial-light-t1-strap-2026-12-25) in `ws5_strap_20261225_225634_746_p34984`. Reject 3/3/0.35 and defer rebinding. Retain C4b. Recommended next design is a bounded joint solver with direct C4b parity, triangle poke witnesses, Winter grow and fold guards, immutable protected fields and per-shape rollback. No repeat of the historical block needed.
 

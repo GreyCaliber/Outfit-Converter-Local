@@ -53,7 +53,7 @@ def project(mat, rhs, a, b, counts):
     return np.zeros(mat.shape[1])
 
 
-def triangle_margins(fc, group, n):
+def triangle_margins(fc, group, n, *, restore_crease=False):
     """Local finite differences for minimum scale, live area and normal dot products."""
     topo = fc["remapped_topo"]
     pts = np.stack([p["base_u"] for p in fc["poses"]]).astype(float)
@@ -84,7 +84,8 @@ def triangle_margins(fc, group, n):
     # Protect triangles that are currently on the safe side of a fold boundary.
     valid = topo["valid_rest"]
     kink = (flip[:, ia] < asc.FOLD_FLIP_DOT) | (flip[:, ib] < asc.FOLD_FLIP_DOT)
-    limit = np.where(kink, 0., np.where(topo["pair_smooth"], asc.FOLD_FLIP_DOT, -2.))
+    crease_floor = np.where(topo["pair_smooth"], asc.FOLD_FLIP_DOT, -2.0)
+    limit = np.where(kink & (dot >= 0.0), 0.0, crease_floor) if restore_crease else np.where(kink, 0., crease_floor)
     keep_pair = (dot >= limit) & (limit > -2.) & valid[ia] & valid[ib]
     keep_flip = valid & (flip >= asc.FOLD_FLIP_DOT)
     keep = np.hstack((np.ones_like(scale, bool), area > 0, keep_flip, keep_pair))
@@ -137,7 +138,8 @@ def suspect_ties(metrics, surf, points):
 
 
 def constraints(u, lift, group, normals, labels, sd, initial, depth, offset,
-                rest, posed, ctrl, ids, inc, fc, counts, *, tie_context=None, slider_cap=.15):
+                rest, posed, ctrl, ids, inc, fc, counts, *, tie_context=None, slider_cap=.15,
+                restore_crease=False):
     """Generate rows in group × pose mode × XYZ order. No C4b output enters here."""
     n, rank = int(group.max())+1, u.shape[1]
     dim = n*rank*3
@@ -184,7 +186,7 @@ def constraints(u, lift, group, normals, labels, sd, initial, depth, offset,
         unit = vec/np.maximum(length[:, :, None], 1e-12)
         lower(np.einsum("pec,eg->pegc", unit, diff), ceiling-length, length > 1e-9)
     if fc is not None:
-        lower(*triangle_margins(fc, group, n))
+        lower(*triangle_margins(fc, group, n, restore_crease=restore_crease))
 
     # Each group's slider step is shared. Intersect the residual boxes of all
     # coupled members, including any displacement already made in round one.
@@ -199,6 +201,11 @@ def constraints(u, lift, group, normals, labels, sd, initial, depth, offset,
     def optimize(mat, rhs, free):
         return project(mat, rhs, a[:, free.ravel()], b, counts)
     return optimize
+
+
+def l5_constraints(*args, **kwargs):
+    """L3 plus the independent smooth-pair crease floor."""
+    return constraints(*args, **kwargs, restore_crease=True)
 
 
 if __name__ == "__main__":
