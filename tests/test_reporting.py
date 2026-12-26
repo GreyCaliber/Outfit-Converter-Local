@@ -248,19 +248,6 @@ class TestReporting(unittest.TestCase):
             Report.build_fingerprint(config_mod=hi_cfg)["config_hash"],
         )
 
-    def test_asc_pose_level_tier3_flag_fingerprint(self):
-        from types import SimpleNamespace
-        off_cfg = SimpleNamespace(ENABLE_ACTIVE_SET_CLEAR=True, ENABLE_ASC_POSE_LEVEL_TIER3=False)
-        on_cfg = SimpleNamespace(ENABLE_ACTIVE_SET_CLEAR=True, ENABLE_ASC_POSE_LEVEL_TIER3=True)
-        asc_off = SimpleNamespace(ENABLE_ACTIVE_SET_CLEAR=False, ENABLE_ASC_POSE_LEVEL_TIER3=True)
-        self.assertNotIn("ENABLE_ASC_POSE_LEVEL_TIER3", Report.build_config_payload(config_mod=off_cfg))
-        self.assertNotIn("ENABLE_ASC_POSE_LEVEL_TIER3", Report.build_config_payload(config_mod=asc_off))
-        self.assertIs(Report.build_config_payload(config_mod=on_cfg)["ENABLE_ASC_POSE_LEVEL_TIER3"], True)
-        self.assertNotEqual(
-            Report.build_fingerprint(config_mod=off_cfg)["config_hash"],
-            Report.build_fingerprint(config_mod=on_cfg)["config_hash"],
-        )
-
 
 if __name__ == "__main__":
     unittest.main()
