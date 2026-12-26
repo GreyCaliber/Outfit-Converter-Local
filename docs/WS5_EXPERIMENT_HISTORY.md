@@ -2820,6 +2820,12 @@ Owner fast:active, 49 matched shapes, eng 659aa8, in 1170d2, Judge 1.4 e1d88c. A
 - Audit ws5_bone_bind_20261225_222420 identified 8/91 below 0.60 overlap (14, 15, 22, 23, 62, 63, 70, 72). All eight are breast-dominant garment vertices on spine-dominant body triangles. The old rule tests the opposite direction. Direct rest audit only. Plus pokes held at 1166 on all three trials.
 - Retain C4b. First isolate the strap response to Canary #3 smoothing on the current control and localize the poke witnesses relative to the eight vertices. Keep protected fields and per-shape fallback. No global cap relaxation, rebinding or adoption from this screen.
 
+### Imperial Light T1-strap (2026-12-25)
+
+- Owner run `ws5_strap_20261225_225634_746_p34984` via `py -3 -X utf8 tools\ws5_strap_check.py`. Current ASC included. C4b reproduced `20261225_212112_236_p34872` strap mesh, delta and per-pose scores exactly. Seven scored neighbors unchanged. All 27 guards completed, no fallback logged. No visual review.
+- 4/6/0.45 → 3/3/0.35 for this strap only. Calibrated Plus poke 1166 → 9 (1158 resolved, one new), full Plus 1198 → 90. All 11 Plus ramp steps improved. Zero witness triangles touched the eight low-affinity vertices at either Plus endpoint in either arm. Control faces (12,20,21), (11,12,13), (57,60,61) accounted for 381 + 378 + 356 of 1166 calibrated hits. Defer Follow rebinding. Indirect influence remains possible.
+- Winter calibrated float 29 → 25, grow 2.820 → 3.215, folds 6 → 17. Full Winter float 37 → 27, grow 3.461 → 3.847, folds 16 → 24. Grow worsened at all 11 Winter ramp steps. Folds rose on 26/27 guards, spikes on 19/27. Among 39 changed fields were BVoreL, BVoreR and SSBBW WGBelly. BVore poke 578 → 916. Fast Compare v2 mixed, regression. Reject adoption, keep C4b.
+
 
 
 

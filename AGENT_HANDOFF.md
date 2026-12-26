@@ -53,6 +53,8 @@ Pass `--verify-zaps` on cached runs. Legacy `20261218`/`20261219` capture IDs ar
 
 ## 4. Next Queue & Quick Commands
 
+**T1-strap complete.** [Native results](docs/WS5_EXPERIMENT_HISTORY.md#imperial-light-t1-strap-2026-12-25) in `ws5_strap_20261225_225634_746_p34984`. Reject 3/3/0.35 and defer rebinding. Retain C4b. Recommended next design is a bounded joint solver with direct C4b parity, triangle poke witnesses, Winter grow and fold guards, immutable protected fields and per-shape rollback. No repeat of the historical block needed.
+
 **Native trials complete. Keep C4b.** [Results and next decision](docs/WS5_EXPERIMENT_HISTORY.md#native-c4b-c4c-c4d-and-t1-strap-2026-12-25). Both candidates had 21 regressions against C4b. Investigate T1-strap locally before further solver changes. The block below is for reproduction only.
 
 ```powershell
