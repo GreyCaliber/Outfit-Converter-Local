@@ -53,7 +53,7 @@ Pass `--verify-zaps` on cached runs. Legacy `20261218`/`20261219` capture IDs ar
 
 ## 4. Next Queue & Quick Commands
 
-**P1a complete. Retain C4b.** [Cached results](docs/WS5_EXPERIMENT_HISTORY.md#p1a-stage-5-fixed-context-2026-12-26) in `ws5_cached_p1a_20261226_013700_361699`. Three fast regressions despite exact parity on all five controls. Proposed next test is independent Judge-aware acceptance against C4b for Blades B1, retaining the existing locks, thresholds and per-shape fallback. No candidate adoption or upstream edits.
+**P1b standalone complete. Retain C4b.** [Cached results](docs/WS5_EXPERIMENT_HISTORY.md#p1b-pre-asc-acceptance-2026-12-26) in `ws5_cached_p1b_20261226_015628_134082`. Two fast regressions (Blades B1 and Queen) despite retaining 90.3% of C4b repairs. Skipped P1b + P1a. Recommend a small joint QP prototype on B1 with pre-ASC safety, offline C4b comparison and per-shape fallback. No adoption or upstream edits.
 
 **T1-strap complete.** [Native results](docs/WS5_EXPERIMENT_HISTORY.md#imperial-light-t1-strap-2026-12-25) in `ws5_strap_20261225_225634_746_p34984`. Reject 3/3/0.35 and defer rebinding. Retain C4b. Recommended next design is a bounded joint solver with direct C4b parity, triangle poke witnesses, Winter grow and fold guards, immutable protected fields and per-shape rollback. No repeat of the historical block needed.
 

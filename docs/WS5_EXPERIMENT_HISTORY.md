@@ -2847,6 +2847,24 @@ Cached screen `ws5_cached_p1a_20261226_013700_361699` from `ws5_p0_20261226_0036
 
 Occurrence deltas over 27 guards per shape. Reject global P1a. Winter calibrated B1-crotch poke 154 → 270. Separate cached B1 attribution in `blades_transitions.json` found 59 Winter additions (43 clear and 16 suspect), 19 resolutions, 44 additions in the signed-distance band [−0.05, −0.001), 9 additions shared with C4c. A Judge-aware acceptance experiment should compare against C4b and measure the repairs retained, including reversals of existing clips. Avoid changing rest locks or upstream calibration.
 
+### P1b pre-ASC acceptance (2026-12-26)
+
+Standalone cached screen `ws5_cached_p1b_20261226_015628_134082` on the five P0 captures. Reproduce in PowerShell with `$env:OPENBLAS_NUM_THREADS="1"; $env:OMP_NUM_THREADS="1"; py -3 -B -X utf8 tools\ws5_p1b.py`. All 135 guard and 25 fast control scores matched. No native or visual validation. No P1a fields at runtime. The in-memory shadow replaced the two signed-distance vertex vetoes with a Judge 1.4 query at 0.001 against pre-ASC only, including rest and overhang masks, retaining 0.02 deepening tolerance. LP targets, compact schedule, eligibility and other safety checks stayed fixed. C4b output was used only for offline parity, sparse OSD reconstruction and comparison.
+
+| Shape | Fast | Solved C4b → P1b | Changed sliders C4b → P1b | Repairs lost / C4b | Confirmed Δ | Poke Δ |
+|---|---|---:|---:|---:|---:|---:|
+| Blades B1 | Worse | 531 → 555 | 19 → 20 | 120 / 1647 | −41 | +38 |
+| Steel Breastplate | Drift | 54 → 55 | 18 → 18 | 0 / 14 | +2 | +5 |
+| Imperial Light B1-crotch | Better | 420 → 424 | 15 → 19 | 88 / 498 | +18 | −70 |
+| Queen Marika Dress | Mixed (regression) | 384 → 380 | 19 → 19 | 11 / 94 | +5 | +22 |
+| Nordic S2 | Same | 0 → 0 | 0 → 0 | 0 / 0 | 0 | 0 |
+
+Of 2,010 proposed groups across rounds, 1,414 accepted and 596 exhausted all steps. First veto per rejected alpha across 6,750 attempts included 545 clear → confirmed, 1,000 suspect → confirmed, 8 overhang → confirmed, 80 deepened, 811 edge, 2,282 fold, 571 crush and 39 insufficient gain. Summed solver time rose from 61.2 to 94.4 s including instrumentation. Per-shape JSON contains guard counts by pose and offline repair IDs.
+
+Across 135 pose-shape rows, pre-ASC 14,697 confirmed occurrences, C4b 13,225, P1b 13,209. Lost 219 repairs, made 105 extra, added 133 new clips and prevented 263 C4b additions. Pokes −5, float +2, spikes +3, folds −76, crush +15, smear +31, penetrating triangles +23 vs C4b. Exact B1 Winter net zero hid 9 lost repairs, 4 extra, 6 new and 11 prevented. Exact Plus +2 confirmed, +9 pokes and +1 float. B1 BustierXL@0.6 +19 confirmed. Queen Winter +5 pokes and +6 folds.
+
+Reject standalone P1b and skip combination. Useful edits survived, but local acceptance on partial fields and compact poses failed to protect the serialized panel. Recommend testing a joint QP on B1 first, with full fixed geometry, pre-ASC safety and independent offline C4b scoring before expanding.
+
 
 
 

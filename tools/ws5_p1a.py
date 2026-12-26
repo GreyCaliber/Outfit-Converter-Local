@@ -184,7 +184,7 @@ def verify_scores(expected, actual):
         require(not diff, f"Score mismatch {key}: {diff}")
 
 
-def run_case(name, path):
+def run_case(name, path, p1b=False):
     sys.path.insert(0, str(ROOT))
     import ws5_cached
     import ws5_upstream
@@ -222,9 +222,14 @@ def run_case(name, path):
     p0.save(path / (name+".control.json"), report)
     print(name, "control verified", flush=True)
     other = copy.deepcopy(state)
-    augmented, extra = context_stack(stack, other["fields"], case.disk, editable)
-    candidate, trial_stats = ws5_upstream.replay_clearance(probe.Converter, other, augmented,
-                                                           asc.apply_active_set_clear)
+    if p1b:
+        import ws5_p1b as trial
+        guard = trial.Guard(probe, other, case.scoring_tris, case.control["scoring"])
+        solve, augmented, extra = trial.shadow(asc, guard), stack, []
+    else:
+        solve = asc.apply_active_set_clear
+        augmented, extra = context_stack(stack, other["fields"], case.disk, editable)
+    candidate, trial_stats = ws5_upstream.replay_clearance(probe.Converter, other, augmented, solve)
     p0.check_fields(state["fields"], candidate, candidate, protected)
     decoded, writes = native.materialize(candidate, state["fields"], live, case.disk, editable, blocked,
                                          case.xf, morph, retained_authored=case.orig)
@@ -242,6 +247,11 @@ def run_case(name, path):
         fast_after = score_panel(probe, case, decoded, fast_panel, fast)
     else:
         after, fast_after = baseline, fast
+    if p1b:
+        pre, _ = native.materialize(state["fields"], state["fields"], live, case.disk, editable,
+                                    blocked, case.xf, morph, retained_authored=case.orig)
+        report.update(guard=guard.summary(trial_stats),
+                      repairs=trial.evaluate(probe, case, pre, decoded, after))
     names, caps = b._pack_temp_settings(case.pack)
     record = dict(case.row, per_pose=list(fast_after.values()), n_contact=next(iter(fast_after.values()))["n_contact"])
     verdict = b.Report.classify_change_detailed(case.row, record, temp_names=names, temp_caps=caps)
@@ -251,23 +261,26 @@ def run_case(name, path):
     return verdict["status"]
 
 
-def worker(name, path):
+def worker(name, path, p1b=False):
     with (path / (name+".log")).open("w",encoding="utf8") as stream, redirect_stdout(stream):
-        return run_case(name,path)
+        return run_case(name,path,p1b)
 
 
-def main():
+def main(p1b=False):
     from concurrent.futures import ProcessPoolExecutor, as_completed
     from datetime import datetime
     import ws5_p0 as p0
-    path = RUNS / datetime.now().strftime("ws5_cached_p1a_%Y%m%d_%H%M%S_%f")
+    prefix = "ws5_cached_p1b_" if p1b else "ws5_cached_p1a_"
+    path = RUNS / datetime.now().strftime(prefix+"%Y%m%d_%H%M%S_%f")
     path.mkdir()
     print(path, flush=True)
     import ws5_replay_cache as cache
     summary = dict(control=P0, complete=False, results={}, errors={}, tool=cache.digest(__file__),
                    mode="cached active, sparse float32 OSD simulation, no native writes")
+    if p1b:
+        summary["p1b"] = cache.digest(ROOT / "tools" / "ws5_p1b.py")
     with ProcessPoolExecutor(max_workers=4) as pool:
-        jobs = {pool.submit(worker, name, path):name for _, name in p0.TARGETS}
+        jobs = {pool.submit(worker, name, path, p1b):name for _, name in p0.TARGETS}
         for job in as_completed(jobs):
             name = jobs[job]
             try:
