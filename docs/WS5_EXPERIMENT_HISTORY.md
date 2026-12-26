@@ -2833,6 +2833,20 @@ Owner fast:active, 49 matched shapes, eng 659aa8, in 1170d2, Judge 1.4 e1d88c. A
 - Read-only follow-up on retained OSDs using Bench._read_osp_shape_deltas. Disk fields absent from the pre-ASC dictionary numbered 10/21/14/38/11 on B1/Steel/B1-crotch/Queen/S2. Maximum Winter contributions 0.754/1.727/0.658/1.978/0.395. B1 Winter additions have nonzero missing contributions from VanillaSSEHi and VanillaSSELo. Full disk stack reproduced C4b coordinates for these IDs. Combining missing fields with pre-ASC fields gave 49/55 below −0.05 and all 55 below −0.001 on the solver reference, before Judge exclusions. This is diagnostic, not candidate performance.
 - Strap C4b calibrated Plus three faces had all corners outside (+0.621 to +3.124), centroids −1.49 to −1.69 and area ratios 26–88× rest. Calibrated Winter centroids +4.85 to +5.14. Treat as a face-level problem. Proposed next isolated comparison is fixed-context-only Stage 5 with unchanged C4b eligibility and protected fields, then assess remaining loss of C4b repairs separately.
 
+### P1a Stage 5 fixed context (2026-12-26)
+
+Cached screen `ws5_cached_p1a_20261226_013700_361699` from `ws5_p0_20261226_003657_384_p34520`. Reproduce from the project root with `py -3 -B -X utf8 tools\ws5_p1a.py`. All five C4b controls reproduced Judge 1.4 scores for 135 guards and 25 fast poses, including Queen's active body zap (2,202 reference faces removed for scoring). Disk-only fields joined the garment position stack exclusively. Unchanged eligibility, C4b schedule, thresholds and two rounds. Sparse float32 OSD simulation, no native conversion or visual check. Verified 94 disk-only entries outside eligibility and writes, 121 protected entries byte-identical. Summed concurrent worker ASC times 60.7 → 65.7 s, +8.2%, indicative only.
+
+| Shape | Fast Compare v2 | Confirmed Δ | Poke Δ | Fold Δ | Smear Δ |
+|---|---|---:|---:|---:|---:|
+| Blades B1 | Worse | +301 | +71 | −93 | +38 |
+| Steel Breastplate | Mixed | −1 | −51 | −11 | +13 |
+| Imperial Light B1-crotch | Mixed | +39 | +801 | −87 | −26 |
+| Queen Marika Dress | Better | −14 | −3 | +121 | +215 |
+| Nordic S2 | Same | 0 | 0 | 0 | 0 |
+
+Occurrence deltas over 27 guards per shape. Reject global P1a. Winter calibrated B1-crotch poke 154 → 270. Separate cached B1 attribution in `blades_transitions.json` found 59 Winter additions (43 clear and 16 suspect), 19 resolutions, 44 additions in the signed-distance band [−0.05, −0.001), 9 additions shared with C4c. A Judge-aware acceptance experiment should compare against C4b and measure the repairs retained, including reversals of existing clips. Avoid changing rest locks or upstream calibration.
+
 
 
 
