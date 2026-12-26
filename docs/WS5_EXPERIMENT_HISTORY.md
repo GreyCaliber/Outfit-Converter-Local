@@ -2958,6 +2958,14 @@ py -3 -B -X utf8 (Join-Path $run.FullName 'observe.py')
 
 Fast Mixed regression. Retained 467/1,647 (+38 regained, 3 reversed vs L3), 570 extra, 1,037 total, zero new confirmed vs pre. Across 27 guards confirmed 7,941, body poke 3,930, fold 3,810, crush 351, smear 8,780, float 764, mean grow 0.806118, spikes 190. Confirmed +92 vs C4b, with +402 across BustierXL@0.5, @0.6 and exact Winter. Serialized pose parity and identical pre/C4b control scores verified. Solver failures zero, 25.02 s including observer, peak working set 546,123,776 bytes. No native or visual validation.
 
+### Blades B1 L5 lost repairs (2026-12-26)
+
+Reproduce with the P0 cache using `$env:OPENBLAS_NUM_THREADS="1"; $env:OMP_NUM_THREADS="1"; py -3 -B -X utf8 tools\ws5_qp_safe_b1.py --l5`. Run `ws5_qp_l5_b1_20261226_070259_970740` matched archived pre, C4b, QP, repairs and suspects JSON byte for byte. Fast scores and solver counts also matched. L5 passes its 0.15 cap in the float32 field dtype. The shared assertion and raw commit path remain unchanged.
+
+Read-only `ws5_b1_l5_audit_20261226_070130_689295` contains summary.json, lost_repairs.csv, rounds.json and attempts.json. Three poses lost 458 C4b repairs across 262 vertices in 201 groups, offset by 21 extras and 35 prevented additions. Lock and freeze masks matched. All 458 entered both rounds. 280 moved less than C4b and remained confirmed. 178 received no change. Only 96 had any attempted clearing step. Overlapping first vetoes blocked 72 through suspect transitions, 20 through deepening, 11 through edge and 8 through fold. All 92 suspect attempts blocking a clearing step lost distance ties. Six of 112 deepening vetoes fell below 2e-5 and none that small involved the focus losses.
+
+Across 201 sampled scales, 291 losses had a C4b-direction step introducing zero confirmed occurrences on all 27 guards. 167 had none sampled. Projecting slider loads into the weighted lift and applying the depth veto gave 148 at ±0.15 and 270 at ±0.50. This proxy excludes edge/fold/crush checks and uses original sparse C4b poses before projected-field reserialization. It cannot establish general feasibility. Proposed L6 tests only ±0.50 on L5, retaining 1e-6 and watching crush 351, stretch edges 4,214 and smear 8,780. No solver behavior trial, native conversion or expansion.
+
 
 
 

@@ -215,15 +215,18 @@ if __name__ == "__main__":
     mode.add_argument("--l2", action="store_true", help="Isolate suspect groups during backtracking")
     mode.add_argument("--l3", action="store_true", help="L2 plus linearized suspect distance ties")
     mode.add_argument("--l4", action="store_true", help="L3 with a cumulative 0.50 slider cap")
+    mode.add_argument("--l5", action="store_true", help="L3 with restored smooth-pair crease floor")
     args = parser.parse_args()
-    tie_guard = args.l3 or args.l4
+    tie_guard = args.l3 or args.l4 or args.l5
     isolate = args.l2 or tie_guard
-    level = "l4" if args.l4 else "l3" if args.l3 else "l2" if args.l2 else "safe"
+    level = next((name for name in ("l2", "l3", "l4", "l5") if getattr(args, name)), "safe")
+    # L5's archived driver evaluated the box in the float32 field dtype.
+    cap = np.float32(.15) if args.l5 else .50 if args.l4 else .15
     prefix = f"ws5_qp_{level}_b1_"
     folder = qp.ROOT / ".dv_bench" / "runs" / datetime.now().strftime(prefix+"%Y%m%d_%H%M%S_%f")
     folder.mkdir()
     print(folder, flush=True)
     with (folder/"conversion.log").open("w", encoding="utf8") as log, redirect_stdout(log):
-        status = qp.run(folder, constraints, isolate=isolate, tie_guard=tie_guard,
-                        slider_cap=.50 if args.l4 else .15)
+        status = qp.run(folder, l5_constraints if args.l5 else constraints,
+                        isolate=isolate, tie_guard=tie_guard, slider_cap=cap)
     print("B1", status)
