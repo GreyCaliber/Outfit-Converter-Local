@@ -218,13 +218,14 @@ if __name__ == "__main__":
     mode.add_argument("--l5", action="store_true", help="L3 with restored smooth-pair crease floor")
     mode.add_argument("--l6", action="store_true", help="L5 with a cumulative 0.50 slider cap")
     mode.add_argument("--l7", action="store_true", help="L5 with a per-pass 0.50 clearance target cap")
+    mode.add_argument("--l8", action="store_true", help="L7 with a cumulative 0.50 slider cap")
     args = parser.parse_args()
-    restore_crease = args.l5 or args.l6 or args.l7
+    restore_crease = args.l5 or args.l6 or args.l7 or args.l8
     tie_guard = args.l3 or args.l4 or restore_crease
     isolate = args.l2 or tie_guard
-    level = next((name for name in ("l2", "l3", "l4", "l5", "l6", "l7") if getattr(args, name)), "safe")
+    level = next((name for name in ("l2", "l3", "l4", "l5", "l6", "l7", "l8") if getattr(args, name)), "safe")
     # L5's archived driver evaluated the box in the float32 field dtype.
-    cap = np.float32(.15) if args.l5 or args.l7 else .50 if args.l4 or args.l6 else .15
+    cap = np.float32(.15) if args.l5 or args.l7 else .50 if args.l4 or args.l6 or args.l8 else .15
     prefix = f"ws5_qp_{level}_b1_"
     folder = qp.ROOT / ".dv_bench" / "runs" / datetime.now().strftime(prefix+"%Y%m%d_%H%M%S_%f")
     folder.mkdir()
@@ -232,5 +233,5 @@ if __name__ == "__main__":
     with (folder/"conversion.log").open("w", encoding="utf8") as log, redirect_stdout(log):
         status = qp.run(folder, l5_constraints if restore_crease else constraints,
                         isolate=isolate, tie_guard=tie_guard, slider_cap=cap,
-                        target_cap=.50 if args.l7 else .25)
+                        target_cap=.50 if args.l7 or args.l8 else .25)
     print("B1", status)

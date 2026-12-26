@@ -2982,6 +2982,14 @@ Fast mixed with regression. Retained 480/1,647 (91 regained, 78 reversed vs L5),
 
 Of 458 L5 focus losses, recovered 28 while losing 24 other C4b repairs. Capped twice 252 → 69, no clearing full step 362 → 294, tight slider box 210 → 350, tight distance tie 346 → 380. Both tight for 176 of the 294. Initial bound vetoes 33 → 57. Keep L5. Recommend widening only the L7 slider box next to complete the comparison with L5 and L6. Binding counts overlap and do not establish causality. See L7_summary.json, L7_per_pose.csv, original_458.csv and focus_rounds.json. No native or visual validation.
 
+### Blades B1 L8 cap interaction (2026-12-26)
+
+Cached `ws5_qp_l8_b1_20261226_081325_832343`. Reproduce with `$env:OPENBLAS_NUM_THREADS="1"; $env:OMP_NUM_THREADS="1"; py -3 -B -X utf8 tools\ws5_qp_safe_b1.py --l8`. Only L7's cumulative slider cap changed to ±0.50. Verified pre and C4b scores across L5–L8, serialized pose parity and observer replay. Fast mixed with regression. Retained 486/1,647, 691 extra, 1,177 total, zero new clips vs pre and zero solver failures. Max change 0.50, 26.38 s solver, peak 546,189,312 bytes.
+
+L5/L6/L7/L8 confirmed 7,941/7,919/7,838/7,801 and focus deficits +402/+404/+392/+387. L8 poke 3,862, fold 3,723, crush 358, stretched edges 4,205, smear 8,776, float 762, mean grow 0.804699 and spikes 191. Initial bound vetoes 57 → 0 and edge 79 → 135 vs L7. Of 458 original losses, 32 recovered, 23 other repairs lost. No clearing full step 294 → 302, median −0.284 → −0.282u. On the same 294, tight box 211 → 28, edge 11 → 10, crush 5 → 2, ties 245 → 245.
+
+Close cap tuning. Of 302 without a clearing full step, 251 had a cross-pose tight tie. BustierXL@0.80 touched 88, including 69 with no other tight tie source. BustierXL@0.70 and Winter exact touched the same 54 occurrences, including 44 of 50 with DevourmentBelly. Investigate the 0.80 interaction first. Binding counts do not establish causality. Keep L5. See L8_summary.json, L8_per_pose.csv, original_458.csv and focus_rounds.json. Cached only, no native or visual validation.
+
 
 
 
