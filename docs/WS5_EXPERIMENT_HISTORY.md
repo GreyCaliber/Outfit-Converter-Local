@@ -3036,6 +3036,19 @@ Key WinterOnBustier@1 checks (`H9b / C4b / L7`): `Breastplate (Bouncy)` `conf 28
 
 Open items (no promotion, no native visual sign-off yet): fix the 2 `Cloak-upper` `Empty block` fallbacks; render/review `rechecks` NPZs for `Steel`, `Queen`, and `Blades`; run 1-shape `Steel` upstream fit A/B (`ENABLE_COARSE_STRETCH_FIX` vs `ENABLE_STRESS_DIR_M_SMOOTH` `4/6/0.45`) for the `+12,550` sweep `float_n` / `45/47` `upstream_larger` gap; inspect `git --no-pager diff -- bench/Metrics.py` (`fe7505 → e1d88c`); then evaluate Path C / Path E1 / L7 promotion with owner. `H9b`, `C4b`, `L5`, `L8`, and `Judge 1.4` remain frozen.
 
+### F1 local fit preservation
+
+Cached experiment `.dv_bench/runs/ws5_f1_1798375409222` used B1 `063506` and B3 `071254` outputs from 2026-12-27. [Replay](../tools/ws5_fit_f1.py) rebuilt both SSE partitions from archived geometry, original blocks and the P0 reference. Required exact pre-ASC serialized fields, all 27 poses, B3 guard scores and frozen L7 pose hashes. Both controls matched, including all eight sweep metrics. No native conversion or visual approval.
+
+Only the final feathering pass of ordinary stacked calibration was adjusted. F1 removes up to half the additional outward component along the bound normal, ramping linearly over 0–0.5u of surplus clearance. Inward and tangential motion are preserved. An initial unfiltered attempt tripped the protected-field assertion and was discarded. The scored replay excludes Tier 3 presets and restores indirectly changed Tier 3 fields to baseline before L7 (five Steel, three Nordic). This is an offline isolation step. An independently deployable implementation would need to preserve them without baseline substitution.
+
+| Final 22-pose sweep vs frozen L7 | Float | Confirmed | Poke | Spikes | Folds | Crush | Stretched edges | Smear |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Steel | −20 | +19 | +211 | +25 | +101 | −10 | +31 | −33 |
+| Nordic T3 | −461 | −5 | −4 | −2 | +11 | +1 | −37 | +20 |
+
+On the fixed 5% of vertices selected by B3, mean gap above H9b fell 3.692 → 3.244u for Steel Winter and 0.640 → 0.590u for Nordic BustierXL 0.60. Across 27 poses, Steel added 118 and removed 81 confirmed vertex-pose pairs. Nordic added five and removed 15, with zero new spikes and two removed. L7 itself had zero solver failures and zero new confirmed pairs against each candidate's own pre-ASC start. Reject global F1 and hold Nordic for attribution. Memory remains parked.
+
 
 
 

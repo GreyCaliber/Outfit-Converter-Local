@@ -32,6 +32,17 @@ def peak():
     return getattr(mem, "peak_wset", mem.rss)
 
 
+def memory_sample():
+    m = psutil.Process().memory_info()
+    return dict(rss=m.rss, peak_wset=getattr(m, "peak_wset", m.rss))
+
+
+def technical_pass(gates, missing):
+    return (not missing and gates["verified"] == 49 and not gates["fallbacks"]
+            and not gates["solver_failed"] and not gates["new_confirmed_vs_pre"]
+            and gates["l7_peak_bytes"] < LIMIT and gates["peak_bytes"] < LIMIT)
+
+
 def digest(x):
     return hashlib.sha256(x.tobytes()).hexdigest()
 
@@ -199,6 +210,7 @@ class Screen:
         if name == "B1" and "Blades Armor" not in key:
             return
         selected = {"Breastplate (Bouncy)": ("WinterOnBustierExact@1",),
+                    "T3": ("BustierXL@0.6", "WinterOnBustierExact@1"),
                     "QueenMarika_Dress": ("PlusOnBaphomet@0.7",),
                     "B1": ("WinterOnBustierExact@1", "PlusOnBaphometExact@1", "BustierXL@0")}
         for i, pose in enumerate(self.panel):
@@ -253,11 +265,19 @@ class Screen:
             active = data["active"]
             judge = Guard(self.b, dict(reference=vars(engine.ref), sg=vars(sg)), data["body"], meta["cfg"])
             judge.oracle["vert_ok"] = data["eligible"]
+        # Older controls saved the native poses and OSD fields but no T3 views.
+        # Rebuild only those views using this shape's active reference triangles.
+        h9b = np.load(folder/"h9b.npy", mmap_mode="r")
+        if meta["shape"] == "T3" and key not in self.rechecks:
+            for label, xyz in (("H9b", h9b), ("C4b", stage.positions(sg.verts, fixed, stack, self.panel))):
+                self.recheck(key, meta["shape"], sg.verts, sg.tris, judge.rest, engine.ref, xyz, active, label)
+            del xyz
         candidate, trial, aux = stage.apply(
             engine, sg, fields, set(editable), stress, stack, judge=judge, panel=self.panel,
             fixed=fixed, authored=authored, morph=self.b.MorphEngine)
         pre = stage.positions(sg.verts, aux.pre, stack, self.panel)
-        h9b = np.load(folder/"h9b.npy")
+        if meta["shape"] in ("T3", "Breastplate (Bouncy)"):
+            np.save(folder/"pre_poses.npy", pre)
         self.recheck(key, meta["shape"], sg.verts, sg.tris, judge.rest, engine.ref, pre, active, "pre")
         trial["displacement"] = movement(h9b[:, active], pre[:, active], aux.actual[:, active], self.panel)
         trial["confirmed"] = {p["pose_key"]: dict(
@@ -290,10 +310,18 @@ class Screen:
                 require(set(args[3]) <= ctx["shape_block_targets"][target].keys(), "Unwritable slider")
                 return self.solve(key, *args, **kw)
 
+            samples = self.samples = {"before": memory_sample()}
             result = stage.guarded(attempt, lambda: original(*args, **kw),
                                    lambda event: self.event(dict(event, key=key)))
+            samples["after"] = memory_sample()
+            gc.collect()
+            samples["after_gc"] = memory_sample()
+            with (self.out/"memory.jsonl").open("a", encoding="utf8") as stream:
+                print(json.dumps(dict(key=key, **samples)), file=stream)
             if result[1] is self.trials.get(key):
                 self.completed.add(key)
+                result[1]["memory"] = samples
+                save(self.paths(key)/"trial.json", result[1])
             return result
 
         with patch.object(asc, "apply_active_set_clear", boundary):
@@ -382,7 +410,15 @@ def run_l7_worker(out):
     c4b_rows = read(out/"C4b"/"scorecard.json")["records"]
     screen.targets = {(r["sliderset"], r["shape"]): r["key"] for r in c4b_rows}
     require(len(screen.targets) == 49, "Control target index")
-    with patch.object(stage.qp, "peak", peak):
+    def record_peak():
+        m = memory_sample()
+        samples = screen.samples
+        samples["max_live"] = max(samples.get("max_live", 0), m["rss"])
+        # The frozen loop samples once per surface, then once per round.
+        samples.setdefault("surface_then_round_rss", []).append(m["rss"])
+        return m["peak_wset"]
+
+    with patch.object(stage.qp, "peak", record_peak):
         items = screen.run_l7(entries)
     rows, fp = screen.fast(items, pack)
     (out/"L7").mkdir(exist_ok=True)
@@ -434,7 +470,7 @@ def screen_all(screen, pack, entries, log, reuse_controls=None):
                 check_control(cards[var], "C4b")
         shutil.copytree(src/"shapes", out/"shapes", dirs_exist_ok=True)
         for pdir in (out/"shapes").iterdir():
-            for stale in ("trial.json", "expected.json", "confirmed.npz", "L7_*.npz", "pre_*.npz"):
+            for stale in ("trial.json", "expected.json", "confirmed.npz", "L7_*.npz", "pre_*.npz", "pre_poses.npy"):
                 for f in pdir.glob(stale):
                     f.unlink()
         h9b_peak_file = src/"H9b_source"/"peak.txt"
@@ -510,8 +546,7 @@ def screen_all(screen, pack, entries, log, reuse_controls=None):
                  verified=len(screen.verified),
                  solver_failed=sum(t["solver_failed"] for t in trials.values()),
                  new_confirmed_vs_pre=sum(t["new_confirmed_vs_pre"] for t in trials.values()))
-    passed = (not missing and gates["verified"] == 49 and not gates["fallbacks"]
-              and not gates["solver_failed"] and not gates["new_confirmed_vs_pre"])
+    passed = technical_pass(gates, missing)
     return dict(gates=gates, technical_pass=passed, missing=missing, regressions=regressions,
                 upstream_larger=[k for k,t in trials.items() if t["displacement"]["overall"]["upstream_larger"]],
                 fingerprints=fingerprints, h9b_archive_drift=h9b_drift, owner_review_required=True)
@@ -521,6 +556,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--l7", action="store_true", required=True, help="run isolated Path B screen")
     parser.add_argument("--worker-l7", help=argparse.SUPPRESS)
+    parser.add_argument("--review", action="store_true",
+                        help="After verified geometry, render B2 and run the two isolated B3 comparisons")
     parser.add_argument("--reuse-controls", help="reuse H9b/C4b outputs from an earlier ws5_path_b_* run dir")
     args = parser.parse_args()
     if args.worker_l7:
@@ -559,6 +596,12 @@ def main():
         fp["C4b"], fp["L7"], report["gates"], "review" if report["technical_pass"] else "failed",
         task="WS5 Path B", notes="See screening.json for both controls and visual rechecks")
     print(report["gates"], flush=True)
+    if args.review and report["gates"]["verified"] == 49 and not report["fallbacks"]:
+        # Separate processes keep rendering and upstream diagnostics out of B1 RSS.
+        # A failed RSS gate still fails this command after the diagnostics finish.
+        for script in ("ws5_path_b_views.py", "ws5_path_b_ab.py"):
+            subprocess.run([sys.executable, "-B", "-X", "utf8", str(ROOT/"tools"/script),
+                            str(out)], cwd=ROOT, check=True)
     require(report["technical_pass"], "Path B failed technical gates. See screening.json")
     print("Technical gates passed. Owner visual review required. No promotion.")
 

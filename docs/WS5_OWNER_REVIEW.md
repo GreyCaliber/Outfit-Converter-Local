@@ -67,10 +67,21 @@ Set-Location -LiteralPath 'D:\Modlists\Tools\Outfit Converter'
 $env:DV_ASC_TRIAL = 'C4b'
 $env:OPENBLAS_NUM_THREADS = '1'
 $env:OMP_NUM_THREADS = '1'
-py -3 -B -X utf8 tools\ws5_path_b.py --l7
+py -3 -B -X utf8 tools\ws5_path_b.py --l7 --review --reuse-controls .dv_bench\runs\ws5_path_b_20261226_233556_387_p32332
 ```
 
-The runner prints a unique folder under `.dv_bench/runs/ws5_path_b_*`. It rebuilds H9b from `cdf504a` in isolation, then C4b and L7. MO2 registration is disabled. Fast uses active zaps. Both WW sweeps cover 0 to 1 at 0.1 intervals. The 27 safety poses add exact Winter and Plus, PlusXLOnly and both Tier 3 guards. The older H9b archive lacks per-pose grow and float counts. Fresh comparisons include both.
+The runner prints a unique folder under `.dv_bench/runs/ws5_path_b_*`. The command reuses the previous native controls on the same inputs. Omit `--reuse-controls` and its path if the assets changed. MO2 registration is disabled. Fast uses active zaps. Both WW sweeps cover 0 to 1 at 0.1 intervals. The 27 safety poses add exact Winter and Plus, PlusXLOnly and both Tier 3 guards.
+
+- **B1.** Inspect both cloak trials for `empty_guard_sliders`. Archived authored and C4b blocks are zero for SternumHeight and 7B Lower on both cloaks. The previous failures did not capture final QP fields. The adapter now freezes every empty converter write, retaining existing blocks including authored zeros. The unchanged panel loop checks all remaining fields. Live RSS and peak working set appear in `memory.jsonl` before solve, after return and after collection. The first 27 live samples track body surfaces, followed by two rounds. The strict threshold is 1,500,000,000 bytes. An overrun permits diagnostics to finish and fails acceptance.
+- **B2.** With 49 verified and zero fallbacks, `--review` renders matched images in `views/`. See [the three existing native comparisons](images/ws5-owner-review/README.md#native-geometry-rechecks). Nordic Carved T3 adds BustierXL 0.60, its largest sweep float increase (+798 vs H9b at this pose). Winter exact is also captured.
+- **B3.** A separate `ws5_path_b3_*` run disables Stage 5 on Steel and Nordic T3. First it requires exact serialized parity with the B1 pre-ASC geometry at all 27 guards. Each subsequent arm disables just one upstream option with the smoothing settings fixed at 4/6/0.45. Read `screening.json` for sweep deltas and the signed-gap changes on a common set of vertices. Native review and acceptance remain pending.
+
+**Judge provenance.** `git --no-pager diff -- bench/Metrics.py` was empty. Reconstructing both Fast active fingerprints from the file hashes in `bench/Report.py` gives the following values. Bench and Metrics used LF, Report used CRLF. The additions to Bench include per-pose float and grow. Report changed configuration and engine fingerprinting.
+
+| Judge 1.4 fingerprint | Metrics.py | Bench.py | Report.py |
+|---|---|---|---|
+| fe75057aad9a | 5f4ea6bf9a54 | 0d191c271b77 | f337cb96b26e |
+| e1d88c9e3637 | 5f4ea6bf9a54 | cbcbb8e06d90 | b445eb3b72be |
 
 - Read `screening.json` for gates, per-shape measurements and regression lists. Inspect `comparisons.json` for Fast and sweep triggers against each control. A failed pre-write check logs the shape to `fallbacks.jsonl` and calls C4b. A disk mismatch fails the run. Helpers outside the scored panel retain C4b and are listed separately.
 - `upstream_larger` flags shapes where both P95 and peak H9b → pre-ASC motion exceed pre-ASC → L7 motion. Displacement alone cannot prove separation. Check Steel Winter locally using signed gap changes, inspect Queen Plus 0.70 on the viewer's left using spike IDs on both sides, and compare Blades B1 toward-midline motion with the actual twist. The `rechecks` entries link matched NPZ meshes for H9b, pre-ASC, C4b and L7.
@@ -86,6 +97,25 @@ Run `ws5_path_b_20261227_031906_598_p26420` (`2,046.2s`, reused verified `H9b`/`
 | 22-step Sweep vs H9b | −5,031 | −284 | −22,396 | −1,341 | −4,490 | −6,751 | −2,887 | +12,550 |
 
 `upstream_larger` flagged **`45/47`** verified shapes, and `float_n` jumped **`+12,550`** vs `H9b` (vs `+83` vs `C4b`), reinforcing that chest-cup separation (Steel `float 141 → 178`) originates upstream of Stage 5. Native visual sign-off on the saved `Steel`, `Queen`, and `Blades` `rechecks` NPZs, the 2 `Cloak-upper` `Empty block` fallbacks, and the 1-shape Steel upstream A/B remain open. No promotion or merge is approved.
+
+## Path B1–B3 results
+
+The owner ran B1 `ws5_path_b_20261227_063506_235_p32856` and B3 `ws5_path_b3_20261227_071254_544_p35660`. All 49 L7 shapes verified serialized poses, protected blocks and zero new confirmed clips. Both Cloak-upper shapes excluded 7B Lower and SternumHeight from guard edits and matched C4b delta hashes. No fallbacks or solver failures. The strict memory gate failed after diagnostics completed.
+
+Relative to the 47/49 run, four other Imperial shape hashes changed. T1-strap PlusOnBaphomet@1 gained one body poke (1,208 → 1,209). Sweep deltas are now −1,268 pokes versus C4b and −283 versus H9b. Other aggregate deltas in the table above are unchanged. Regression flags remain 23 Fast and 32 sweep vs C4b, 29 and 42 vs H9b.
+
+Peak working set was 1,637,515,264 bytes. Nordic T3 entered at 1,380 MB live, reached 1,516 MB after surface construction, finished round two at 1,557 MB and returned to 1,362 MB after collection. First budget crossing occurred on Nord Plate B1. Test cache lifetime between independent OSPs before changing solver behavior. The trace alone cannot distinguish retained cache allocations from allocator reuse.
+
+The [native views](images/ws5-owner-review/README.md#native-geometry-rechecks) include Nordic T3. Both B3 baselines exactly reproduced pre-ASC geometry across 27 guards. Each row reports 22-pose deltas against that baseline. The last column tracks mean signed gap above H9b on the same 5% of vertices with the largest baseline gap increases, at Steel Winter exact or Nordic BustierXL 0.60.
+
+| Shape and switch disabled | Float | Confirmed | Poke | Folds | Stretch | Spikes | Mean gap increase (u) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Nordic coarse | 0 | 0 | 0 | 0 | 0 | 0 | 0.645 → 0.645 |
+| Nordic direction | −4,616 | −21 | −6 | +422 | +614 | +106 | 0.645 → 0.366 |
+| Steel coarse | −89 | +7 | −244 | +239 | +294 | +490 | 3.698 → 2.028 |
+| Steel direction | −314 | −92 | +665 | +516 | +295 | +599 | 3.698 → 1.588 |
+
+Keep both switches enabled. These isolated tests do not establish the interaction between switches. No promotion.
 
 ## Local evidence
 

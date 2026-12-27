@@ -49,11 +49,6 @@ def solve(engine, sg, fields, editable, stress, stack, *, judge, panel, pre, aut
     xf = sg.applied_xf
     names = sorted((editable & fields.keys()) - asc.tier3_sliders(stress))
     names = [k for k in names if any(p["weights"].get(k, 0) for p in panel)]
-    retained = [k for k in names
-                if k in authored and np.any(pre[k]) and not np.any(sparse(fields[k][None], xf))]
-    if retained:
-        retained_set = set(retained)
-        names = [k for k in names if k not in retained_set]
     weights = np.array([[p["weights"].get(k, 0.) for k in names] for p in panel])
     u, lift = basis(weights, [k in authored for k in names])
     base = np.stack([fields[k] for k in names])
@@ -151,8 +146,7 @@ def solve(engine, sg, fields, editable, stress, stack, *, judge, panel, pre, aut
     require(max_change <= slider_cap, "Cumulative slider cap exceeded")
     return {**fields, **dict(zip(names, work))}, dict(counts=dict(counts), rank=u.shape[1],
         slider_cap=slider_cap, target_cap=target_cap, max_change=max_change,
-        sliders=names, retained_authored=retained, seconds=time.perf_counter()-start,
-        posed=posed, labels=labels, initial=initial)
+        sliders=names, seconds=time.perf_counter()-start, posed=posed, labels=labels, initial=initial)
 
 def run(path, shape, level):
     constraints = safe.l5_constraints

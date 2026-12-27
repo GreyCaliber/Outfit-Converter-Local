@@ -1,6 +1,6 @@
-# WS5 owner review · 12 matched comparisons
+# WS5 owner review · 12 cached comparisons and 4 native rechecks
 
-Each image shows **H9b, pre-ASC, C4b, L7 and L8** from left to right. The top row shows fit on the reference body. The lower row isolates garment geometry from an oblique angle. Cameras match across variants within each row. The counts and maximum penetration cover the entire garment in that pose, including areas outside the crop.
+Images 01–12 show **H9b, pre-ASC, C4b, L7 and L8** from left to right. The top row shows fit on the reference body. The lower row isolates garment geometry from an oblique angle. Cameras match across variants within each row. The counts and maximum penetration cover the entire garment in that pose, including areas outside the crop.
 
 These are fresh renders from cached review geometry (`ws5_visual_20261226_194153_167560`). The owner's interactive camera positions were not recorded. See [owner selections and review notes](../../WS5_OWNER_REVIEW.md).
 
@@ -79,3 +79,31 @@ Use `NN-garment-pose-view.png`, for example `06-queen-marika-plus-070-comparison
 ![12 · Steel Breastplate · Winter exact. Cached fit and oblique garment comparison of H9b, pre-ASC, C4b, L7 and L8.](12-steel-breastplate-winter-exact-comparison.png)
 
 **Owner selection — No preference.** H9b looks best. Alternatives stand away from the chest, with gaps and sharp protrusions along the lower piece.
+
+## Native geometry rechecks
+
+Images 13–15 use the native arrays from `ws5_path_b_20261227_031906_598_p26420`. The four columns show H9b, pre-ASC, C4b and L7. The bottom row colors each face by the mean change in signed distance at its corners versus H9b. Orange indicates greater separation and blue indicates less. These orthographic views omit game materials, neighboring garments and physics. Owner assessment remains open.
+
+### 13 · Steel breastplate · Winter exact
+
+![Steel Winter exact, native front, side and gap comparison across H9b, pre-ASC, C4b and L7](13-steel-breastplate-winter-exact-native-comparison.png)
+
+The upper gap and sharp lower side silhouette are already visible at pre-ASC. The 95th percentile signed-gap increase is 2.371u from H9b to pre-ASC and 0.024u from pre-ASC to L7.
+
+### 14 · Queen Marika dress · Plus 0.70
+
+![Queen Plus 0.70, native front, side and gap comparison across H9b, pre-ASC, C4b and L7](14-queen-marika-plus-070-native-comparison.png)
+
+The projected labels mark vertices 131, 1630 and 1767. All three have the same positions and spike flags in pre-ASC, C4b and L7. Vertex 131 projects onto the viewer's left edge. A projected marker alone cannot identify the visible spike.
+
+### 15 · Blades B1 · Winter exact
+
+![Blades Winter exact, native front, oblique garment and gap comparison across H9b, pre-ASC, C4b and L7](15-blades-b1-winter-exact-native-comparison.png)
+
+The garment-only oblique row exposes the side straps obscured by the reference body. The maximum inward X movement is 2.424u upstream and 0.734u from pre-ASC to L7. These values measure translation, not twist angles.
+
+### 16 · Nordic Carved T3 · BustierXL 0.60
+
+![Nordic Carved T3 at BustierXL 0.60, native front, side and signed gap across H9b, pre-ASC, C4b and L7](16-nordic-carved-t3-bustierxl-060-native-comparison.png)
+
+Native run `ws5_path_b_20261227_063506_235_p32856`. The gap map shows separation across both lower panels already at pre-ASC. B3 measured a 0.645u mean increase over H9b on the most affected 5% of vertices. Owner assessment remains open.

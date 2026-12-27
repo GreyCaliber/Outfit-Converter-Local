@@ -14,6 +14,44 @@ from tools import ws5_path_b as driver
 
 
 class PathB(unittest.TestCase):
+    def test_empty_writes_retain_both_authored_cases(self):
+        import MorphEngine as m
+        zero = np.zeros((4, 3), np.float32)
+        fields = {"SternumHeight": zero, "7B Lower": zero, "Belly": zero + 1e-7,
+                  "missing": zero, "ok": zero + 1}
+        authored = {"SternumHeight": zero, "7B Lower": zero, "Belly": zero + 2}
+        empty = set()
+        pre = stage.pre_fields(fields, set(fields), {}, None, m, authored, empty=empty)
+        self.assertEqual(empty, {"SternumHeight", "7B Lower", "Belly", "missing"})
+        self.assertEqual(set(pre), set(authored) | {"ok"})
+        for key in authored:
+            np.testing.assert_array_equal(pre[key], authored[key])
+
+    def test_memory_gate_is_strict(self):
+        gates = dict(verified=49, fallbacks=0, new_confirmed_vs_pre=0, solver_failed=0,
+                     peak_bytes=driver.LIMIT-1, l7_peak_bytes=driver.LIMIT-1)
+        self.assertTrue(driver.technical_pass(gates, []))
+        for k in ("peak_bytes", "l7_peak_bytes"):
+            self.assertFalse(driver.technical_pass({**gates, k:driver.LIMIT}, []))
+        self.assertFalse(driver.technical_pass(gates, ["missing"]))
+
+    def test_b3_one_switch_per_arm(self):
+        from tools import ws5_path_b_ab as ab
+        b = SimpleNamespace(
+            Converter=SimpleNamespace(ENABLE_COARSE_STRETCH_FIX=True),
+            MorphEngine=SimpleNamespace(ENABLE_STRESS_DIR_M_SMOOTH=True, STRESS_SMOOTH_HOPS=4,
+                                        STRESS_SMOOTH_ITERS=6, STRESS_SMOOTH_FACTOR=.45),
+            Config=SimpleNamespace(ENABLE_ACTIVE_SET_CLEAR=True, ENABLE_COARSE_STRETCH_FIX=True,
+                                   ENABLE_STRESS_DIR_M_SMOOTH=True))
+        for arm, flags in [("pre",(True,True)), ("direction_off",(True,False)), ("coarse_off",(False,True))]:
+            with ab.switches(b, arm):
+                self.assertFalse(b.Config.ENABLE_ACTIVE_SET_CLEAR)
+                self.assertEqual((b.Converter.ENABLE_COARSE_STRETCH_FIX,
+                                  b.MorphEngine.ENABLE_STRESS_DIR_M_SMOOTH), flags)
+            self.assertTrue(b.Config.ENABLE_ACTIVE_SET_CLEAR)
+            self.assertTrue(b.Converter.ENABLE_COARSE_STRETCH_FIX)
+            self.assertTrue(b.MorphEngine.ENABLE_STRESS_DIR_M_SMOOTH)
+
     def test_native_osd_transform(self):
         import MorphEngine as m
         with patch.object(sys, "path", [str(driver.ROOT / "tools"), *sys.path]):

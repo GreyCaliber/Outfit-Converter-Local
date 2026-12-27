@@ -15,7 +15,7 @@ def displacement(a, b):
     return dict(mean=float(d.mean()), p95=float(np.percentile(d, 95)), max=float(d.max()))
 
 
-def pre_fields(fields, editable, fixed, xf, morph, authored):
+def pre_fields(fields, editable, fixed, xf, morph, authored, *, empty=None):
     # No values from the control's editable output enter the solver.
     result = {k: v for k, v in fixed.items() if k not in editable}
     for k in sorted(editable):
@@ -24,8 +24,12 @@ def pre_fields(fields, editable, fixed, xf, morph, authored):
         if len(idx):
             dense = morph.dense_delta_from_osd_block(len(local), idx, d)
             result[k] = morph.apply_xf_deltas(dense, xf)
-        elif k in authored:
-            result[k] = authored[k]
+        else:
+            # Converter skips this write even when the existing block is all zeros.
+            if empty is not None:
+                empty.add(k)
+            if k in authored:
+                result[k] = authored[k]
     return result
 
 
@@ -36,17 +40,22 @@ def apply(engine, sg, fields, editable, stress, stack, *, judge, panel, fixed, a
     require(judge.cfg["eps"] == .001 and judge.cfg["exclude_overhang"], "Judge configuration")
     require(editable <= fields.keys(), "Missing editable field")
     blocked = qp.asc.tier3_sliders(stress)
-    pre = pre_fields(fields, editable, fixed, sg.applied_xf, morph, authored)
+    empty = set()
+    pre = pre_fields(fields, editable, fixed, sg.applied_xf, morph, authored, empty=empty)
+    writable = editable - empty
+    retained = sorted(empty & authored.keys())
+    if empty:
+        print("Empty pre-ASC writes", sorted(empty), "retained authored", retained, flush=True)
     cap, target = qp.CONFIGS["L7"]
     events = []
     candidate, trial = qp.solve(
-        engine, sg, fields, editable, stress, stack, judge=judge, panel=panel,
+        engine, sg, fields, writable, stress, stack, judge=judge, panel=panel,
         pre=pre, authored=set(authored), constraints=qp.safe.l5_constraints,
         events=events, tie_guard=True, slider_cap=cap, target_cap=target)
     require(candidate.keys() == fields.keys(), "Field inventory changed")
     changed = {k for k in fields if not np.array_equal(candidate[k], fields[k])}
-    require(changed <= editable - blocked, "Protected field edit")
-    decoded, writes = native.materialize(candidate, fields, fields, pre, editable, blocked,
+    require(changed <= writable - blocked, "Protected field edit")
+    decoded, writes = native.materialize(candidate, fields, fields, pre, writable, blocked,
                                          sg.applied_xf, morph, retained_authored=authored)
     require(not writes["tier3_changes_suppressed"], "Tier 3 edit")
     initial, final = trial.pop("initial"), trial.pop("labels")
@@ -55,6 +64,9 @@ def apply(engine, sg, fields, editable, stress, stack, *, judge, panel, fixed, a
     new = int(np.count_nonzero((final == "confirmed") & (initial != "confirmed")))
     counts = trial["counts"]
     trial.update(solved=counts.get("accepted", 0), changed=len(changed), rounds_run=2,
+                 empty_writes=sorted(empty), retained_authored=retained,
+                 empty_guard_sliders=sorted(k for k in empty - blocked
+                                            if any(p["weights"].get(k, 0) for p in panel)),
                  restore_crease=True, tie_guard=True, isolate=True,
                  solver_failed=counts.get("solver_failed", 0), new_confirmed_vs_pre=new,
                  serialized_pose_parity=True, sparse_start_parity=True,
