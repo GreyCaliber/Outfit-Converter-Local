@@ -95,3 +95,27 @@ class PathB(unittest.TestCase):
             data["B", "x", "2"] = "unexpected"
             with self.assertRaisesRegex(ValueError, "Protected OSD"):
                 driver.verify_blocks(None, items, rows, screen)
+
+    def test_check_control_h9b_drift_vs_strict_c4b(self):
+        def make_rows(delta="d0", pen=1, mesh="m0", zap="z0", include_extra=True):
+            rows = []
+            for i in range(49):
+                pose = dict(pose_key="Winter@1", pen_tris=pen if i == 0 else 0)
+                if include_extra:
+                    pose.update(float_n=0, grow=0.0)
+                rows.append(dict(key=f"k{i}", shape=f"S{i}", mesh_hash=mesh,
+                                 delta_hash=delta if i == 0 else "d",
+                                 zap_state=zap, per_pose=[pose]))
+            return rows
+
+        archived = dict(records=make_rows(delta="old", pen=27, include_extra=False))
+        fresh = make_rows(delta="new", pen=28, include_extra=True)
+        with patch.object(driver, "read", return_value=archived):
+            drift = driver.check_control(fresh, "H9b")
+            self.assertEqual(len(drift["delta_hash_diffs"]), 1)
+            self.assertEqual(drift["per_pose_diffs"][0]["chg"], {"pen_tris": [27, 28]})
+            with self.assertRaisesRegex(ValueError, "mesh_hash parity"):
+                driver.check_control(make_rows(mesh="m1"), "H9b")
+            with self.assertRaisesRegex(ValueError, "delta_hash parity"):
+                driver.check_control(fresh, "C4b")
+

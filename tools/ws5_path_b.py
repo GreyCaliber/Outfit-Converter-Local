@@ -314,15 +314,37 @@ def check_control(rows, variant):
     expected = {r["key"]: r for r in read(archive)["records"]}
     require(len(rows) == len(expected) == 49 and {r["key"] for r in rows} == expected.keys(),
             "Control coverage " + variant)
+    if variant != "H9b":
+        for row in rows:
+            verify(row, expected[row["key"]])
+        return None
+    # H9b (cdf504a) predates the determinism fix and Judge fe7505 -> e1d88c.
+    # Enforce geometry/input/pose coverage strictly and record scoring/delta drift.
+    delta_diffs, pose_diffs = [], []
     for row in rows:
         ref = expected[row["key"]]
-        if variant == "H9b":
-            # The archived Fast schema predates two per-pose columns. Keep both
-            # in the fresh comparisons and check every archived value exactly.
-            row = dict(row, per_pose=[{k: v for k, v in pose.items()
-                                       if k not in {"float_n", "grow"} or k in ref["per_pose"][0]}
-                                      for pose in row["per_pose"]])
-        verify(row, ref)
+        for k in ("key", "mesh_hash", "zap_state"):
+            require(row[k] == ref[k], f"{ref['shape']} failed {k} parity")
+        require([p["pose_key"] for p in row["per_pose"]] ==
+                [p["pose_key"] for p in ref["per_pose"]],
+                f"{ref['shape']} failed pose_key parity")
+        if row["delta_hash"] != ref["delta_hash"]:
+            delta_diffs.append(dict(key=row["key"], shape=ref["shape"],
+                                    archive=ref["delta_hash"], fresh=row["delta_hash"]))
+        for cur_p, ref_p in zip(row["per_pose"], ref["per_pose"]):
+            # The archived Fast schema predates float_n and grow.
+            chg = {k: [ref_p[k], cur_p[k]] for k in ref_p
+                   if k in cur_p and cur_p[k] != ref_p[k]}
+            miss = sorted(ref_p.keys() - cur_p.keys())
+            extra = sorted(cur_p.keys() - ref_p.keys() - {"float_n", "grow"})
+            if chg or miss or extra:
+                pose_diffs.append(dict(key=row["key"], shape=ref["shape"],
+                                       pose_key=ref_p["pose_key"],
+                                       chg=chg, miss=miss, extra=extra))
+    drift = dict(archive=ARCHIVES[variant], delta_hash_diffs=delta_diffs, per_pose_diffs=pose_diffs)
+    print(f"H9b archive drift vs {ARCHIVES[variant]}: "
+          f"delta={len(delta_diffs)} per_pose={len(pose_diffs)}", flush=True)
+    return drift
 
 
 def verify_blocks(b, items, rows, screen):
@@ -349,7 +371,7 @@ def screen_all(screen, pack, entries, log):
     b, out = screen.b, screen.out
     historical_engine(out/"H9b_source")
     bases = b._resolve_sweep_bases("BustierXL,PlusOnBaphomet")
-    cards, sweeps, fingerprints = {}, {}, {}
+    cards, sweeps, fingerprints, h9b_drift = {}, {}, {}, None
     for variant in ("H9b", "C4b", "L7"):
         screen.current = variant
         items = (screen.run_l7(entries) if variant == "L7" else convert(b, out, entries, variant))
@@ -357,7 +379,9 @@ def screen_all(screen, pack, entries, log):
         cards[variant], fingerprints[variant] = rows, fp
         save(out/variant/"scorecard.json", dict(records=rows, fingerprint=fp, extra=dict(mode="fast")))
         if variant != "L7":
-            check_control(rows, variant)
+            drift = check_control(rows, variant)
+            if variant == "H9b":
+                h9b_drift = drift
         else:
             require(len(rows) == 49, "L7 coverage")
         if variant != "H9b":
@@ -397,7 +421,7 @@ def screen_all(screen, pack, entries, log):
               and not gates["solver_failed"] and not gates["new_confirmed_vs_pre"])
     return dict(gates=gates, technical_pass=passed, missing=missing, regressions=regressions,
                 upstream_larger=[k for k,t in trials.items() if t["displacement"]["overall"]["upstream_larger"]],
-                fingerprints=fingerprints, owner_review_required=True)
+                fingerprints=fingerprints, h9b_archive_drift=h9b_drift, owner_review_required=True)
 
 
 def main():
