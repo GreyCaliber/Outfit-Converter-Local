@@ -110,7 +110,7 @@ export const CeilingAndToolsTab: React.FC<{ mode: 'ceiling' | 'tools' | 'experim
   const [xmlParsed, setXmlParsed] = useState<Record<string, unknown> | null>(null);
 
   const [cfgOverrides, setCfgOverrides] = useState({
-    ENABLE_COARSE_STRETCH_FIX: false,
+    ENABLE_COARSE_STRETCH_FIX: true,
     PENETRATION_MARGIN: 0.46,
     SINGLE_SLIDER_MARGIN: 0.06,
     STRETCH_LIMIT_RATIO: 1.8,

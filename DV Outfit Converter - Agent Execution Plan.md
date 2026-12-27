@@ -37,8 +37,7 @@ Audience: AI agent · Owner: human maintainer. Checkpoint: [AGENT_HANDOFF.md](AG
 ### WS5. Constrained-Solve Prototype (`SolverV2.py`, planned `SOLVER_V2 = False`) (IN PROGRESS)
 - **Stage A1:** Isolated `SolverV2.py` multi-pose QP projection with editable masks, `<=2u` norm caps, tucked rule, deterministic bounded sweeps (synthetic checks pass; not asset validation).
 - **Stage A2 (active):** Six `f77997` replay caches verified. `P18j` proved downstream clearance (`27/27` native shadow, PlusOn fixed; Winter inherited H9b stretch). See [AGENT_HANDOFF.md](AGENT_HANDOFF.md) for current metrics.
-- **Current checkpoint (2026-12-21):** `gorget_seedless_trim` is the verified seedless Gorget benchmark (`0` contact/spikes on 27 native guards & 87 cached poses, `3.999902u`; visible Winter lower-left tip point + rippling remain). Exp A (`gorget_active_clearance`) closed (`0/2/0`, `4.000039u`, `10` spk vs H9b). Cloak-main `cloak_source_recovery` deferred (`165/678/0`, `4.001243u`; `132` locked + `12` unsupported non-floor pen tris). Travel reference split approved (replacement limits await paired canary calibration). **H9b stays in production.**
-- **Nonlinear rewrite approved.** Experiment B failed the cached screen. Keep H9b in production. Sol implements the synthetic prototype and tests. Astra reviews them before asset integration. See the [post-B review and Sol assignment](docs/WS5_RETARGETING_PLAN.md#post-b-review-and-decision).
+- **Current checkpoint (2026-12-27):** **L7** (opt-in Path B1 `ws5_path_b_20261227_063506_235_p32856`, `49/49` verified, `0` fallbacks, `0` new confirmed clips; peak RSS `1,637.5 MB` > `1.5 GB` gate) is the working experimental baseline with **C4b** kept as comparator; **H9b** stays in production and **Judge `1.4`** stays frozen. See [AGENT_HANDOFF.md](AGENT_HANDOFF.md) and [owner review](docs/WS5_OWNER_REVIEW.md). *(Historical 2026-12-21 note: `gorget_seedless_trim`, Exp A closed, Exp B rejected — see [WS5_EXPERIMENT_HISTORY.md](docs/WS5_EXPERIMENT_HISTORY.md).)*
 
 #### Remaining WS5 stages
 | Stage | Status / Deliverable |
@@ -56,10 +55,10 @@ Audience: AI agent · Owner: human maintainer. Checkpoint: [AGENT_HANDOFF.md](AG
 ### WS6. Housekeeping (Separate Low-Risk PRs, Golden-Identical)
 1. Move Python from `AblatePack.bat` to `tools\ablate.py` (fix stale labels).
 2. Add rolling `.dv_bench\status.md` auto-updated by `Bench.py`/`Report.py`.
-3. Fix `Common.clean_path_arg` for drive roots (`D:\`).
+3. ~~Fix `Common.clean_path_arg` for drive roots (`D:\`).~~ *(done — verified by `tests/test_common.py`)*
 4. Add gitignored `Config_local.py` for machine paths; strip absolute paths from `Config.py`.
-5. Default `DEBUG_SPIKE_DIAG = False`.
-6. Verify `.gitignore` covers `.dv_bench/ablate_latest.txt` and narrows `*.obj` if needed.
+5. Default `DEBUG_SPIKE_DIAG = False` *(currently `True` with compact 1-line summary)*.
+6. `.gitignore` already covers `.dv_bench/ablate_latest.txt` and `*.obj`; narrow `*.obj` only if needed.
 7. Profile with stress ON in `DV Tools.bat` mode 3.
 8. `Readme.md` sync (done; golden check still required for code changes).
 

@@ -40,7 +40,7 @@ export const DEFAULT_CONFIG = {
   DEBUG_CLIP_DIAG: false,
   DEBUG_SPIKE_DIAG: true,
   STRETCH_LIMIT_RATIO: 1.8,
-  ENABLE_COARSE_STRETCH_FIX: false,
+  ENABLE_COARSE_STRETCH_FIX: true,
   SPLIT_UNBACKED_OSD_CHAINS: true,
   WORKER_CACHE_MAX_SHAPES: 48,
   AUTO_ENABLE_IN_MO2: true,
@@ -51,11 +51,17 @@ export const DEFAULT_CONFIG = {
   PENETRATION_MARGIN: 0.46,
   SINGLE_SLIDER_MARGIN: 0.06,
   KNOT_MAX_FORWARD: 4.0,
-  STRESS_SMOOTH_HOPS: 3,
-  STRESS_SMOOTH_ITERS: 3,
-  STRESS_SMOOTH_FACTOR: 0.35,
+  STRESS_SMOOTH_HOPS: 4,
+  STRESS_SMOOTH_ITERS: 6,
+  STRESS_SMOOTH_FACTOR: 0.45,
   STRESS_FEATHER_HOPS: 2,
   STRESS_FEATHER_ITERS: 2,
+  ENABLE_STRESS_DIR_M_SMOOTH: true,
+  ENABLE_DIR_M_MAG_CAP: false,
+  ENABLE_COARSE_PASS_C_NORMAL_PROJ: false,
+  ENABLE_ACTIVE_SET_CLEAR: true,
+  ACTIVE_SET_CLEAR_MAX_ROUNDS: 2,
+  ACTIVE_SET_TRIAL: 'C4b' as 'C4b' | 'C4c' | 'C4d',
   NORMAL_ALIGNMENT_THRESHOLD: 0.25,
   FWD_DIR_HORIZONTAL_ONLY: false,
   CONSISTENT_REST_NORMALS: false,
@@ -213,9 +219,39 @@ export function classifySlider(name: string): {
   };
 }
 
+function pyJsonNumber(val: number, forceFloat = false): string {
+  if (forceFloat && Number.isInteger(val)) return `${val}.0`;
+  return String(val);
+}
+
+function pyJsonDumpsSorted(obj: Record<string, string | number | boolean | number[]>): string {
+  const keys = Object.keys(obj).sort();
+  const parts = keys.map((key) => {
+    const val = obj[key];
+    let encoded: string;
+    if (Array.isArray(val)) {
+      encoded = `[${val.map((item, idx) => pyJsonNumber(item, idx === 2)).join(', ')}]`;
+    } else if (typeof val === 'number') {
+      const floatKeys = new Set([
+        'charm_max_extent',
+        'knot_max_forward',
+        'normal_threshold',
+        'penetration_margin',
+        'single_slider_margin',
+        'stretch_limit_ratio',
+      ]);
+      encoded = pyJsonNumber(val, floatKeys.has(key));
+    } else {
+      encoded = JSON.stringify(val);
+    }
+    return `${JSON.stringify(key)}: ${encoded}`;
+  });
+  return `{${parts.join(', ')}}`;
+}
+
 export function computeConfigHash(overrides: Partial<typeof DEFAULT_CONFIG> = {}): string {
   const cfg = { ...DEFAULT_CONFIG, ...overrides };
-  const payload = {
+  const payload: Record<string, string | number | boolean | number[]> = {
     engine_version: cfg.ENGINE_VERSION,
     patch_existing: cfg.PATCH_EXISTING_SLIDERS,
     enable_stress: cfg.ENABLE_STRESS_POSE_CALIBRATION,
@@ -239,7 +275,16 @@ export function computeConfigHash(overrides: Partial<typeof DEFAULT_CONFIG> = {}
     fwd_horiz: cfg.FWD_DIR_HORIZONTAL_ONLY,
     consistent_normals: cfg.CONSISTENT_REST_NORMALS,
   };
-  return crypto.createHash('sha256').update(JSON.stringify(payload)).digest('hex').slice(0, 12);
+  if (cfg.ENABLE_STRESS_DIR_M_SMOOTH) payload.enable_stress_dir_m_smooth = true;
+  if (cfg.ENABLE_DIR_M_MAG_CAP) payload.enable_dir_m_mag_cap = true;
+  if (cfg.ENABLE_COARSE_PASS_C_NORMAL_PROJ) payload.enable_coarse_pass_c_normal_proj = true;
+  if (cfg.ENABLE_ACTIVE_SET_CLEAR) {
+    payload.enable_active_set_clear = true;
+    if (cfg.ACTIVE_SET_TRIAL !== 'C4b') payload.active_set_trial = cfg.ACTIVE_SET_TRIAL;
+    const ascMr = Math.trunc(cfg.ACTIVE_SET_CLEAR_MAX_ROUNDS);
+    if (ascMr !== 2) payload.active_set_clear_max_rounds = ascMr;
+  }
+  return crypto.createHash('sha256').update(pyJsonDumpsSorted(payload), 'utf8').digest('hex').slice(0, 12);
 }
 
 export const APPLIED_SPIKE_FIXES = [
