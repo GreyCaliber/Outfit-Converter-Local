@@ -1,13 +1,13 @@
 # DV Outfit Converter --- SolverV2 Technical Specification
 
-**Status:** Historical WS5 design specification. H9b remains in production. The current investigation starts with the original morph engine's single-slider corrections. See the [Gemini brief](docs/GEMINI_WS5.md).\
+**Status:** Historical WS5 design specification (archived). H9b remains in production. The current investigation starts with the original morph engine's single-slider corrections. See the [Gemini brief](../GEMINI_WS5.md).\
 **Scope:** Additive, flag-gated prototype\
 **Primary implementation target:** `SolverV2.py`\
 **Integration point:** `Converter.py`\
 **Planned default:** `Config.SOLVER_V2 = False` (production flag/integration not adopted)
 
 For the current implementation and results, see
-[AGENT_HANDOFF.md](AGENT_HANDOFF.md), the [execution plan](DV%20Outfit%20Converter%20-%20Agent%20Execution%20Plan.md) and the [WS5 experiment history](docs/WS5_EXPERIMENT_HISTORY.md). This document records the original design target.
+[AGENT_HANDOFF.md](../../AGENT_HANDOFF.md), the [execution plan](../../DV%20Outfit%20Converter%20-%20Agent%20Execution%20Plan.md) and the [WS5 experiment history](../WS5_EXPERIMENT_HISTORY.md). This document records the original design target.
 
 ------------------------------------------------------------------------
 
@@ -610,7 +610,7 @@ This specification is based on:
 -   `DV Outfit Converter - Agent Execution Plan.md`, especially the
     code-edit protocol, locked owner decisions, WS3, WS4, WS5, canary
     list, decision gate, and experiment logging requirements.
--   `DV_Outfit_Converter_Architecture_Analysis.md`, especially the
+-   `docs/archive/DV_Outfit_Converter_Architecture_Analysis.md`, especially the
     existing-slider strategy, multi-pose evaluation, preservation
     objectives, and stated distinction between implemented functionality
     and proposals.

@@ -644,7 +644,7 @@ Only `PlusOnBaphomet@1` exceeded 4u and had contact. Five individual sliders reg
 
 #### Post-B review and decision
 
-**Experiment B closed.** The [recorded run](WS5_EXPERIMENT_HISTORY.md#experiment-b-gorget-surface-restoration) reproduced the trim control. The decoded proposal moved 1.986487u peak from trim at `BustierXL@1`. Its measured objective increased 32.5×. Preserve the [archived specification](WS5_EXPERIMENT_B.md) and rejected evidence.
+**Experiment B closed.** The [recorded run](WS5_EXPERIMENT_HISTORY.md#experiment-b-gorget-surface-restoration) reproduced the trim control. The decoded proposal moved 1.986487u peak from trim at `BustierXL@1`. Its measured objective increased 32.5×. Preserve the [archived specification](archive/WS5_EXPERIMENT_B.md) and rejected evidence.
 
 **Design finding.** In `ws5_gorget_restoration.py`, `evaluate_energy` starts with zero coefficient and slider displacement, and clean faces begin at their own reference. Those penalties have zero first derivative there, up to numerical error. The single call to `solve_step` uses only the gradient at that point. The ±0.03 bound applies per coefficient, and stacked pose motion can be much larger. The exact decoded checks caught the overshoot. This result rejects the single full linear step. The feasibility of a curvature-aware solve remains open.
 

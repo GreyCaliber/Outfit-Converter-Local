@@ -1,7 +1,7 @@
 # WS5 Experiment B — Gorget implementation checklist for Sol
 
-**Closed. Cached proposal rejected.** See the [recorded run](WS5_EXPERIMENT_HISTORY.md#experiment-b-gorget-surface-restoration). The checklist below documents the implemented trial. Follow the root AGENTS.md reading order, then the
-[active decision](WS5_RETARGETING_PLAN.md#active-clearance-control-and-approved-travel-reference).
+**Closed. Cached proposal rejected.** See the [recorded run](../WS5_EXPERIMENT_HISTORY.md#experiment-b-gorget-surface-restoration). The checklist below documents the implemented trial. Follow the root AGENTS.md reading order, then the
+[active decision](../WS5_RETARGETING_PLAN.md#active-clearance-control-and-approved-travel-reference).
 Work on `ws5/solver-v2-prototype`. Deliver code, synthetic tests and an owner command.
 Stop before asset execution. The owner runs the Windows/MO2 screen and preview.
 

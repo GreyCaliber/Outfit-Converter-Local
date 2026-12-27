@@ -2803,7 +2803,7 @@ python -X utf8 tools/ws5_feather_mode_screen.py "$root/ws5_probe_20261220_052814
 - All 162 archived control snapshots matched exactly with the historical insertion order for Judge inputs. ASC used current sorted summation. Independently rescored Steel with sorted summation at exact Winter, exact Plus and Plus ramp 0.6 and 1.0, confirming the poke deltas below. Fixed and Tier 3 fields stayed byte-identical.
 - C4b to C4c across these 162 shape/pose pairs gave confirmed 2,989 → 2,992, poke 3,710 → 3,857, float 6,040 → 6,028, spikes 2,966 → 2,958, folds 9,799 → 9,745, crush 1,019 → 1,030. These are occurrences across poses. Poke rose on 31 pairs and fell on 14. Steel alone rose 3,059 → 3,206 (22/27 poses worse), including exact Winter 49 → 52, exact Plus 154 → 176, Plus ramp 0.6 98 → 125 and 1.0 184 → 205. Cloak-main −2 and T4 +2 canceled out. The 0.10 cap carried a marginal cost on 41/255 Steel and 26/328 T4 Plus bounds before backtracking. This does not establish that relaxing it would help.
 - C4d matched C4c byte-for-byte on materialized fields for all six. A separate archived geometry check found 7 centroid-only nearest-face disagreements in 230,391 queries, none crossing −0.05. C4d matched Judge 1.4's nearest faces throughout. Summed ASC times were 7.10 / 10.30 / 13.42 s for b/c/d with concurrent shapes. Both increases exceed 10% in this screen. Native timing remains open.
-- Keep C4b. Use the owner commands in [the handoff](../AGENT_HANDOFF.md#4-next-queue--quick-commands) for current 49-shape comparisons and the separate T1-strap audit before deciding on adoption or a rewrite.
+- Keep C4b. Use [the archived C4b/C4c/C4d reproduction commands](#c4bc4cc4d-reproduction-commands) (originally in `AGENT_HANDOFF.md`) for historical 49-shape comparisons and the separate T1-strap audit.
 
 ### Native C4b, C4c, C4d and T1-strap (2026-12-25)
 
@@ -2819,6 +2819,41 @@ Owner fast:active, 49 matched shapes, eng 659aa8, in 1170d2, Judge 1.4 e1d88c. A
 - C4b → C4c → C4d Plus confirmed 1729 → 1620 → 1618, poke 6002 → 5957 → 5954, float 3227 → 3217 → 3216, smear 6060 → 6414 → 6416. Winter confirmed 982 → 1030 → 1030, poke 3100 → 3181 → 3193. Blades B1 contributed +43 Winter confirmed and −45 Plus confirmed. Imperial Light B1-crotch added 49 Plus and 35 Winter pokes in C4c. The cap had marginal cost on 12,499/115,615 C4c rows across all 227 logged entries before backtracking. No causal attribution from these counters.
 - Audit ws5_bone_bind_20261225_222420 identified 8/91 below 0.60 overlap (14, 15, 22, 23, 62, 63, 70, 72). All eight are breast-dominant garment vertices on spine-dominant body triangles. The old rule tests the opposite direction. Direct rest audit only. Plus pokes held at 1166 on all three trials.
 - Retain C4b. First isolate the strap response to Canary #3 smoothing on the current control and localize the poke witnesses relative to the eight vertices. Keep protected fields and per-shape fallback. No global cap relaxation, rebinding or adoption from this screen.
+
+#### C4b/C4c/C4d reproduction commands
+
+Archived verbatim from `AGENT_HANDOFF.md` (`HEAD`). Reproduction only — no repeat needed.
+
+```powershell
+function Invoke-AscTrial([string]$Trial, [string]$Against) {
+    $prior = $env:DV_ASC_TRIAL
+    try {
+        $env:DV_ASC_TRIAL = $Trial
+        py -3 -X utf8 bench\Bench.py run --mode fast --zaps active --keep-converted | Select-String 'Bench run |Batch [0-9]|Saved run to|fallback|Kept converted|WARNING|ERROR' | Out-Host
+        if ($LASTEXITCODE -ne 0) { throw "Failed $Trial" }
+        $run = Get-Content .dv_bench\runs\latest.json -Raw -Encoding utf8 | ConvertFrom-Json
+        $id = $run.extra.run_id
+        $out = ".dv_bench\runs\$id\compare_$Trial.json"
+        py -3 -X utf8 bench\Bench.py compare $Against $id --json $out | Select-String '^Grouped:|^Totals:|WARNING' | Out-Host
+        if (-not (Test-Path -LiteralPath $out)) { throw "Missing comparison for $Trial" }
+        $comparison = Get-Content -LiteralPath $out -Raw -Encoding utf8 | ConvertFrom-Json
+        if ($comparison.matched -ne 49 -or $comparison.non_comparable -or ($Trial -eq 'C4b' -and $comparison.same -ne 49)) { throw "Inspect $out" }
+        if ($Trial -eq 'C4b') {
+            $locked = Get-Content ".dv_bench\runs\$Against\scorecard.json" -Raw -Encoding utf8 | ConvertFrom-Json
+            if (Compare-Object $locked.records $run.records -Property key,mesh_hash,delta_hash -CaseSensitive) { throw "C4b output changed. Inspect $out" }
+        }
+        return $id
+    } finally { $env:DV_ASC_TRIAL = $prior }
+}
+& {
+    $b = Invoke-AscTrial C4b 20261225_184826_288_p24356
+    $c = Invoke-AscTrial C4c $b
+    $d = Invoke-AscTrial C4d $c
+    py -3 -X utf8 tools\ws5_bone_binding_diag.py --osp 'D:\Modlists\JOJ\mods\TEWOBA Replacer (3BA)\CalienteTools\BodySlide\SliderSets\Bikini Rep-Imp Light(3BA).osp' --shape T1-strap
+}
+```
+
+C4c uses pose tags for eligibility while keeping protected deltas fixed. Compare per-pose Plus confirmed, poke, float and grow in `scorecard.json`. `limiting` counts active outward bounds with a nonzero objective cost before backtracking, not rejected edits. C4d adds vertex-incident triangles to the same solve. The strap check reports named-bone overlap before any proposed rebinding.
 
 ### Imperial Light T1-strap (2026-12-25)
 
