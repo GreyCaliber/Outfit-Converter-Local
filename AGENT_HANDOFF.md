@@ -57,7 +57,7 @@ Pass `--verify-zaps` on cached runs. Legacy `20261218`/`20261219` capture IDs ar
 
 - B1 `ws5_path_b_20261227_063506_235_p32856` verified all 49 disk pose and protected-block checks, zero fallbacks, solver failures and new confirmed clips. Both cloaks excluded SternumHeight and 7B Lower. Peak RSS 1,637,515,264 bytes exceeds the strict 1.5 GB gate. The final exception followed successful B2 and B3 output.
 - B3 `ws5_path_b3_20261227_071254_544_p35660` verified baseline parity on both shapes. Keep both upstream switches on. Disabling direction smoothing reduces float but raises folds, stretched edges and spikes. Coarse-off leaves Nordic unchanged and degrades Steel geometry.
-- **F1 fit screen completed, memory work parked.** See [cached F1 results](docs/WS5_EXPERIMENT_HISTORY.md#f1-local-fit-preservation). Reject global application. Steel gained 211 sweep pokes and 25 spikes. Nordic T3 reduced float by 461 and spikes by two, but introduced five new confirmed vertex-pose pairs versus frozen L7 across 27 guards. Investigate those five before considering a follow-up. No promotion.
+- **Fit investigation closed for now, memory work parked.** [Nordic witnesses and Steel panel check](docs/WS5_EXPERIMENT_HISTORY.md#f1-witnesses-and-steel-panel-check). No Nordic border failures. Four distance ties and one shallow BVore threshold crossing explain all five. Hold F1. Steel Winter's isolated 0.25u panel shift gained little and failed the no-new-clip criterion. Return to the pack-wide L7 review with promotion still on hold.
 
 See the [12 cached and four native comparisons](docs/images/ws5-owner-review/README.md). Follow the [labeling convention](docs/images/ws5-owner-review/README.md#labeling-future-images) for future images.
 

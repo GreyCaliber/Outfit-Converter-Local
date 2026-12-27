@@ -3049,6 +3049,22 @@ Only the final feathering pass of ordinary stacked calibration was adjusted. F1 
 
 On the fixed 5% of vertices selected by B3, mean gap above H9b fell 3.692 → 3.244u for Steel Winter and 0.640 → 0.590u for Nordic BustierXL 0.60. Across 27 poses, Steel added 118 and removed 81 confirmed vertex-pose pairs. Nordic added five and removed 15, with zero new spikes and two removed. L7 itself had zero solver failures and zero new confirmed pairs against each candidate's own pre-ASC start. Reject global F1 and hold Nordic for attribution. Memory remains parked.
 
+### F1 witnesses and Steel panel check
+
+Offline analysis `.dv_bench/runs/ws5_f1_witness_1798376545088` used the frozen B1 outputs and cached F1 replay. Reproduced Nordic F1 call logs, L7 pose hash for the control, solver counts and all 27 confirmed counts for each of the four stages. Compared with frozen L7, F1 plus L7 introduced five confirmed vertex-pose pairs and removed 15. All five new cases were already present before Stage 5. Each was a six-neighbor interior vertex with no boundary neighbor. None of the incident edge midpoint or centroid samples had a confirmed hit with all sampled corners clear.
+
+| Nordic pose | Vertex | Frozen L7 → F1 plus L7 signed distance (u) | Cause |
+|---|---:|---:|---|
+| BustierXL 0.80 | 4854 | −1.9201 → −1.8991 | Suspect lost distance tie |
+| BustierXL 0.80 | 4855 | −1.8840 → −1.8630 | Suspect lost distance tie |
+| Plus 0.60 | 3738 | −1.5389 → −1.5301 | Suspect lost distance tie |
+| Plus 0.70 | 4853 | −1.7068 → −1.6764 | Suspect lost distance tie |
+| BVore | 1093 | −0.000666 → −0.003917 | Clear crossed −0.001 |
+
+The four formerly suspect vertices moved shallower. Their positive witnesses remained positive and in the candidate set but fell outside the tie limit. The BVore vertex and all its immediate neighbors received zero direct F1 trims. Nordic BustierXL 0.60 pre-ASC signed gap increases versus H9b had median 0.289u and P95 0.474u. Steel Winter had P95 2.371u. These are whole-garment differences at the selected poses, not physical gap measurements over the entire sweep.
+
+Steel Winter read-only check on the posed L7 mesh moved the front shell 0.25u toward −Y for Y ≥ 12, tapering with smoothstep from 0 to 12. 166 vertices received full translation and 77 partial. Compared to L7, the mean gap increase on B3's fixed worst 5% fell 3.692 → 3.630u. Float 178 → 176, spikes 89 → 88, confirmed 24 → 25, folds 59 → 61, body poke 63 → 63. Vertex 233 moved from overhang to confirmed while shallower (−0.763 → −0.705u). Triangle separating-axis tests at both endpoints found 686 → 689 intersecting garment/body pairs, 19 gained and 16 removed, with the same 132 garment faces involved. This one posed-mesh test does not certify continuous motion, other poses or slider feasibility. Reject this shift. No solver or Judge changes.
+
 
 
 
