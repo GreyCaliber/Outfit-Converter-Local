@@ -367,7 +367,7 @@ export const WORKSTREAMS = [
     title: 'Joint QP & Stage 5 Upgrade',
     status: 'in_progress',
     artifact: 'ws5/solver-v2-prototype (L7)',
-    notes: 'L0–L8 complete on B1; 5-shape cached screen (12/12 safe) and 12-stage owner visual review done. Next: Path B native 49-shape L7 run.',
+    notes: 'L0–L8, 5-shape screen (12/12 safe), and 12-stage review done. Path B opt-in L7 runner implemented (436 tests, 135 cached guards); native 49-shape run pending.',
   },
   {
     id: 'WS6',
@@ -448,8 +448,8 @@ export const PROJECT_STEPS: ProjectStep[] = [
     phase: 'Next Step',
     title: 'Path B: Opt-In L7 Stage 5 (49-Shape Native)',
     status: 'active',
-    outcome: 'Ready to implement & test on Windows',
-    detail: 'Add non-identity applied_xf transform support to the QP runner, wire L7 as an opt-in Stage 5 replacement (default off), and run the 49-shape native + sweep benchmark vs H9b and C4b (< 1.5 GB RSS, 0 fallbacks, 0 solver failures).',
+    outcome: 'Implemented · 436 tests · 135/135 cached guards',
+    detail: 'Opt-in L7 Stage 5 runner (ws5_l7.py / ws5_path_b.py) and non-identity applied_xf OSD handling are complete and fail-closed to C4b. Ready for the 49-shape native + sweep run on Windows (< 1.5 GB RSS, 0 fallbacks, 0 solver failures, 0 new clips).',
   },
   {
     id: 'fit-pres',
