@@ -3088,3 +3088,55 @@ The [four-view owner review](WS5_OWNER_REVIEW.md#experimental-baseline-decision)
 
 
 
+
+### Imperial Light attachment screen (2026-12-27)
+
+**Decision.** Keep L7 experimental and H9b in production. The owner prioritizes visible spikes and distortion. The zero-slider reference (`BodySlide_dybGZeTEIf.png`) shows a straight front span joining two round fittings. Preserve that design when judging corners and side gaps. The installed DV Bench Preview and archived L7 use different morphs.
+
+**Preview evidence.** Live DV Bench Preview, Imperial Light, Fix Clipping off. At WinterOnBustier 1.00×, the band already appeared angular at preview weight 51. At 100, reducing Silly Huge 345→95 or Size 414→165 shrank the band but left angular corners. Moving Smaller 1 −440→0 or Push Together −276→0 exposed collar clipping. Plus 1.00× fit the sides more closely. Restored original controls without building or saving. Local read-only measurements in `ws5_dv_strap_sliders_1798381432602` put vertices 20/68 at 15.25/14.87u signed separation on Winter 1.00× vs 2.98/2.75u on Plus 1.00×. The installed preview showed no proper strap/fitting crossings at either tested Winter endpoint. This observation does not transfer to L7.
+
+**Method.** [Offline diagnostic](../tools/ws5_attachment.py) reads both shapes from B1 `ws5_path_b_20261227_063506_235_p32856` and the archived P0 reference. Both sets of decoded fields and all 27 control positions must match their stored hashes. Require active meshes, all 27 strap confirmed masks and the 22-step strap sweep counts to match. Track 76 unique-edge/triangle crossings in both directions at rest by interpolating the same material points on each posed mesh. These are samples, not 76 physical fasteners. A crossing alone cannot prove an intact join. Sliding can be intentional. Coplanar and boundary contacts are excluded.
+
+**A1.** Fit a single Winter displacement direction on eligible existing strap rows touching original crossings, damp adjacent displacement differences and keep fittings fixed. Linear programming maximizes Winter response while holding the bases, Plus and diagnostic poses other than Winter exact fixed before encoding. Use ±0.15 per component relative to L7 and 3u peak / 0.75u RMS relative to L7 for this screen only. Preserve fixed fields, protected Tier 3 sliders, coupled offsets, locks and midline freezes. Use sparse float32 materialization and independent Judge 1.4 scoring. Initial `1798381853649147600` stopped on engine dispatch. `1798381861180188500` had no pose flags. With individual slider checks, `ws5_attachment_1798381916402104600` rejected two of 51 edited sliders. SSBBW UltKir body gained one stretched edge and increased peak stretch 9.225→9.319. SSBBW2 body increased peak stretch 8.313→8.411.
+
+**A2.** Freeze all regressing individual fields and refit. `ws5_attachment_1798381955727965300` used the old A1 row label for the candidate. Corrected repeat `ws5_attachment_1798382021719184600` and final `ws5_attachment_1798382089157106400` matched all numeric pose rows. The final repeat adds attribution. 49 fields changed, maximum travel 0.3451u rounded up, held poses drifted at most 0.0000153u. Zero flags under the implemented 27-pose and single-slider checks. This was a one-shape archive screen without a new conversion, BodySlide candidate review, or game test.
+
+| L7 → A2 | RMS separation (u) | Peak separation (u) | Spike occurrences |
+|---|---:|---:|---:|
+| Full Winter | 6.167 → 5.911 | 9.505 → 9.249 | 42 → 41 |
+| Winter exact | 5.034 → 4.855 | 7.753 → 7.574 | 36 → 36 |
+| Full Plus | 4.551 → 4.551 | 7.317 → 7.317 | 33 → 33 |
+| Plus exact | 3.753 → 3.753 | 5.954 → 5.954 | 20 → 20 |
+
+Sweep spike occurrences 389→388. Confirmed 59, body poke 9,426, folds 57, crush 16, stretched edges 1,332, smear 611 and float 541 stayed level. At full Winter L7 still had six proper crossings per fitting. A2 had eight and six. This is insufficient evidence of visible improvement.
+
+**Limit and next test.** At a rest crossing with movable strap interpolation weight m, movement of the strap sample is bounded by 3m when each movable vertex travels at most 3u. For fixed fittings the residual is at least max(0, initial distance − 3m). In this screen all 76 full-Winter samples have a positive bound, worst 7.239u, RMS floor 3.846u. Full Plus has 66, worst 5.149u. This rules out exact restoration under these constraints only. The original fields alone yield 2.673u RMS Winter and 1.441u Plus but lack generated sliders. Full Winter L7 signed projection onto the mismatch is dominated by Breasts (+3.389u), BreastsNewSH (+1.431u), DoubleMelon (+0.929u). Full Plus is led by SSBBW UltKir body (+2.228u). Attribution does not establish a safe edit. Trace the two pieces together at conform, stretch limiting, stress and recalibration before choosing an upstream correction. Avoid a blanket shrink or increasing the cap.
+
+Run from the repository root. Each screen writes a fresh folder under `.dv_bench/runs`. No mod exports.
+
+```powershell
+py -3 -B -X utf8 tools\ws5_attachment.py
+py -3 -B -X utf8 tools\ws5_attachment.py --freeze-regressions
+py -3 -B -X utf8 -m unittest tests.test_ws5_attachment
+py -3 -B -X utf8 -m unittest discover -s tests
+git diff --check
+```
+
+Six focused tests and 449 tests overall passed with UTF-8. A prior redirected run without UTF-8 hit a cp1252 checkmark encoding error in Bench.add.
+
+### Imperial Light paired stage trace (2026-12-27)
+
+[Replay tool](../tools/ws5_join_trace.py) loads both B1 meshes, the original blocks from each capture and P0 reference, then replays each part separately and compares the same 76 material samples. Run `py -3 -B -X utf8 tools\ws5_join_trace.py` from the repository root. The script pins BLAS and OMP to one thread before NumPy loads, matches the archived per-pose displacement summaries, and requires exact final decoded fields and 27 posed meshes on both shapes. Intermediate snapshots use the converter's sparse encoding. No production writes.
+
+Initial runs `1798382183142863500` and `1798382192137816000` stopped on tiny reduction-order differences in the movement check. Matching B1's active indexing restored exact summaries. `1798382205085732200` then failed final parity with default threads. One-thread `ws5_join_trace_1798382217544356600`, packaged repeat `ws5_join_trace_1798382245514026800` and final `ws5_join_trace_1798382265949700100` passed. No tolerance relaxation. These are archived replays, not a fresh native conversion or visual validation.
+
+| Stage | Full Winter RMS (u) | Strap spikes | Full Plus RMS (u) | Strap spikes |
+|---|---:|---:|---:|---:|
+| Original fields | 2.673 | 38 | 1.441 | 18 |
+| Conform | 3.028 | 38 | 3.014 | 32 |
+| Single-slider stretch limit | 3.028 | 38 | 4.847 | 32 |
+| First stress calibration | 6.170 | 43 | 4.547 | 32 |
+| After pose stretch and recalibration | 6.170 | 43 | 4.547 | 32 |
+| Serialized L7 | 6.167 | 42 | 4.551 | 33 |
+
+Full Winter Breasts projection rises 0.614→3.317u during stress. Full Plus SSBBW UltKir body projection rises 1.073→2.973u during single-slider stretch limiting. Projections are onto each stage's own total mismatch. The directions can change. Full Plus also gains 14 flags at conform. These are distinct problems. Next hypothesis for Winter only: during the first stress calibration, penalize additional relative movement at the rest join compared with the pre-stress state, with normal clearance, protected rows, coupling and all 27 guards enforced. Keep both fittings and strap in the evaluation. Preserve the unmodified per-shape fallback. No further adjustment to global smoothing or the late repair cap is justified by this screen.
