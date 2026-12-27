@@ -1,4 +1,4 @@
-"""Offline stress screens. A3 join correction, A6 veto or A7–A10 paired movement."""
+"""Offline stress screens. A3 join, A6 veto, A7–A10 pairs, A11/A12 guards, A13 routing and A14–A16 conform."""
 
 import argparse
 import os
@@ -142,13 +142,102 @@ def bound_pairs(fields, positions, rest, tri, x, targets, metrics, log, allowanc
         log.append(dict(ids=ids.tolist(), scale=scale, reasons=reasons))
 
 
-def run(experiment="A3"):
+def rms_terms(x, before, after, target):
+    """Split the RMS difference by vertex using the difference of squares."""
+    u, v = x @ before - target, x @ after - target
+    denom = rms(u) + rms(v)
+    if not denom:
+        return np.zeros(len(before))
+    terms = ((after - before) * (x.T @ (v + u))).sum(1) / (len(x) * denom)
+    require(abs(terms.sum() - (rms(v) - rms(u))) < 1e-6, "RMS decomposition")
+    return terms
+
+
+def diagnose(a, f, metrics, x, y, matrix, winter, snapshots, candidate):
+    paired = matrix.any(0)
+    incident = paired[a.tri].any(1)
+    ring = np.zeros(len(paired), bool)
+    ring[a.tri[incident]] = True
+    ring &= ~paired
+    zones = dict(paired=paired, neighbors=ring, other=~(paired | ring))
+    target = y @ f.control[winter]
+
+    def compare(old, new):
+        terms = rms_terms(x, old, new, target)
+        return dict(
+            gap=rms(x @ new - target) - rms(x @ old - target),
+            zones={k: terms[v].sum() for k, v in zones.items()},
+            vertices=terms.tolist(),
+        )
+
+    def folds(pts):
+        return metrics.compute_folds(a.v, pts, a.tri)["fold_mask"]
+
+    rows = []
+    for control, trial in zip(*snapshots):
+        require(control[0] == trial[0], "Limiter order")
+        row = dict(pose=trial[0], before=compare(control[1], trial[1]), after=compare(control[2], trial[2]))
+        for label, (_, start, end, projections) in zip(("control", "trial"), (control, trial)):
+            travel = np.linalg.norm(end - start, axis=1)
+            row[label] = dict(
+                travel=travel.tolist(),
+                projected=projections,
+                added=np.flatnonzero(folds(end) & ~folds(start)).tolist(),
+                removed=np.flatnonzero(folds(start) & ~folds(end)).tolist(),
+            )
+        rows.append(row)
+    require(len(rows) == len(snapshots[0]) == len(snapshots[1]), "Missing limiter calls")
+    ramp = []
+    for old, new in zip(a.control[:22], candidate[:22]):
+        u, v = folds(old), folds(new)
+        ramp.append(dict(added=np.flatnonzero(v & ~u).tolist(), removed=np.flatnonzero(u & ~v).tolist()))
+    return dict(
+        stages=rows,
+        final=compare(a.control[winter].astype(float), candidate[winter].astype(float)),
+        ramp=ramp,
+        incident=np.flatnonzero(incident).tolist(),
+        tri=a.tri.tolist(),
+        neighbors=np.flatnonzero(ring).tolist(),
+    )
+
+
+def winter_harm(metrics, rest, tri, before, after):
+    """Check the whole strap, including triangles remote from the short edges."""
+    u, v = metrics.unique_edges(tri)
+    short = np.linalg.norm(rest[u] - rest[v], axis=1) < 0.55
+    u, v = u[short], v[short]
+    reasons = []
+    for i, (old, new) in enumerate(zip(before, after)):
+        a = np.linalg.norm(old[u] - old[v], axis=1)
+        b = np.linalg.norm(new[u] - new[v], axis=1)
+        if np.any(b > np.maximum(a, metrics.SPIKE_MIN_LEN) + 2e-5):
+            reasons.append((i, "short"))
+        for fn, key in [(metrics.compute_spikes, "spike_mask"), (metrics.compute_folds, "fold_mask")]:
+            if np.any(fn(rest, new, tri)[key] & ~fn(rest, old, tri)[key]):
+                reasons.append((i, key))
+    return reasons
+
+
+def route_step(weights, change, cap=0.15):
+    """Cancel Winter ramp response while retaining Winter base and Plus response."""
+    rhs = np.zeros((len(weights), 3))
+    rhs[0] = -weights[0] @ change
+    correction = np.linalg.lstsq(weights, rhs, rcond=1e-9)[0]
+    if not np.allclose(weights @ correction, rhs, atol=1e-7, rtol=0):
+        return np.zeros_like(change)
+    return correction * min(1.0, cap / max(1e-10, abs(correction).max()))
+
+
+def run(experiment="A3", diagnostic=False):
     import ActiveSetClear as asc
 
+    early = experiment in ("A14", "A15", "A16")
     veto = experiment == "A6"
+    cross = experiment in ("A11", "A12", "A13")
     bounded = experiment in ("A9", "A10")
     both = bounded or experiment == "A8"
     paired = both or experiment == "A7"
+    require(early or veto or cross or paired or experiment == "A3", "Unknown experiment")
     allowance = 0.25 if experiment == "A10" else 0.0
 
     a, f, b, judge, sg, engine, stress = test.load_case()
@@ -191,15 +280,47 @@ def run(experiment="A3"):
             )
         )
 
-    trace.replay(a, a, b, engine, stress, observe=control)
-    require(len(baseline) == len(fitting), "Unpaired rounds")
+    snapshots = ([], [])
+    original_limit = type(engine)._limit_pose_spikes
+
+    def observe_limit(local, *args, **kwargs):
+        name = next(p["name"] for p in stress if p["weights"] == args[5])
+        if name not in {"BustierXL", "WinterOnBustier", "PlusOnBaphomet"}:
+            return original_limit(local, *args, **kwargs)
+        fields = args[3]
+        old = {n: d.copy() for n, d in fields.items()}
+        mods = original_limit(local, *args, **kwargs)
+        # Project limiter-only changes onto the final control edge direction.
+        j, k = 12, 21
+        axis = a.control[winter, j].astype(float) - a.control[winter, k]
+        axis /= np.linalg.norm(axis)
+        projected = {}
+        for n in sorted(mods):
+            delta = fields[n].astype(float) - old[n]
+            projected[n] = panel[winter]["weights"].get(n, 0.0) * ((delta[j] - delta[k]) @ axis)
+        snapshots[int(isinstance(fields, PairedFields))].append(
+            (
+                name,
+                old,
+                {n: d.copy() for n, d in fields.items()},
+                projected,
+            )
+        )
+        return mods
+
+    if diagnostic:
+        require(bounded, "Use --bounded or --bounded-slack for diagnostics")
+        with patch.object(type(engine), "_limit_pose_spikes", observe_limit):
+            trace.replay(a, a, b, engine, stress, observe=control)
+    elif not early:
+        trace.replay(a, a, b, engine, stress, observe=control)
     modified = {}
 
     def adjust(local, name, before, raw, editable):
         start, end = relative(len(events), name, before, raw, editable)
         event = dict(pose=name, before=rms(start[winter]), after=rms(end[winter]))
         events.append(event)
-        if veto or paired or name != "PlusOnBaphomet" or modified:
+        if early or veto or paired or cross or name != "PlusOnBaphomet" or modified:
             return
         names = sorted(allowed & editable & raw.keys() & a.disk.keys())
         proposed, hold = test.propose(
@@ -220,8 +341,33 @@ def run(experiment="A3"):
     vetoes = []
     matrix, _ = test.short_edges(a, b.Metrics)
     pair_log = []
-    if veto or paired:
-        limit = type(engine)._limit_pose_spikes
+    if early:
+        from tools.ws5_conform_screen import screen
+
+        steps, pair_log, touched = screen(
+            experiment,
+            a,
+            f,
+            b,
+            engine,
+            stress,
+            allowed,
+            lock | freeze,
+            groups,
+            matrix,
+            x,
+            y,
+            control,
+            adjust,
+            posed,
+            writable,
+        )
+        modified.update(
+            hold=[i for i, p in enumerate(panel) if p.get("t") == 0 or p["pose_key"].startswith("Tier3:")],
+            touched=touched,
+        )
+    elif veto or paired or cross:
+        limit = observe_limit if diagnostic else original_limit
         (plus,) = [p["weights"] for p in stress if p["name"] == "PlusOnBaphomet"]
         modified.update(
             hold=[i for i, p in enumerate(panel) if p.get("t") == 0 or p["pose_key"].startswith("Tier3:")],
@@ -233,6 +379,133 @@ def run(experiment="A3"):
             name = next(p["name"] for p in stress if p["weights"] == weights)
             if weights != plus and not (both and name in {"BustierXL", "WinterOnBustier"}):
                 return limit(local, *args, **kwargs)
+            if cross:
+                indices = [
+                    i
+                    for i, p in enumerate(panel)
+                    if p["pose_key"] in {"BustierXL@0", "WinterOnBustierExact@1", "BustierXL@1"}
+                ]
+                require(len(indices) == 3, "Missing Winter guard")
+                entry = {n: d.copy() for n, d in raw.items()}
+                reference = posed(a, entry, writable)[indices]
+                if experiment == "A13":
+                    mods = set(original_limit(local, *args, **kwargs))
+                    prior = posed(a, raw, writable)
+                    held = [
+                        i
+                        for i, p in enumerate(panel)
+                        if p["pose_key"] == "BustierXL@0" or p["pose_key"].startswith("Plus")
+                    ]
+                    routed = set()
+                    for ids in groups.values():
+                        if (lock[ids] | freeze[ids]).any():
+                            continue
+                        names = sorted(
+                            n
+                            for n in allowed.intersection(eligible)
+                            if raw[n][ids].any(1).all() and entry[n][ids].any(1).all()
+                        )
+                        if not names:
+                            continue
+                        step = np.array([(raw[n][ids] - entry[n][ids]).mean(0) for n in names])
+                        if not step.any():
+                            continue
+                        weights_matrix = np.array(
+                            [
+                                [p.get(n, 0.0) for n in names]
+                                for p in [panel[i]["weights"] for i in [winter, *held]] + [plus]
+                            ]
+                        )
+                        correction = route_step(weights_matrix, step)
+                        for n, d in zip(names, correction):
+                            if abs(d).max() > 1e-8:
+                                raw[n][ids] += d
+                                routed.add(n)
+                    modified["touched"].extend(sorted(routed))
+                    actual = posed(a, raw, writable)
+                    pair_log.append(
+                        dict(
+                            routed=sorted(routed),
+                            held_peak=np.linalg.norm(actual[held] - prior[held], axis=-1).max(),
+                            before=np.linalg.norm(matrix @ reference[indices.index(winter)], axis=1).tolist(),
+                            proposed=np.linalg.norm(matrix @ prior[winter], axis=1).tolist(),
+                            after=np.linalg.norm(matrix @ actual[winter], axis=1).tolist(),
+                        )
+                    )
+                    return mods | routed
+                if experiment == "A12":
+                    # Evaluate the complete proposal on an isolated copy. A veto
+                    # leaves every field exactly as it entered the limiter.
+                    mods = original_limit(local, *args[:3], entry, *args[4:], **kwargs)
+                    proposed = posed(a, entry, writable)[indices]
+                    reasons = winter_harm(b.Metrics, a.v, a.tri, reference, proposed)
+                    pair_log.append(
+                        dict(
+                            guards=[panel[i]["pose_key"] for i in indices],
+                            reasons=reasons,
+                            before=np.linalg.norm(matrix @ reference[indices.index(winter)], axis=1).tolist(),
+                            proposed=np.linalg.norm(
+                                matrix @ proposed[indices.index(winter)], axis=1
+                            ).tolist(),
+                        )
+                    )
+                    if reasons:
+                        modified["touched"].extend(sorted(mods))
+                        return set()
+                    raw.update(entry)
+                    return mods
+                shared = sorted(
+                    n
+                    for n in allowed.intersection(eligible)
+                    if any(panel[i]["weights"].get(n, 0) for i in indices)
+                )
+                measure = local._compute_pushout_vector
+                attempts = []
+
+                def checked_cross(*params, **kw):
+                    require(kw.get("num_iters") == 1, "Unexpected clip check")
+                    changes = {}
+                    for n in shared:
+                        delta = raw[n] - entry[n]
+                        if not delta.any():
+                            continue
+                        for ids in groups.values():
+                            if (lock[ids] | freeze[ids]).any() or np.ptp(delta[ids], axis=0).max() > 1e-6:
+                                delta[ids] = 0
+                        if delta.any():
+                            changes[n] = delta
+                    if changes:
+                        original = {n: raw[n].copy() for n in changes}
+                        trials = []
+                        for scale in (1.0, 0.5, 0.25, 0.125, 0.0625, 0.0):
+                            for n, d in changes.items():
+                                raw[n] = original[n].copy()
+                                ids = d.any(1)
+                                if scale != 1.0:
+                                    raw[n][ids] = entry[n][ids] + scale * d[ids]
+                            reasons = winter_harm(
+                                b.Metrics, a.v, a.tri, reference, posed(a, raw, writable)[indices]
+                            )
+                            trials.append(dict(scale=scale, reasons=reasons))
+                            if not reasons:
+                                break
+                        attempts.append(trials)
+                        if scale != 1.0:
+                            modified["touched"].extend(changes)
+                    current = a.v + b.MorphEngine.stack_weighted_deltas(raw, weights, a.v)
+                    return measure(*params[:6], current, *params[7:], **kw)
+
+                with patch.object(local, "_compute_pushout_vector", checked_cross):
+                    mods = original_limit(local, *args, **kwargs)
+                pair_log.append(
+                    dict(
+                        guards=[panel[i]["pose_key"] for i in indices],
+                        attempts=attempts,
+                        before=np.linalg.norm(matrix @ reference[indices.index(winter)], axis=1).tolist(),
+                        after=np.linalg.norm(matrix @ posed(a, raw, writable)[winter], axis=1).tolist(),
+                    )
+                )
+                return mods
             if paired:
                 u, v = np.where(matrix > 0)[1], np.where(matrix < 0)[1]
                 tubes = engine._get_tube_couples(a.v, sg.topo, sg.binding, sg.normals)
@@ -308,6 +581,7 @@ def run(experiment="A3"):
         require(modified["touched"], "No limiter intervention")
     else:
         steps = trace.replay(a, a, b, engine, stress, observe=adjust, trial=True)
+    require(len(baseline) == len(fitting), "Unpaired rounds")
     disk = steps["L7"]
     changed = sorted(n for n in disk if not np.array_equal(disk[n], a.disk[n]))
     regressions = test.slider_audit(b.Metrics, a, disk, changed)
@@ -341,6 +615,16 @@ def run(experiment="A3"):
         edges=[np.flatnonzero(row).tolist() for row in matrix],
         lengths=np.linalg.norm(matrix @ a.stack(a.v, disk), axis=-1).tolist(),
     )
+    if diagnostic:
+        for events_list in snapshots:
+            for i, (name, start, end, projection) in enumerate(events_list):
+                events_list[i] = (
+                    name,
+                    posed(a, start, writable)[winter].astype(float),
+                    posed(a, end, writable)[winter].astype(float),
+                    projection,
+                )
+        result["diagnostic"] = diagnose(a, f, b.Metrics, x, y, matrix, winter, snapshots, a.stack(a.v, disk))
     return result
 
 
@@ -354,14 +638,21 @@ if __name__ == "__main__":
         ("--paired-both", "A8"),
         ("--bounded", "A9"),
         ("--bounded-slack", "A10"),
+        ("--cross", "A11"),
+        ("--cross-veto", "A12"),
+        ("--route", "A13"),
+        ("--conform", "A14"),
+        ("--conform-follow", "A15"),
+        ("--conform-shared", "A16"),
     ]:
         group.add_argument(flag, dest="experiment", action="store_const", const=label, help=label)
+    parser.add_argument("--diagnostic", action="store_true")
     args = parser.parse_args()
     out = test.RUNS / ("ws5_join_stress_" + str(time.time_ns()))
     out.mkdir()
     print(out, flush=True)
     with (out / "conversion.log").open("w", encoding="utf8") as log, redirect_stdout(log):
-        result = run(args.experiment)
+        result = run(args.experiment, args.diagnostic)
     save(out / "screening.json", result)
     for label, rows in result["rows"].items():
         print(

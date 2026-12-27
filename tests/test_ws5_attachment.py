@@ -5,7 +5,17 @@ import numpy as np
 
 from bench import Metrics
 from tools.ws5_attachment import anchors, contributions, mode, pierce, residual_floor, short_edges, tip_locks
-from tools.ws5_join_stress import PairedFields, apply_change, bound_pairs, local_guard, veto_mask
+from tools.ws5_conform_screen import protect_short
+from tools.ws5_join_stress import (
+    PairedFields,
+    apply_change,
+    bound_pairs,
+    local_guard,
+    rms_terms,
+    route_step,
+    veto_mask,
+    winter_harm,
+)
 from tools.ws5_spike_floor import floor
 
 
@@ -51,6 +61,61 @@ class AttachmentTests(unittest.TestCase):
             ),
             "turn",
         )
+
+    def test_short_conform_follows_locked_endpoint_without_changing_it(self):
+        rest = self.band.copy()
+        rest[1, 0] = 0.4
+        before = np.ones_like(rest)
+        after = before.copy()
+        after[0, 0] -= 3
+        after[1, 0] += 2
+        edges = Metrics.unique_edges(self.faces)
+        protected = np.array([False, True, False, False])
+        groups = {i: [i] for i in range(4)}
+        undo = protect_short(rest, edges, before, after, protected, groups)
+        np.testing.assert_array_equal(undo[0], before[0])
+        follow = protect_short(rest, edges, before, after, protected, groups, follow=True)
+        np.testing.assert_array_equal(follow[0], after[1])
+        np.testing.assert_array_equal(follow[1:], after[1:])
+        shared = protect_short(rest, edges, before, after, np.zeros(4, bool), groups, shared=True)
+        np.testing.assert_allclose(shared[:2], before[:2] + [-0.5, 0, 0])
+        np.testing.assert_array_equal(shared[2:], after[2:])
+        coupled = protect_short(
+            rest, edges, before, after, protected, {0: [0, 2], 1: [1], 3: [3]}, follow=True
+        )
+        np.testing.assert_array_equal(coupled, after)
+
+    def test_route_preserves_signed_held_poses_even_at_cap(self):
+        weights = np.array([[4.0, -1.0], [1.0, 2.0], [-2.0, -4.0]])
+        step = np.array([[1.0, 0.0, 0.0], [0.0, 0.0, 0.0]])
+        correction = route_step(weights, step)
+        self.assertAlmostEqual(abs(correction).max(), 0.15)
+        np.testing.assert_allclose(weights[1:] @ correction, 0.0, atol=1e-9)
+        self.assertLess(np.linalg.norm(weights[0] @ (step + correction)), 4.0)
+        np.testing.assert_array_equal(route_step(weights[:, :1], step[:1]), 0)
+
+    def test_winter_harm_distinguishes_growth_from_existing_stretch(self):
+        rest = self.band.copy()
+        rest[1, 0] = 0.4
+        poses = np.stack([rest, rest, rest])
+        poses[2, 0, 2] = 8
+        moved = poses.copy()
+        moved[1, 0, 2] = 8
+        moved[2, 0, 2] = 7
+        reasons = winter_harm(Metrics, rest, self.faces, poses, moved)
+        self.assertIn((1, "short"), reasons)
+        self.assertIn((1, "spike_mask"), reasons)
+        self.assertNotIn((2, "short"), reasons)
+        self.assertFalse(winter_harm(Metrics, rest, self.faces, poses, poses))
+
+    def test_rms_terms_account_for_shared_samples_and_cancellation(self):
+        anchors = np.array([[0.5, 0.5, 0.0, 0.0]])
+        target = anchors @ self.band
+        moved = self.band.copy()
+        moved[0, 0] += 4
+        moved[1, 0] -= 2
+        np.testing.assert_allclose(rms_terms(anchors, self.band, moved, target), [2, -1, 0, 0])
+        np.testing.assert_allclose(rms_terms(anchors, self.band, self.band, target), 0)
 
     def test_shared_edge_once_and_material_coordinates(self):
         p, q = pierce(self.band, self.faces, self.fitting, self.tri)

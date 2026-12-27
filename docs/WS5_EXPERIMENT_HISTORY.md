@@ -3261,3 +3261,74 @@ py -3 -B -X utf8 tools\ws5_join_stress.py --bounded
 py -3 -B -X utf8 tools\ws5_join_stress.py --bounded-slack
 py -3 -B -X utf8 -m unittest discover -s tests
 ```
+
+### Imperial Light neighbor and join trace
+
+[Offline diagnostics](../tools/ws5_join_stress.py) on B1. A10 `ws5_join_stress_1798413265290537900` matched the prior report excluding the new diagnostic. A9 `ws5_join_stress_1798413285342058000` matched every prior key and also reports the zero allowance. No production or Judge changes. No native or visual test.
+
+- Edge 12–21 first Plus calibration under full Winter weights. The earlier +6.16u BreastsNewSH and +3.95u Breasts projections covered the whole calibration. The limiter alone contributed +5.111u and +2.825u respectively along the final L7 edge axis, plus +0.924u DoubleMelon. These signed projections are not edge length changes. Pushout already grew the edge from 1.562 to 4.000u before the limiter reached 12.490u.
+- During A10's first Plus limiter, unpaired neighbors 11, 13, 57 and 60 moved 4.05, 5.42, 4.04 and 4.59u under full Winter weights. No new full Winter fold during that call. Across 22 final ramp poses, comparing triangle masks to L7 gave 58 added and 19 removed fold occurrences. All 58 additions involved four triangles on vertices 50, 53, 55, 64, 65 and 66. None touched paired or immediate neighbor vertices. A9 added 59 and removed 18, with only three additions touching the first ring. This does not exclude indirect effects or local anisotropy during rejected proposals.
+- For 76 fixed crossing samples, split the difference in squared distances by vertex via barycentric weights, then divide by sample count and sum of RMS values. A10's +2.218u full Winter RMS difference splits into +1.926 paired, +0.284 first ring and +0.008 elsewhere. This is an exact accounting identity, not causal attribution. The A10 minus L7 stage gap with final fitting positions went from −0.020 to +0.484 during the first Plus limiter, +0.460 to +2.039 during second BustierXL, +2.038 to +2.528 during second WinterOnBustier, then +1.203 to +2.230 during second Plus. Other intervening operations partially offset the changes.
+- Next isolate cross-pose harm from Plus limiter proposals without pairing. Compare shared-slider writes against already calibrated Winter poses and track remote fold masks as well as local edge growth. Keep routing and Plus conform separate. 458 tests passed.
+
+```powershell
+py -3 -B -X utf8 tools\ws5_join_stress.py --bounded-slack --diagnostic
+py -3 -B -X utf8 tools\ws5_join_stress.py --bounded --diagnostic
+py -3 -B -X utf8 -m unittest discover -s tests
+```
+
+### Imperial Light original and L7 BodySlide comparison
+
+Local run `bs_imp_ab_01/comparison.html` contains 12 actual BodySlide front previews. Isolated copy of installed BodySlide, no MO2 profile changes, no builds. A uses TEWOBA Replacer (3BA), B uses archived B1 L7 batch4. Copied NIFs and OSDs matched source bytes. Project names and data folders were separated in test OSP copies. Same installed DV_Stress_Presets.xml, WinterOnBustier and PlusOnBaphomet at 1.00x, BodySlide weights 0, 50 and 100, no pose, Fix Clipping off. Default outfit zaps. Weight 0 is not zeroed sliders or the start of the benchmark ramp.
+
+Winter: Original fittings visible with a narrower strap that clips through at 50 and 100. L7 visibly projects outside both fittings with a wide angular band already at 50 and pronounced overlap at 100. A separate control using original armor and L7 3BBB body blocks reproduced the source appearance at Winter 100. Plus: A had a much smaller silhouette at 100. A has 166 sliders vs B's 190 and lacks six active SSBBW preset fields. The control showed the original strap visible at Plus 0 and buried at 100. L7 retained a visible strap and fittings at Plus 100. Do not treat the source Plus silhouette as the desired DV fit. No in-game or candidate validation.
+
+### Imperial Light cross-pose guards and routing
+
+**Reject A11–A13.** [Offline screen](../tools/ws5_join_stress.py) on the archived B1 strap and fittings, with unmodified replay verification and the same 27 final guards. No paired limiter, production changes, fresh BodySlide preview or game test. H9b production and L7 experimental control unchanged.
+
+| Trial | Full Winter edges 12–21 / 61–69 (u) | Winter join RMS (u) | Ramp spike occurrences | Folds | Confirmed penetration occurrences | Slider regressions |
+|---|---:|---:|---:|---:|---:|---:|
+| L7 | 13.41 / 12.93 | 6.167 | 389 | 57 | 59 | — |
+| A11 | 4.56 / 16.60 | 9.907 | 491 | 68 | 60 | 7 |
+| A12 | 4.00 / 3.83 | 8.930 | 526 | 165 | 55 | 8 |
+| A13 | 12.54 / 13.00 | 6.411 | 402 | 45 | 59 | 3 |
+
+Totals cover 22 ramp poses. All three trials lost both full Winter crossing sets (6/6 to 0/0). Crossing counts are proxies. Lower corner lengths alone do not establish better fit.
+
+- A11 `ws5_join_stress_1798414530334422900` checked short-edge growth beyond 4u, new spike vertices and new folded triangles across BustierXL base, full Winter and Winter exact before each Plus limiter clip check. Backtracked cumulative eligible shared updates down to zero, leaving protected and nonuniform coupled rows at their ordinary limiter values. Even zero scale left violations. The first Plus call held 12–21 at 4u but grew 61–69 from 3.52 to 12.07u.
+- A12 `ws5_join_stress_1798414580589060200` evaluated each full Plus limiter call on a copy. The first call failed all three Winter poses. The second failed on a new base fold and Winter exact spike despite unchanged target edge lengths. Both proposals were discarded before calibration's final clearance measurement. Full Winter spikes 42→40 masked ramp regressions.
+- A13 `ws5_join_stress_1798414628873334600` separately tested least-norm redistribution of the Plus limiter update over supported eligible sliders per movable group. Target zero added full Winter response while preserving Winter base and Plus responses. Cap each correction component at 0.15u per limiter call by uniform scaling within group. Immediate held-pose drift peaked at 0.0000246u. First Plus call 12–21 changed from proposed 12.490 to 11.946u. Protected 69 prevented routing there. Final full Winter spikes 43 and full Plus 33. Subsequent calibration still changed protected outputs, triggering rejection.
+
+Next isolate the earlier Plus conform stretch (0.996→4.912u on 12–21), tracking body clearance, fittings and remote folds through both stress rounds. 460 unit tests passed.
+
+```powershell
+py -3 -B -X utf8 tools\ws5_join_stress.py --cross
+py -3 -B -X utf8 tools\ws5_join_stress.py --cross-veto
+py -3 -B -X utf8 tools\ws5_join_stress.py --route
+py -3 -B -X utf8 -m unittest discover -s tests
+```
+
+### Imperial Light Plus conform
+
+**Reject A14–A16.** [Offline conform screen](../tools/ws5_conform_screen.py) uses archived B1 with exact unmodified replay of both parts. Target newly generated fields with nonzero full Plus and zero full Winter weight, before bridge and pushout. Only SSBBW UltKir body, SSBBW2 body and SSBBW3 body changed, on seven vertices each. On edge 12–21 their weighted X differences before → after ordinary outlier smoothing were +0.153 → −1.745, +0.044 → −1.061 and +0.045 → −0.930u. Differences are signed components, not lengths. Stage RMS compares against final L7 fittings throughout.
+
+For rest edges under 0.55u where smoothing increases posed length beyond both transport and 3 times floored rest length, preserve locks, freezes, support and coupled offsets. A14 restores transport on eligible endpoints. A15 also follows the protected endpoint's smoothing displacement where only one end can move. A16 additionally averages smoothing displacement for free pairs. Stress and L7 run normally afterward.
+
+| Trial and run suffix under ws5_join_stress_ | Full Plus conform 12–21 / 61–69 (u) | Final Winter corners (u) | Winter join RMS | Ramp spikes / folds / confirmed |
+|---|---:|---:|---:|---:|
+| L7 | 4.91 / 4.43 | 13.41 / 12.93 | 6.167 | 389 / 57 / 59 |
+| A14 1798414831864230300 | 2.25 / 7.17 | 3.69 / 14.61 | 6.169 | 415 / 93 / 59 |
+| A15 1798414889680987700 | 2.23 / 2.46 | 3.67 / 14.70 | 5.770 | 413 / 92 / 65 |
+| A16 1798414961499425200 | 2.26 / 2.30 | 12.81 / 13.21 | 4.698 | 372 / 84 / 66 |
+
+Discard 1798414933901282100. It used A3 logic under an A16 label before correcting dispatch. The valid A16 report contains the A16 conform stages. After the single-slider stretch limit A16 still measured 2.26 / 2.30u in Plus, then 9.71 / 9.98u after the first Plus calibration. Full Plus confirmed vertices doubled from 4 to 8 despite retained crossings on both sides. Seven isolated slider regressions and protected field drift. A14 and A15 each lost one Winter crossing set. Totals are occurrences across 22 ramp rows. All 27 guards evaluated. 461 tests passed. No new BodySlide or in-game test. Keep H9b production and L7 control.
+
+Next compare A16 versus L7 immediately before and after pushout and the spike limiter in the first Plus call. Trace new confirmed witnesses and folds, including remote triangles, before considering combined interventions.
+
+```powershell
+py -3 -B -X utf8 tools\ws5_join_stress.py --conform
+py -3 -B -X utf8 tools\ws5_join_stress.py --conform-follow
+py -3 -B -X utf8 tools\ws5_join_stress.py --conform-shared
+py -3 -B -X utf8 -m unittest discover -s tests
+```
