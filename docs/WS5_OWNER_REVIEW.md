@@ -1,6 +1,19 @@
-# WS5 owner review and Path B proposal
+# WS5 owner review and Path B results
 
-**Decision requested:** Should L7 advance to an opt-in 49-shape evaluation? Keep H9b in production, C4b as the experimental control, L5 frozen and L8 as the clearance comparison. No implementation or promotion has been approved by this review.
+## Experimental baseline decision
+
+**L7 replaces C4b as the working experimental baseline on `ws5/solver-v2-prototype`.** The owner reported “I don't see any meaningful difference.” This is a combined assessment of the four BodySlide comparisons. The measured regression flags remain recorded.
+
+| Garment | Review pose |
+| --- | --- |
+| Blades B1 | BustierXL 0.50 |
+| Steel straps | PlusOnBaphomet 0.40 |
+| Nord Plate B1 | BustierXL 0.30 |
+| WenchChest | Winter 0.70 |
+
+Local pack `.dv_bench/runs/ws5_gate_1798378436592/` uses GatePose 100 and GateL7 0 for C4b or 100 for L7. Keep C4b as comparator, L5 frozen and L8 archived. No visible regression triggered an L8 retest. H9b remains in production pending memory, determinism, runtime and smoke checks plus owner approval.
+
+The earlier reviews and proposals below document how the decision was reached.
 
 ## Owner observations
 

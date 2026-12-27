@@ -3065,6 +3065,10 @@ The four formerly suspect vertices moved shallower. Their positive witnesses rem
 
 Steel Winter read-only check on the posed L7 mesh moved the front shell 0.25u toward −Y for Y ≥ 12, tapering with smoothstep from 0 to 12. 166 vertices received full translation and 77 partial. Compared to L7, the mean gap increase on B3's fixed worst 5% fell 3.692 → 3.630u. Float 178 → 176, spikes 89 → 88, confirmed 24 → 25, folds 59 → 61, body poke 63 → 63. Vertex 233 moved from overhang to confirmed while shallower (−0.763 → −0.705u). Triangle separating-axis tests at both endpoints found 686 → 689 intersecting garment/body pairs, 19 gained and 16 removed, with the same 132 garment faces involved. This one posed-mesh test does not certify continuous motion, other poses or slider feasibility. Reject this shift. No solver or Judge changes.
 
+## L7 experimental baseline decision
+
+The [four-view owner review](WS5_OWNER_REVIEW.md#experimental-baseline-decision) found no meaningful visual difference against C4b. Use L7 from `ws5_path_b_20261227_063506_235_p32856` as the experimental reference. Keep the recorded C4b deltas and flags. No L8 retest. All 49 shapes verified with zero fallbacks, solver failures or new confirmed clips vs pre-ASC. Peak RSS of 1,637,515,264 bytes still failed the production gate. H9b and Judge 1.4 remain frozen.
+
 
 
 

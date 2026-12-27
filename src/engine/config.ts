@@ -304,16 +304,17 @@ export const CHECKPOINT_INFO = {
   shadowBranch: 'ws5/solver-v2-prototype',
   shadowObserverEngine: '659aa8',
   judgeVersion: '1.4',
-  latestCompletedExperiment: 'Path B1 (49/49 verified) · B3 · F1 · Steel panel shift',
-  nextExperiment: 'Final L7 regression visual review',
+  latestCompletedExperiment: 'L7 owner review · 4 views checked',
+  nextExperiment: 'L7 engineering readiness',
   summary:
-    'Path B1 verified all 49 native shapes end-to-end (0 fallbacks, 0 solver failures, 0 new confirmed clips vs pre-ASC, 443 tests passing; peak RSS 1,637.5 MB parked as an open engineering item). Fit tuning is closed after B3, F1, and the Steel panel-shift check: Nordic T3 fit is visually acceptable (median gap +0.289u) and Steel per-vertex/panel adjustments regressed clipping/folds. L7 beats C4b on 7/8 sweep metrics (37 improved, 11 same, 1 worse). Final visual review targets Blades B1, Steel straps, Nord Plate B1, and WenchChest.',
+    'L7 is the working experimental baseline. The owner saw no meaningful difference across four C4b comparisons. Path B1 verified 49/49 shapes with zero fallbacks, solver failures or new confirmed clips vs pre-ASC. L7 improved 7/8 sweep totals vs C4b. H9b remains in production.',
   adoptionGates: [
     'Peak RSS < 1.5 GB per worker (currently 1,637.5 MB on Nordic T3 — documented & parked)',
     '49/49 verified, 0 fallbacks, 0 solver failures, 0 new confirmed clips vs pre-ASC (MET in B1)',
     'Exact serialized pose parity and immutable/Tier-3/fixed fields preserved (MET in B1)',
     'Per-shape regressions reviewed vs both H9b and C4b (Judge 1.4 frozen)',
-    'Final visual review: Blades B1, Steel straps, Nord Plate B1, and WenchChest',
+    'Owner review complete · Blades B1, Steel straps, Nord Plate B1 and WenchChest',
+    'Two-run determinism, runtime ≤2× H9b and in-game smoke checks pending',
   ],
   hardRules: [
     { id: 'R1', name: 'No Silent Drift', detail: 'Solver/Config changes must pass golden check byte-for-byte unless Gate G6 is invoked.' },
@@ -367,7 +368,7 @@ export const WORKSTREAMS = [
     title: 'Joint QP & Stage 5 Upgrade',
     status: 'in_progress',
     artifact: 'ws5/solver-v2-prototype (L7)',
-    notes: 'Path B1 verified 49/49 native shapes (0 fallbacks, 0 solver failures, 0 new clips; 443 tests). B3, F1, and Steel panel shift closed fit tuning. Next: final regression visual review before L7 promotion decision (RSS 1,637.5 MB parked).',
+    notes: 'L7 is the working experimental baseline after owner review. H9b remains in production. Peak RSS reached 1,637.5 MB against the 1.5 GB gate.',
   },
   {
     id: 'WS6',
@@ -461,11 +462,11 @@ export const PROJECT_STEPS: ProjectStep[] = [
   },
   {
     id: 'l7-review',
-    phase: 'Next Step',
-    title: 'Final Regression Visual Review & L7 Decision',
-    status: 'active',
+    phase: 'Owner Review',
+    title: 'L7 selected as working experimental baseline',
+    status: 'done',
     outcome: 'Blades B1 · Steel straps · Nord Plate B1 · WenchChest',
-    detail: 'Conduct final regression-focused visual inspection of Blades B1, Steel straps, Nord Plate B1, and WenchChest before deciding whether to promote L7. Keep H9b on main, C4b as control, Judge 1.4 frozen, and the 1.5 GB memory requirement documented and parked.',
+    detail: 'The owner saw no meaningful difference across the four C4b comparisons. Keep C4b as comparator, H9b on main and Judge 1.4 frozen. Memory, determinism, runtime and smoke checks remain open.',
   },
   {
     id: 'path-c-e1',
@@ -481,7 +482,7 @@ export const PROJECT_STEPS: ProjectStep[] = [
     title: 'Memory Optimization, T1-Strap, Smear (B1), WS6 & WS7',
     status: 'queued',
     outcome: 'Documented low-priority / engineering items',
-    detail: 'Keep the 1.5 GB RSS target (currently 1,637.5 MB on Nordic T3), T1-strap chord faces, B1 Plus smear, minor raw/sparse drift, and BVore separate from the L7 promotion decision.',
+    detail: 'Keep the 1.5 GB RSS target (currently 1,637.5 MB on Nordic T3), T1-strap chord faces, B1 Plus smear, minor raw/sparse drift, and BVore tracked separately from the completed visual review.',
   },
 ];
 

@@ -197,7 +197,7 @@ export const OverviewTab: React.FC<{ data: OverviewData; reviewJumpKey?: number 
             <span>Judge {cp?.judgeVersion || '1.4'} frozen</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-slate-50 [text-wrap:balance]">
-            L7 verified 49/49 — ready for final promotion review
+            L7 experimental baseline · 49/49 verified · Owner review complete
           </h1>
           <p className="text-sm text-slate-300 leading-relaxed max-w-3xl">
             {cp?.summary}
@@ -225,9 +225,9 @@ export const OverviewTab: React.FC<{ data: OverviewData; reviewJumpKey?: number 
           <div>
             <div className="text-xs text-slate-400">Next Action</div>
             <div className="mt-1 text-lg font-semibold text-sky-300 leading-snug">
-              Regression Review
+              Engineering checks
             </div>
-            <div className="mt-1 text-xs text-slate-400">Blades B1 · Steel straps · Nord B1 · Wench</div>
+            <div className="mt-1 text-xs text-slate-400">Memory · Determinism · Runtime · In-game smoke test</div>
           </div>
         </div>
       </section>
