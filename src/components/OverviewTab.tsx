@@ -36,6 +36,7 @@ export interface PanelResultRow {
 
 export interface OwnerReviewStage {
   stage: string;
+  source?: string;
   garment: string;
   pose: string;
   selection: string;
@@ -88,6 +89,7 @@ export interface OverviewData {
   }>;
   projectSteps?: ProjectStep[];
   panelResults?: {
+    native49?: PanelResultRow[];
     all5: PanelResultRow[];
     exclB1: PanelResultRow[];
   };
@@ -127,7 +129,7 @@ export interface OverviewData {
 }
 
 type StepFilter = 'all' | 'done' | 'active' | 'queued';
-type PanelScope = 'all5' | 'exclB1';
+type PanelScope = 'native49' | 'all5' | 'exclB1';
 
 function fmtDelta(val: number): string {
   if (val === 0) return '0';
@@ -154,9 +156,9 @@ export const OverviewTab: React.FC<{ data: OverviewData; reviewJumpKey?: number 
   const steps = data.projectSteps || [];
   const stages = data.ownerReviewStages || [];
   const [stepFilter, setStepFilter] = useState<StepFilter>('all');
-  const [expandedStepId, setExpandedStepId] = useState<string | null>('path-b');
-  const [panelScope, setPanelScope] = useState<PanelScope>('all5');
-  const [selectedStage, setSelectedStage] = useState<string>('12');
+  const [expandedStepId, setExpandedStepId] = useState<string | null>('l7-review');
+  const [panelScope, setPanelScope] = useState<PanelScope>('native49');
+  const [selectedStage, setSelectedStage] = useState<string>('13');
   const [imgFailed, setImgFailed] = useState(false);
   const [showRef, setShowRef] = useState(false);
   const reviewRef = useRef<HTMLElement | null>(null);
@@ -173,7 +175,11 @@ export const OverviewTab: React.FC<{ data: OverviewData; reviewJumpKey?: number 
 
   const filteredSteps = stepFilter === 'all' ? steps : steps.filter((s) => s.status === stepFilter);
   const doneCount = steps.filter((s) => s.status === 'done').length;
-  const panelRows = data.panelResults ? data.panelResults[panelScope] : [];
+  const panelRows = data.panelResults
+    ? panelScope === 'native49'
+      ? data.panelResults.native49 || data.panelResults.all5
+      : data.panelResults[panelScope]
+    : [];
   const activeStage = stages.find((s) => s.stage === selectedStage) || stages[0];
 
   return (
@@ -191,7 +197,7 @@ export const OverviewTab: React.FC<{ data: OverviewData; reviewJumpKey?: number 
             <span>Judge {cp?.judgeVersion || '1.4'} frozen</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-slate-50 [text-wrap:balance]">
-            L7 is ready for the 49-shape native test
+            L7 verified 49/49 — ready for final promotion review
           </h1>
           <p className="text-sm text-slate-300 leading-relaxed max-w-3xl">
             {cp?.summary}
@@ -207,21 +213,21 @@ export const OverviewTab: React.FC<{ data: OverviewData; reviewJumpKey?: number 
             <div className="mt-1 text-xs text-slate-400">Milestones complete</div>
           </div>
           <div>
-            <div className="text-xs text-slate-400">Confirmed vs C4b (5 shapes)</div>
-            <div className="mt-1 text-2xl font-semibold text-emerald-400 font-mono">−610</div>
-            <div className="mt-1 text-xs text-slate-400">L7 · 0 new clips vs pre-ASC</div>
+            <div className="text-xs text-slate-400">Confirmed vs C4b (49-shape sweep)</div>
+            <div className="mt-1 text-2xl font-semibold text-emerald-400 font-mono">−2,879</div>
+            <div className="mt-1 text-xs text-slate-400">37 improved · 11 same · 1 worse</div>
           </div>
           <div>
-            <div className="text-xs text-slate-400">Fold / Crush / Smear vs C4b</div>
-            <div className="mt-1 text-2xl font-semibold text-emerald-400 font-mono">−324 / −239</div>
-            <div className="mt-1 text-xs text-slate-400">Smear −501 · Poke +148 (Pareto)</div>
+            <div className="text-xs text-slate-400">Poke / Fold vs C4b (sweep)</div>
+            <div className="mt-1 text-2xl font-semibold text-emerald-400 font-mono">−1,268 / −1,178</div>
+            <div className="mt-1 text-xs text-slate-400">Smear −3,163 · Crush −690 · Spk −4</div>
           </div>
           <div>
             <div className="text-xs text-slate-400">Next Action</div>
             <div className="mt-1 text-lg font-semibold text-sky-300 leading-snug">
-              Path B Native Run
+              Regression Review
             </div>
-            <div className="mt-1 text-xs text-slate-400">Add applied_xf · opt-in L7</div>
+            <div className="mt-1 text-xs text-slate-400">Blades B1 · Steel straps · Nord B1 · Wench</div>
           </div>
         </div>
       </section>
@@ -304,19 +310,31 @@ export const OverviewTab: React.FC<{ data: OverviewData; reviewJumpKey?: number 
         <section className="space-y-4 pb-8 border-b border-slate-800/80">
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
-              <h2 className="text-base font-semibold text-slate-50">Cached Candidate Deltas vs C4b</h2>
+              <h2 className="text-base font-semibold text-slate-50">
+                {panelScope === 'native49' ? 'Native 49-Shape Deltas (Path B1)' : 'Cached Candidate Deltas vs C4b'}
+              </h2>
               <p className="text-xs text-slate-400 mt-1">
-                Negative numbers mean fewer defects across 27 guards per shape. Every row has 0 new confirmed clips vs pre-ASC.
+                {panelScope === 'native49'
+                  ? 'Negative counts mean fewer defects across all 49 verified shapes (0 fallbacks, 0 solver failures, 0 new confirmed clips vs pre-ASC).'
+                  : 'Negative numbers mean fewer defects across 27 guards per shape. Every row has 0 new confirmed clips vs pre-ASC.'}
               </p>
             </div>
             <div className="flex items-center gap-1 p-1 bg-slate-900 border border-slate-800 rounded-md text-xs font-medium">
+              <button
+                onClick={() => setPanelScope('native49')}
+                className={`px-3 py-1 rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  panelScope === 'native49' ? 'bg-slate-800 text-slate-50' : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                Native 49 (B1)
+              </button>
               <button
                 onClick={() => setPanelScope('all5')}
                 className={`px-3 py-1 rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   panelScope === 'all5' ? 'bg-slate-800 text-slate-50' : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
-                All 5 Shapes
+                Cached 5
               </button>
               <button
                 onClick={() => setPanelScope('exclB1')}
@@ -324,7 +342,7 @@ export const OverviewTab: React.FC<{ data: OverviewData; reviewJumpKey?: number 
                   panelScope === 'exclB1' ? 'bg-slate-800 text-slate-50' : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
-                Excl. Blades B1
+                Excl. B1
               </button>
             </div>
           </div>
@@ -368,7 +386,9 @@ export const OverviewTab: React.FC<{ data: OverviewData; reviewJumpKey?: number 
           </div>
 
           <p className="text-xs text-slate-400 leading-relaxed max-w-4xl">
-            Why poke is positive vs C4b: C4b hides Plus poses containing excluded sliders (ActiveSetClear.py:979–980), trading Plus safety for BustierXL clearance (63.9% conflict on B1-crotch, 85.9% on Queen Marika). L7 improves both ramps over pre-ASC.
+            {panelScope === 'native49'
+              ? 'Nordic Carved T3 accounts for +8,168 of the +12,550 sweep float vs H9b (8,166 already in C4b); its native side view wraps smoothly (+0.289u median) and fit tuning is now closed.'
+              : 'Why poke is positive vs C4b: C4b hides Plus poses containing excluded sliders (ActiveSetClear.py:979–980), trading Plus safety for BustierXL clearance (63.9% conflict on B1-crotch, 85.9% on Queen Marika). L7 improves both ramps over pre-ASC.'}
           </p>
         </section>
       )}
@@ -377,9 +397,9 @@ export const OverviewTab: React.FC<{ data: OverviewData; reviewJumpKey?: number 
       {stages.length > 0 && activeStage && (
         <section ref={reviewRef} className="space-y-4 pb-8 border-b border-slate-800/80 scroll-mt-24">
           <div>
-            <h2 className="text-base font-semibold text-slate-50">Owner Visual Review (12 Cached Stages)</h2>
+            <h2 className="text-base font-semibold text-slate-50">Owner Visual Review (12 Cached + 4 Native)</h2>
             <p className="text-xs text-slate-400 mt-1">
-              Each render compares H9b, pre-ASC, C4b, L7, and L8 left to right. Select a stage below to inspect it.
+              Stages 01–12 compare H9b, pre-ASC, C4b, L7, and L8 (cached). Stages 13–16 compare H9b, pre-ASC, C4b, and L7 (native geometry + signed-gap heatmaps).
             </p>
           </div>
 
@@ -388,7 +408,7 @@ export const OverviewTab: React.FC<{ data: OverviewData; reviewJumpKey?: number 
               {stages.map((s) => {
                 const active = s.stage === activeStage.stage;
                 const selColor =
-                  s.selection === 'L7'
+                  s.selection === 'L7' || s.selection === 'Accepted fit'
                     ? 'text-emerald-400'
                     : s.selection.startsWith('H9b')
                       ? 'text-amber-300'
@@ -406,7 +426,10 @@ export const OverviewTab: React.FC<{ data: OverviewData; reviewJumpKey?: number 
                         <span className="font-mono text-slate-400 mr-2">{s.stage}</span>
                         {s.garment}
                       </div>
-                      <div className="text-xs text-slate-400 pl-6 truncate">{s.pose}</div>
+                      <div className="text-xs text-slate-400 pl-6 truncate">
+                        {s.pose}
+                        {s.source ? ` · ${s.source}` : ''}
+                      </div>
                     </div>
                     <span className={`text-xs font-medium whitespace-nowrap shrink-0 ${selColor}`}>
                       {s.selection}
@@ -420,6 +443,7 @@ export const OverviewTab: React.FC<{ data: OverviewData; reviewJumpKey?: number 
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <div className="text-sm font-medium text-slate-100">
                   {activeStage.stage}. {activeStage.garment} · {activeStage.pose}
+                  {activeStage.source ? ` (${activeStage.source})` : ''}
                 </div>
                 <span className="text-xs text-slate-400">Selection: {activeStage.selection}</span>
               </div>
@@ -438,7 +462,7 @@ export const OverviewTab: React.FC<{ data: OverviewData; reviewJumpKey?: number 
                 ) : (
                   <img
                     src={`/review-images/${activeStage.file}`}
-                    alt={`Stage ${activeStage.stage}: ${activeStage.garment} ${activeStage.pose} comparison across H9b, pre-ASC, C4b, L7, and L8`}
+                    alt={`Stage ${activeStage.stage}: ${activeStage.garment} ${activeStage.pose} (${activeStage.source || 'Cached'}) comparison`}
                     referrerPolicy="no-referrer"
                     onError={() => setImgFailed(true)}
                     className="w-full h-full object-contain"
@@ -447,12 +471,12 @@ export const OverviewTab: React.FC<{ data: OverviewData; reviewJumpKey?: number 
               </div>
 
               <p className="text-xs text-slate-300 leading-relaxed">
-                <span className="text-slate-400">Owner note: </span>
+                <span className="text-slate-400">Notes: </span>
                 {activeStage.note}
               </p>
-              {activeStage.stage === '12' && (
+              {(activeStage.stage === '12' || activeStage.stage === '13') && (
                 <p className="text-xs text-amber-200/90 leading-relaxed">
-                  Upstream displacement check: H9b → pre-ASC moved up to 11.40u while pre-ASC → L7 moved at most 0.29u. Stage 5 did not cause the chest expansion; inspect ENABLE_COARSE_STRETCH_FIX and ENABLE_STRESS_DIR_M_SMOOTH (4/6/0.45) after Path B.
+                  Upstream displacement check: H9b → pre-ASC moved up to 11.405u (gap P95 +2.371u) vs 0.292u (+0.024u) in L7. Both F1 and the 0.25u panel-shift check regressed clipping/folds, so Steel fit tuning is closed for now.
                 </p>
               )}
             </div>
