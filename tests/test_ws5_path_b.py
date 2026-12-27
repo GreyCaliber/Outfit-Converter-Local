@@ -119,3 +119,24 @@ class PathB(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "delta_hash parity"):
                 driver.check_control(fresh, "C4b")
 
+    def test_retained_authored_and_merge_rechecks(self):
+        with tempfile.TemporaryDirectory() as d, patch("tools.ws5_p0.blocks") as blocks:
+            screen = SimpleNamespace(paths=lambda k: Path(d), current="C4b",
+                                     completed={"shape"},
+                                     trials={"shape": {"sliders": ["A"], "retained_authored": ["R"]}})
+            items = [dict(mod_name="mod", rel_osp=r"Sets\test.osp")]
+            rows = [dict(key="shape", mod="mod", osp="Sets/test.osp")]
+            data = {("A", "x", "1"): "a0", ("R", "x", "2"): "c4b", ("P", "x", "3"): "prot"}
+            blocks.return_value = data
+            driver.verify_blocks(None, items, rows, screen)
+            screen.current = "L7"
+            data["R", "x", "2"] = "authored"
+            driver.verify_blocks(None, items, rows, screen)
+            data["P", "x", "3"] = "bad"
+            with self.assertRaisesRegex(ValueError, "Protected OSD"):
+                driver.verify_blocks(None, items, rows, screen)
+        base = {"s": {"p": {"H9b": {"file": "h.npz"}}}}
+        driver.merge_rechecks(base, {"s": {"p": {"L7": {"file": "l.npz"}}}})
+        self.assertEqual(sorted(base["s"]["p"]), ["H9b", "L7"])
+
+
