@@ -382,7 +382,8 @@ def run_l7_worker(out):
     c4b_rows = read(out/"C4b"/"scorecard.json")["records"]
     screen.targets = {(r["sliderset"], r["shape"]): r["key"] for r in c4b_rows}
     require(len(screen.targets) == 49, "Control target index")
-    items = screen.run_l7(entries)
+    with patch.object(stage.qp, "peak", peak):
+        items = screen.run_l7(entries)
     rows, fp = screen.fast(items, pack)
     (out/"L7").mkdir(exist_ok=True)
     save(out/"L7"/"scorecard.json", dict(records=rows, fingerprint=fp, extra=dict(mode="fast")))
