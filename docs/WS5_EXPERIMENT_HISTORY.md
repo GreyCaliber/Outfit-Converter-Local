@@ -3011,6 +3011,10 @@ Used separate processes with up to six concurrent workers. Timing is indicative.
 
 Outside B1, L5/L7/L8 deltas vs C4b were −548/−599/−619 confirmed, +197/+213/+184 poke, −69/−136/−108 fold, −186/−197/−190 crush, +12/+6/+14 stretched edges and +5/+6/+10 spikes. Queen accounted for 49 of L7's 51 additional repairs over L5. L8 shifted initial bound vetoes 134 → 3 and edge 154 → 276 vs L7. No global promotion. B1-crotch L7 had 4,101 pokes vs 4,161 pre and 4,010 C4b. Queen L7 had 9,602 vs 9,669 pre and 9,502 C4b. Investigate body-poke witnesses across BustierXL before further changes. Smear remains separate. Cached only, no native or visual validation.
 
+### Path B · L7 opt-in Stage 5 prepared
+
+Owner approved the 49-shape evaluation. [Command and review checklist](WS5_OWNER_REVIEW.md#path-b-owner-run). Cached run `ws5_path_b_test_20261226_210523_695146` reproduced L7 across five P0 captures with matching pre-ASC fields, poses, veto counts and independently queried confirmed masks across 135 shape-pose pairs. Zero solver failures and zero new confirmed clips. Transform coverage is synthetic. Native gates and visual review remain pending. H9b, C4b, L5, L8 and Judge 1.4 remain frozen.
+
 
 
 

@@ -53,7 +53,7 @@ Pass `--verify-zaps` on cached runs. Legacy `20261218`/`20261219` capture IDs ar
 
 ## 4. Next Queue & Quick Commands
 
-**WS5 decision pending · [Owner review and Path B proposal](docs/WS5_OWNER_REVIEW.md).** Body-poke attribution and cached visual review complete. Review L7 for an opt-in 49-shape evaluation against H9b and C4b. Keep L8 for clearance comparison and L5 frozen. Steel's visible gap and Queen's left-side spike remain open. All active cached Fast verdicts were mixed with regression. B1 tuning closed, L9 skipped. No promotion or native L7 run.
+**WS5 · [Path B owner run](docs/WS5_OWNER_REVIEW.md#path-b-owner-run).** Approved for isolated L7 Stage 5 evaluation only. Run the 49-shape native Fast benchmark and both WW sweeps against H9b and C4b. Five cached replays matched. Native gates and Steel, Queen and Blades visual checks remain open. Keep L5 frozen, L8 archived, B1 tuning closed and smear separate. No promotion.
 
 See the [12 labeled comparisons](docs/images/ws5-owner-review/README.md). For future review images, follow the [labeling convention](docs/images/ws5-owner-review/README.md#labeling-future-images) so each image identifies its garment, pose, variant, view and source when opened independently.
 

@@ -54,11 +54,26 @@ Judge 1.4 includes vertex, midpoint, centroid and adaptive samples. V, E and F i
 
 Neither candidate exceeded pre-ASC's maximum in these four cases. Both left Steel and Queen's winning samples unmoved. C4b repaired more of the original depth. The Fast regressions against C4b remain valid.
 
-## Proposed next step, pending approval
+## Path B owner run
 
-1. **Path B** would add non-identity transform support to the [cached runner](../tools/ws5_qp_panel.py) and integrate L7 as an opt-in Stage 5 replacement. Preserve L7's 0.50u target, float32 ±0.15 slider cap, two rounds, guard schedule, immutable fields and exact serialized parity. Preserve per-shape fallback and report every activation.
+1. **Path B** is approved for evaluation only. The [runner](../tools/ws5_path_b.py) installs L7 only during its candidate conversion. The [panel solver](../tools/ws5_qp_panel.py) handles transformed OSDs. L7 keeps the 0.50u target, float32 ±0.15 slider cap, two rounds, restored crease floor, distance ties, suspect isolation, 1e-6 tolerance and dual exact checks across 27 guards.
 2. Owner runs the 49-shape native benchmark and sweep against H9b and C4b with Judge 1.4 frozen. Require peak RSS below 1.5 GB, zero fallbacks, zero solver failures and zero new confirmed clips vs pre-ASC. Report per-shape regressions and recheck Steel fit, Queen Plus and Blades twisting. Passing these checks alone does not authorize promotion.
 3. Defer Path C (Stages 1–4 fixed-field visibility) and Path E1 (per-body-family OSD profiles) until the 49-shape results. E1 could separate Plus from BustierXL but cannot resolve conflicts within the BustierXL ramp. Keep B1 clearance tuning closed and smear work separate.
+
+Run in PowerShell with the retained H9b and C4b scorecards and local Git history.
+
+```powershell
+Set-Location -LiteralPath 'D:\Modlists\Tools\Outfit Converter'
+$env:DV_ASC_TRIAL = 'C4b'
+$env:OPENBLAS_NUM_THREADS = '1'
+$env:OMP_NUM_THREADS = '1'
+py -3 -B -X utf8 tools\ws5_path_b.py --l7
+```
+
+The runner prints a unique folder under `.dv_bench/runs/ws5_path_b_*`. It rebuilds H9b from `cdf504a` in isolation, then C4b and L7. MO2 registration is disabled. Fast uses active zaps. Both WW sweeps cover 0 to 1 at 0.1 intervals. The 27 safety poses add exact Winter and Plus, PlusXLOnly and both Tier 3 guards. The older H9b archive lacks per-pose grow and float counts. Fresh comparisons include both.
+
+- Read `screening.json` for gates, per-shape measurements and regression lists. Inspect `comparisons.json` for Fast and sweep triggers against each control. A failed pre-write check logs the shape to `fallbacks.jsonl` and calls C4b. A disk mismatch fails the run. Helpers outside the scored panel retain C4b and are listed separately.
+- `upstream_larger` flags shapes where both P95 and peak H9b → pre-ASC motion exceed pre-ASC → L7 motion. Displacement alone cannot prove separation. Check Steel Winter locally using signed gap changes, inspect Queen Plus 0.70 on the viewer's left using spike IDs on both sides, and compare Blades B1 toward-midline motion with the actual twist. The `rechecks` entries link matched NPZ meshes for H9b, pre-ASC, C4b and L7.
 
 ## Local evidence
 

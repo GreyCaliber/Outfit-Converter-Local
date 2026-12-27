@@ -15,25 +15,44 @@ if __name__ == "__main__":
 
 from tools import ws5_qp_safe_b1 as safe
 from tools.ws5_qp_b1 import (METRICS, asc, backtrack, basis, dual, measure, patches,
-                             peak, proposal, require, sparse, suspect_groups)
+                             peak, proposal, require, sparse as identity_sparse, suspect_groups)
 
 SHAPES = {"steel": "Breastplate (Bouncy)", "crotch": "B1-crotch",
           "queen": "QueenMarika_Dress", "nordic": "S2"}
 CONFIGS = {"L5": (np.float32(.15), .25), "L7": (np.float32(.15), .50), "L8": (.50, .50)}
 
 
-# Frozen snapshot of the B1 loop with only its capture check generalized.
+def sparse(raw, xf=None, ids=None):
+    """Decode the converter's OSD round trip. Patch IDs are global OSD indices."""
+    if xf is None and (raw.shape[1] < 65535 if ids is None else np.all(ids < 65535)):
+        return identity_sparse(raw)
+    import MorphEngine as morph
+    if xf is not None:
+        require(np.isfinite(xf[0]) and xf[0] != 0, "Invalid shape scale")
+    out = []
+    for field in raw:
+        local = morph.apply_xf_deltas(field, xf, invert=True)
+        idx, values = morph.sparse_osd_from_dense(local)
+        if ids is not None:
+            valid = ids[idx] < 65535
+            idx, values = idx[valid], values[valid]
+        decoded = morph.dense_delta_from_osd_block(len(field), idx, values)
+        out.append(morph.apply_xf_deltas(decoded, xf))
+    return np.stack(out)
+
+
+# Keep the B1 objective, raw commits and acceptance checks unchanged.
 def solve(engine, sg, fields, editable, stress, stack, *, judge, panel, pre, authored, constraints=None,
           events=None, tie_guard=False, slider_cap=.15, target_cap=.25, **kwargs):
     start = time.perf_counter()
     v, tri = sg.verts, sg.tris
-    require(sg.applied_xf is None, "P0 identity-transform capture required")
+    xf = sg.applied_xf
     names = sorted((editable & fields.keys()) - asc.tier3_sliders(stress))
     names = [k for k in names if any(p["weights"].get(k, 0) for p in panel)]
     weights = np.array([[p["weights"].get(k, 0.) for k in names] for p in panel])
     u, lift = basis(weights, [k in authored for k in names])
     base = np.stack([fields[k] for k in names])
-    require(np.array_equal(sparse(base), np.stack([pre[k] for k in names])), "Sparse start mismatch")
+    require(np.array_equal(sparse(base, xf), np.stack([pre[k] for k in names])), "Sparse start mismatch")
     work = base.copy()
     locked, freeze = asc.compute_lock_and_freeze(engine, sg, judge.rest, k_vert=0)
     couples = engine._get_tube_couples(v, sg.topo, sg.binding, sg.normals)
@@ -87,7 +106,7 @@ def solve(engine, sg, fields, editable, stress, stack, *, judge, panel, pre, aut
                 raw = (work[:, ids] + step).astype(np.float32)
                 if np.max(abs(raw-base[:, ids])) > slider_cap:
                     return "bound", None
-                local = {**fixed, **dict(zip(names, sparse(raw)))}
+                local = {**fixed, **dict(zip(names, sparse(raw, xf, ids)))}
                 pts = [v[ids] + stack(local, p["weights"], v[ids]) for p in panel]
                 if any(not asc._edge_safety_ok(v, pts, posed, ref, ids, inc) for ref in (ctrl, posed)):
                     return "edge", None
@@ -145,7 +164,7 @@ def run(path, shape, level):
 
     probe = ws5_cached.load_probe()
     case = screen.load_case(probe, SHAPES[shape])
-    require(case.xf is None and case.name == SHAPES[shape], "Unexpected P0 capture")
+    require(case.name == SHAPES[shape], "Unexpected P0 capture")
     state, panel = case.state, case.panel
     cfg = case.control["scoring"]
     require(cfg["eps"] == .001 and cfg["exclude_overhang"], "Wrong Judge settings")
@@ -194,7 +213,8 @@ def run(path, shape, level):
         trial.update(isolate=True, serialized_pose_parity=True, tie_guard=tie_guard)
     initial, final = trial.pop("initial"), trial.pop("labels")
     summary = dict(complete=False, source=screen.P0, shape=case.name, level=level, vertices=len(case.v),
-                   transform="identity", disk_fields=len(case.disk), sparse_start_parity=True,
+                   transform="identity" if case.xf is None else "applied",
+                   disk_fields=len(case.disk), sparse_start_parity=True,
                    solver=cache.digest(safe.qp.__file__), tool=cache.digest(__file__),
                    control=stats, trial=trial, writes=writes, fixed=sorted(pre.keys()-fields.keys()),
                    scoring=cfg, peak_bytes=peak(), poses=panel)

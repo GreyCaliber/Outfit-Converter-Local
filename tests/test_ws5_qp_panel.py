@@ -11,10 +11,12 @@ from tools import ws5_qp_panel as panel
 class TestPanel(unittest.TestCase):
     def test_frozen_loop(self):
         original = inspect.getsource(b1.solve).replace(
-            'sg.applied_xf is None and len(v) == 2610, "B1 identity-transform capture required"',
-            'sg.applied_xf is None, "P0 identity-transform capture required"')
+            'require(sg.applied_xf is None and len(v) == 2610, "B1 identity-transform capture required")',
+            'xf = sg.applied_xf')
+        original = original.replace('sparse(base)', 'sparse(base, xf)').replace(
+            'sparse(raw)', 'sparse(raw, xf, ids)')
         self.assertEqual(inspect.getsource(panel.solve), original)
-        for name in ("basis", "proposal", "backtrack", "sparse", "dual", "measure", "patches"):
+        for name in ("basis", "proposal", "backtrack", "dual", "measure", "patches"):
             self.assertIs(getattr(panel, name), getattr(b1, name))
 
     def test_caps(self):
