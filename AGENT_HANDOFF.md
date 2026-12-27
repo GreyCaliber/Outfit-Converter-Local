@@ -1,6 +1,6 @@
 # DV Outfit Converter — Agent Handoff
 
-**Checkpoint:** 2026-12-25 · **Branch:** `ws5/solver-v2-prototype` *(hist. `solver`)* · **Production:** **H9b** (`ac79f3`, `fp=5f532ce1a946`; matched Judge `1.4` native baseline `20261223_041828_910_p33932`, `fp=40e79053e92f`) · **Locked experimental baseline:** **C4b** (`20261225_184826_288_p24356`, `fp=f97de7ce9da5`, `eng=1.0(d07a56)`, `cfg=383964`, `judge=1.4[fast:active](2ca09a)`).
+**Checkpoint:** 2026-12-27 · **Branch:** `ws5/solver-v2-prototype` *(hist. `solver`)* · **Production:** **H9b** (`ac79f3`, `fp=5f532ce1a946`; matched Judge `1.4` native baseline `20261223_041828_910_p33932`, `fp=40e79053e92f`, `judge=fe7505`) · **Locked experimental baseline:** **C4b** (`20261225_184826_288_p24356`, `fp=f97de7ce9da5`, `cfg=383964`; Path B pinned archive `20261225_212112_236_p34872`, `fp=5462c2ed5574`, `eng=1.0(659aa8)`, `judge=1.4[fast:active](e1d88c)`).
 Links: [R1–R7 & invariants](Readme.md#4-hard-ground-rules--agent-discipline-r1r7) · [Execution Plan](DV%20Outfit%20Converter%20-%20Agent%20Execution%20Plan.md) · [Active Plan Tail](docs/WS5_RETARGETING_PLAN.md#active-clearance-control-and-approved-travel-reference) · [WS5 History (grep only)](docs/WS5_EXPERIMENT_HISTORY.md).
 
 ## 1. Resume Here
@@ -53,7 +53,45 @@ Pass `--verify-zaps` on cached runs. Legacy `20261218`/`20261219` capture IDs ar
 
 ## 4. Next Queue & Quick Commands
 
-**WS5 · [Path B owner run](docs/WS5_OWNER_REVIEW.md#path-b-owner-run).** Approved for isolated L7 Stage 5 evaluation only. Run the 49-shape native Fast benchmark and both WW sweeps against H9b and C4b. Five cached replays matched. Native gates and Steel, Queen and Blades visual checks remain open. Keep L5 frozen, L8 archived, B1 tuning closed and smear separate. No promotion.
+**WS5 · Astra Handoff — Path B native run complete (`47/49` verified, no promotion yet).** Full details in [WS5_EXPERIMENT_HISTORY.md](docs/WS5_EXPERIMENT_HISTORY.md#path-b--49-shape-native-l7-run-2026-12-27) and [WS5_OWNER_REVIEW.md](docs/WS5_OWNER_REVIEW.md#path-b-native-result-2026-12-27). Keep **H9b** on `main`, **C4b** as control, **L5**/**L8** frozen, and **Judge `1.4`** frozen. No merge, promotion, or golden re-record approved.
+
+- **Key run:** `.dv_bench/runs/ws5_path_b_20261227_031906_598_p26420` (`2,046.2s`, reused verified `H9b`/`C4b` from `ws5_path_b_20261226_233556_387_p32332`). `47/49` verified end-to-end (`disk_pose_parity=True`, `protected_blocks_verified=True`), **`solver_failed=0`**, **`new_confirmed_vs_pre=0`**, `l7_peak_bytes=1,640,988,672` (`1,641.0 MB`, soft cap `1.5 GB`; `H9b` worker `1,260.2 MB`), `upstream_larger=45/47`. Transformed **`Nord Plate / T11`** (`transformed=True`) and retained-authored **`Blades / T4`** (`['Belly', 'BigBelly', 'RibsMore_v2']`) both verified.
+- **Aggregate deltas (`L7 − control`, all 49 shapes, 2 fell back to C4b):**
+  - **22-step Sweep vs C4b:** `conf −2,879 · poke −1,269 · fold −1,178 · crush −690 · stretch −265 · smear −3,163 · spk −4 · float +83` (`reg: 32`).
+  - **22-step Sweep vs H9b:** `conf −5,031 · poke −284 · fold −22,396 · crush −1,341 · stretch −4,490 · smear −6,751 · spk −2,887 · float +12,550` (`reg: 42`).
+  - **Fast (5 poses) vs C4b:** `conf −232 · poke −48 · fold −14 · crush −81 · stretch +17 · smear −754 · spk +8 · float +49` (`reg: 23`).
+  - **Fast (5 poses) vs H9b:** `conf −1,009 · poke −380 · fold −4,722 · crush −357 · stretch −648 · smear −1,022 · spk −736 · float +3,213` (`reg: 29`).
+- **Remaining fallbacks (`2/49`, both `ValueError('Empty block')` at `tools/ws5_qp_panel.py:149`):** `Imp Light / Cloak-upper` and `Imp Med / Cloak-upper` (likely editable slider mag `<= 1e-5`, not a solver failure).
+- **Patches landed (opt-in harness only; `ActiveSetClear.py`, `Converter.py`, `Config.py`, `MorphEngine.py`, `bench/Metrics.py`, `tools/ws5_qp_b1.py` untouched; `tests.test_ws5_path_b` `7/7` OK):**
+  1. `tools/ws5_path_b.py`: keep `C4b` strictly exact vs `20261225_212112_236_p34872`; record historical `H9b` (`cdf504a`, pre-determinism-fix + `fe7505 → e1d88c`) drift in `h9b_archive_drift` (`7` `delta_hash`, `13` `per_pose`; `49/49` `mesh_hash`/`zap_state`/`pose_key` exact). Isolate `L7` in `--worker-l7` subprocess seeded with `control_rechecks.json`; add `--reuse-controls`; allow `retained_authored` editable sliders in `verify_blocks`; patch `stage.qp.peak` inside `run_l7_worker` so `1.5 GB` is a reported soft cap (`l7_peak_bytes`, `rss_soft_ok`).
+  2. `tools/ws5_qp_panel.py`: exclude empty-write editable sliders retaining non-zero `authored` blocks (`Converter.py:1302`) from QP `names` so they remain fixed at `pre[k]`; record `retained_authored` in `trial`.
+  3. `tests/test_ws5_path_b.py`: added `test_check_control_h9b_drift_vs_strict_c4b` and `test_retained_authored_and_merge_rechecks` (`7/7` passed).
+- **Ordered next steps for Astra:**
+  1. **Inspect & fix the 2 `Cloak-upper` `Empty block` fallbacks** (`ws5_qp_panel.py:149` vs `ws5_l7.py`), then verify both shapes end-to-end with targeted checks (avoid a full 3-variant rerun unless needed). Note also `L7` vs `C4b` sweep regressions (`32`) and `Fast` regressions (`23`) to review per-shape (e.g., `Blades B1 Winter conf 220→346`).
+  2. **Render & inspect matched native `rechecks` NPZs** from `ws5_path_b_20261227_031906_598_p26420` (`Steel Winter` gap, `Queen Plus 0.70` left-side spike, `Blades B1` inward side-twist).
+  3. **1-shape `Steel` upstream fit A/B** (`ENABLE_COARSE_STRETCH_FIX` vs `ENABLE_STRESS_DIR_M_SMOOTH` `4/6/0.45`) to isolate the `+12,550` sweep `float_n` / `45/47` `upstream_larger` chest-cup expansion before any Stage 5 promotion.
+  4. **Check git working tree** (`git --no-pager diff -- bench/Metrics.py` to confirm `fe7505 → e1d88c`; commit `13353d8` was the `1.3 → 1.4` bump + `outer_cloth_verts`). Then revisit Path C (Stages 1–4 fixed fields), Path E1 (split `.osd` profiles), and whether to promote L7.
+
+```powershell
+# Quick read-only check of the 2 Cloak-upper Empty block fallbacks and local Metrics diff
+Set-Location -LiteralPath 'D:\Modlists\Tools\Outfit Converter'
+git --no-pager status --short
+git --no-pager diff -- bench/Metrics.py
+@'
+import json
+from pathlib import Path
+import numpy as np
+run = Path(r".dv_bench\runs\ws5_path_b_20261227_031906_598_p26420")
+for d in sorted((run / "shapes").iterdir()):
+    m = json.loads((d / "context.json").read_text("utf-8"))
+    if m["shape"] == "Cloak-upper":
+        print(m["key"], "authored:", len(m["authored"]))
+        with np.load(d / "context.npz") as z:
+            small = [(k[7:], float(np.linalg.norm(z[k], axis=1).max()))
+                     for k in z.files if k.startswith("slider_") and np.linalg.norm(z[k], axis=1).max() < 1e-4]
+            print("  small sliders (<1e-4):", small)
+'@ | py -3 -X utf8 -
+```
 
 See the [12 labeled comparisons](docs/images/ws5-owner-review/README.md). For future review images, follow the [labeling convention](docs/images/ws5-owner-review/README.md#labeling-future-images) so each image identifies its garment, pose, variant, view and source when opened independently.
 

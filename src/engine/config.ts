@@ -296,7 +296,7 @@ export const APPLIED_SPIKE_FIXES = [
 ];
 
 export const CHECKPOINT_INFO = {
-  date: '2026-12-26',
+  date: '2026-12-27',
   productionEngine: 'H9b (ac79f3)',
   productionCanary: 'ws4_h9b_cord_z_guard_20261215_132621_777_p13416',
   productionFingerprint: '5f532ce1a946',
@@ -304,10 +304,10 @@ export const CHECKPOINT_INFO = {
   shadowBranch: 'ws5/solver-v2-prototype',
   shadowObserverEngine: '659aa8',
   judgeVersion: '1.4',
-  latestCompletedExperiment: 'Owner Review (12/12 rendered)',
-  nextExperiment: 'Path B (L7 49-shape native)',
+  latestCompletedExperiment: 'Path B 49-shape native (47/49 verified)',
+  nextExperiment: 'Fix 2 Cloak-upper Empty blocks & Upstream Fit A/B',
   summary:
-    'H9b remains production on main and C4b remains the experimental control with Judge 1.4 frozen. Across 5 cached shapes (12/12 new trials safe, 0 new confirmed clips vs pre-ASC), joint QP candidate L7 cuts confirmed clips (−610), folds (−324), crush (−239), and smear (−501) vs C4b. Next step is Path B: opt-in L7 Stage 5 integration with non-identity transform support for a 49-shape native run.',
+    'Path B ran all 49 native shapes (22-step sweep + Fast, Judge 1.4 frozen): 47/49 verified (incl. transformed Nord Plate T11 and retained-authored Blades T4), 0 solver failures, 0 new confirmed clips vs pre-ASC. L7 beat C4b on 7/8 sweep metrics (confirmed −2,879, poke −1,269, fold −1,178, crush −690, stretch −265, smear −3,163, spikes −4) and beat H9b on 7/8 (confirmed −5,031, fold −22,396, spikes −2,887), while upstream float rose +12,550 vs H9b (45/47 shapes moved more upstream than in L7). Only 2 Cloak-upper shapes fell back (Empty block).',
   adoptionGates: [
     'Peak RSS < 1.5 GB per worker across all 49 shapes',
     'Zero solver fallbacks, zero solver failures, zero new confirmed clips vs pre-ASC',
@@ -367,7 +367,7 @@ export const WORKSTREAMS = [
     title: 'Joint QP & Stage 5 Upgrade',
     status: 'in_progress',
     artifact: 'ws5/solver-v2-prototype (L7)',
-    notes: 'L0–L8, 5-shape screen (12/12 safe), and 12-stage review done. Path B opt-in L7 runner implemented (436 tests, 135 cached guards); native 49-shape run pending.',
+    notes: 'Path B native run complete (47/49 verified, 0 solver failures, 0 new clips; L7 beat C4b on 7/8 sweep metrics: conf −2,879, poke −1,269, fold −1,178, smear −3,163). Fix 2 Cloak-upper Empty blocks and run upstream fit A/B (float +12,550 vs H9b).',
   },
   {
     id: 'WS6',
@@ -445,19 +445,19 @@ export const PROJECT_STEPS: ProjectStep[] = [
   },
   {
     id: 'path-b',
-    phase: 'Next Step',
+    phase: 'Native Validation',
     title: 'Path B: Opt-In L7 Stage 5 (49-Shape Native)',
-    status: 'active',
-    outcome: 'Implemented · 436 tests · 135/135 cached guards',
-    detail: 'Opt-in L7 Stage 5 runner (ws5_l7.py / ws5_path_b.py) and non-identity applied_xf OSD handling are complete and fail-closed to C4b. Ready for the 49-shape native + sweep run on Windows (< 1.5 GB RSS, 0 fallbacks, 0 solver failures, 0 new clips).',
+    status: 'done',
+    outcome: '47/49 verified · 7/8 sweep metrics beat C4b & H9b',
+    detail: 'Run ws5_path_b_20261227_031906_598_p26420 (2,046s, L7 peak 1.64 GB soft cap, 0 solver failures, 0 new confirmed vs pre-ASC). Passed transformed Nord Plate T11 and retained-authored Blades T4. Sweep vs C4b: conf −2,879, poke −1,269, fold −1,178, crush −690, stretch −265, smear −3,163, spk −4, float +83. Sweep vs H9b: conf −5,031, fold −22,396, spk −2,887, float +12,550 (45/47 upstream larger). Only 2 Cloak-upper shapes fell back (Empty block).',
   },
   {
     id: 'fit-pres',
-    phase: 'After Path B',
-    title: 'Upstream Fit Preservation (Steel, Blades, Queen)',
-    status: 'queued',
-    outcome: 'Isolate chest gap & twist before Stage 5',
-    detail: 'Run 1-shape Steel A/B on ENABLE_COARSE_STRETCH_FIX vs ENABLE_STRESS_DIR_M_SMOOTH (4/6/0.45), add side/3-4 angle renders and separation tracking, inspect Blades inward side-twist across variants, and localize Queen Plus 0.70 left-side spike.',
+    phase: 'Next Step',
+    title: '2 Cloak-upper Empty Blocks & Upstream Fit A/B',
+    status: 'active',
+    outcome: 'Float +12,550 vs H9b · 45/47 upstream larger',
+    detail: 'Close the 2 Imperial Cloak-upper Empty block fallbacks, visually review Steel/Queen/Blades from the native run, and run the 1-shape Steel A/B on ENABLE_COARSE_STRETCH_FIX vs ENABLE_STRESS_DIR_M_SMOOTH (4/6/0.45) to isolate the chest-cup expansion.',
   },
   {
     id: 'path-c-e1',

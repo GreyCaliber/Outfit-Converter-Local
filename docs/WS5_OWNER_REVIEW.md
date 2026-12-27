@@ -75,6 +75,18 @@ The runner prints a unique folder under `.dv_bench/runs/ws5_path_b_*`. It rebuil
 - Read `screening.json` for gates, per-shape measurements and regression lists. Inspect `comparisons.json` for Fast and sweep triggers against each control. A failed pre-write check logs the shape to `fallbacks.jsonl` and calls C4b. A disk mismatch fails the run. Helpers outside the scored panel retain C4b and are listed separately.
 - `upstream_larger` flags shapes where both P95 and peak H9b → pre-ASC motion exceed pre-ASC → L7 motion. Displacement alone cannot prove separation. Check Steel Winter locally using signed gap changes, inspect Queen Plus 0.70 on the viewer's left using spike IDs on both sides, and compare Blades B1 toward-midline motion with the actual twist. The `rechecks` entries link matched NPZ meshes for H9b, pre-ASC, C4b and L7.
 
+## Path B native result (2026-12-27)
+
+Run `ws5_path_b_20261227_031906_598_p26420` (`2,046.2s`, reused verified `H9b`/`C4b` from `ws5_path_b_20261226_233556_387_p32332`, `Judge 1.4` frozen) verified **`47/49`** native shapes end-to-end with **`solver_failed=0`**, **`new_confirmed_vs_pre=0`**, `L7` peak `1,641.0 MB` (soft cap `1.5 GB`), transformed `Nord Plate / T11` passing, and retained-authored `Blades / T4` passing. Only `Imp Light / Cloak-upper` and `Imp Med / Cloak-upper` fell back (`ValueError('Empty block')` at `tools/ws5_qp_panel.py:149`).
+
+| Comparison (`L7 − control`, all 49 shapes) | Confirmed | Body poke | Fold | Crush | Stretch | Smear | Spikes | Float |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Fast (5 poses) vs C4b | −232 | −48 | −14 | −81 | +17 | −754 | +8 | +49 |
+| 22-step Sweep vs C4b | −2,879 | −1,269 | −1,178 | −690 | −265 | −3,163 | −4 | +83 |
+| 22-step Sweep vs H9b | −5,031 | −284 | −22,396 | −1,341 | −4,490 | −6,751 | −2,887 | +12,550 |
+
+`upstream_larger` flagged **`45/47`** verified shapes, and `float_n` jumped **`+12,550`** vs `H9b` (vs `+83` vs `C4b`), reinforcing that chest-cup separation (Steel `float 141 → 178`) originates upstream of Stage 5. Native visual sign-off on the saved `Steel`, `Queen`, and `Blades` `rechecks` NPZs, the 2 `Cloak-upper` `Empty block` fallbacks, and the 1-shape Steel upstream A/B remain open. No promotion or merge is approved.
+
 ## Local evidence
 
-Reviewed against branch snapshot `e4bd0c4`. The owner supplied `WS5-owner-review.json`. Local run IDs under `.dv_bench/runs/` are `ws5_panel_summary_20261226_173652`, `ws5_poke_20261226_190227_704707` and `ws5_visual_20261226_194153_167560`. The review used cached diagnostic meshes without in-game materials, physics or neighboring garments. No 49-shape native L7 result exists yet.
+Reviewed against branch snapshot `e4bd0c4`. The owner supplied `WS5-owner-review.json`. Local run IDs under `.dv_bench/runs/` are `ws5_panel_summary_20261226_173652`, `ws5_poke_20261226_190227_704707`, `ws5_visual_20261226_194153_167560`, `ws5_path_b_20261226_233556_387_p32332`, and `ws5_path_b_20261227_031906_598_p26420`. The earlier 12-stage review used cached diagnostic meshes without in-game materials, physics or neighboring garments; native Path B `rechecks` meshes now exist for visual follow-up.

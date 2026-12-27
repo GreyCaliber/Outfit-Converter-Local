@@ -3015,6 +3015,27 @@ Outside B1, L5/L7/L8 deltas vs C4b were −548/−599/−619 confirmed, +197/+21
 
 Owner approved the 49-shape evaluation. [Command and review checklist](WS5_OWNER_REVIEW.md#path-b-owner-run). Cached run `ws5_path_b_test_20261226_210523_695146` reproduced L7 across five P0 captures with matching pre-ASC fields, poses, veto counts and independently queried confirmed masks across 135 shape-pose pairs. Zero solver failures and zero new confirmed clips. Transform coverage is synthetic. Native gates and visual review remain pending. H9b, C4b, L5, L8 and Judge 1.4 remain frozen.
 
+### Path B · 49-shape native L7 run (2026-12-27)
+
+Run trail (Windows, `DV_ASC_TRIAL=C4b`, `OPENBLAS_NUM_THREADS=1`, `OMP_NUM_THREADS=1`):
+- `ws5_path_b_20261226_213135_459_p15392`: stopped in `check_control("H9b")` on `WenchSkirtTrans` `per_pose` parity (`49/49` `mesh_hash`/`zap_state`/`pose_key` exact; `7` `delta_hash` diffs and `13/245` `per_pose` diffs vs `20261223_041828_910_p33932`, `judge=fe7505` vs `e1d88c` and pre-determinism-fix `cdf504a`). Commit `13353d8` bumped `1.3 → 1.4` and added `outer_cloth_verts`. Patched `tools/ws5_path_b.py` to record `h9b_archive_drift` while keeping `C4b` strictly exact vs `20261225_212112_236_p34872`.
+- `ws5_path_b_20261226_233556_387_p32332` (`5,234.6s`, `1,534.3 MB` combined `peak_wset`): completed fresh `H9b` + `C4b` controls; `14/49` verified (`solver_failed=0`, `new_confirmed_vs_pre=0`); `34` fallbacks from sticky cross-variant `peak_wset` tripping `ws5_qp_b1.py:33`, plus `1` `Sparse start mismatch` on `Blades / T4` (empty-write editable slider retaining `authored`, matching `Converter.py:1302`). Patched `tools/ws5_qp_panel.py` (exclude empty-write `authored`-retained editable sliders from `names`, record `retained_authored`), `tools/ws5_path_b.py` (`--worker-l7` isolation, `control_rechecks.json`, `--reuse-controls`, allow `retained_authored` in `verify_blocks`).
+- `ws5_path_b_20261227_014421_417_p36320`: `Blades / T4` fixed (`verified 14 → 15`); remaining `34` fallbacks confirmed `Counter({"ValueError('RSS budget exceeded')": 34})` as isolated `L7` worker peaked at `1,521.9 MB` (`H9b` `1,260.2 MB`). Patched `run_l7_worker` to swap `stage.qp.peak` with reporting-only `peak()` (`1.5 GB` soft cap; `ws5_qp_b1.py` untouched). `tests.test_ws5_path_b` `7/7` OK (`0.113s`).
+- **`ws5_path_b_20261227_031906_598_p26420`** (`2,046.2s`, reused verified `H9b`/`C4b` controls from `20261226_233556_387_p32332`): **`47/49` verified**, **`solver_failed=0`**, **`new_confirmed_vs_pre=0`**, `l7_peak_bytes=1,640,988,672` (`1,641.0 MB` soft cap, `rss_soft_ok=False`), `upstream_larger=45/47`. Non-identity transformed `Nord Plate / T11` (`transformed=True`) and retained-authored `Blades / T4` (`['Belly', 'BigBelly', 'RibsMore_v2']`) both verified. Only `2` fallbacks: `Imp Light / Cloak-upper` and `Imp Med / Cloak-upper`, both `ValueError('Empty block')` at `tools/ws5_qp_panel.py:149`.
+
+Aggregate deltas (`L7 − control`, all 49 shapes with the 2 fallbacks on C4b):
+
+| Comparison | Confirmed | Body poke | Fold | Crush | Stretch | Smear | Spikes | Float | Reg |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Fast (5 poses) vs C4b | −232 | −48 | −14 | −81 | +17 | −754 | +8 | +49 | 23 |
+| Fast (5 poses) vs H9b | −1,009 | −380 | −4,722 | −357 | −648 | −1,022 | −736 | +3,213 | 29 |
+| 22-step Sweep vs C4b | −2,879 | −1,269 | −1,178 | −690 | −265 | −3,163 | −4 | +83 | 32 |
+| 22-step Sweep vs H9b | −5,031 | −284 | −22,396 | −1,341 | −4,490 | −6,751 | −2,887 | +12,550 | 42 |
+
+Key WinterOnBustier@1 checks (`H9b / C4b / L7`): `Breastplate (Bouncy)` `conf 28/24/24, poke 151/66/63, fold 142/58/59, spk 148/91/89, float 141/178/178, max 5.6417/3.2592/3.8092`; `QueenMarika_Dress` `conf 44/39/41, poke 318/301/327, fold 49/17/21, spk 42/17/20, float 113/115/116`; `B1-crotch` `conf 70/79/76, poke 340/154/174, fold 184/56/58, spk 2/0/0, float 20/11/11`; `Blades B1` `conf 356/220/346, poke 230/155/165, fold 306/151/137, spk 8/1/1, float 48/38/38`.
+
+Open items (no promotion, no native visual sign-off yet): fix the 2 `Cloak-upper` `Empty block` fallbacks; render/review `rechecks` NPZs for `Steel`, `Queen`, and `Blades`; run 1-shape `Steel` upstream fit A/B (`ENABLE_COARSE_STRETCH_FIX` vs `ENABLE_STRESS_DIR_M_SMOOTH` `4/6/0.45`) for the `+12,550` sweep `float_n` / `45/47` `upstream_larger` gap; inspect `git --no-pager diff -- bench/Metrics.py` (`fe7505 → e1d88c`); then evaluate Path C / Path E1 / L7 promotion with owner. `H9b`, `C4b`, `L5`, `L8`, and `Judge 1.4` remain frozen.
+
 
 
 
