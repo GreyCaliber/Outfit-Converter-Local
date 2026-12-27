@@ -53,7 +53,9 @@ Pass `--verify-zaps` on cached runs. Legacy `20261218`/`20261219` capture IDs ar
 
 ## 4. Next Queue & Quick Commands
 
-**Frozen B1 checkpoint L5 alongside L3 and C4b.** B1 tuning closed, L9 skipped. [Cached generalization screen](docs/WS5_EXPERIMENT_HISTORY.md#cached-qp-generalization-2026-12-26) keeps L7/L8 as comparisons. All 12 new trials passed parity and zero-new-confirmed checks. Nordic unchanged, every active trial Fast mixed with regression. Next investigate missed C4b body-poke repairs on B1-crotch and Queen, particularly the BustierXL sweep. No adoption.
+**WS5 decision pending · [Owner review and Path B proposal](docs/WS5_OWNER_REVIEW.md).** Body-poke attribution and cached visual review complete. Review L7 for an opt-in 49-shape evaluation against H9b and C4b. Keep L8 for clearance comparison and L5 frozen. Steel's visible gap and Queen's left-side spike remain open. All active cached Fast verdicts were mixed with regression. B1 tuning closed, L9 skipped. No promotion or native L7 run.
+
+See the [12 labeled comparisons](docs/images/ws5-owner-review/README.md). For future review images, follow the [labeling convention](docs/images/ws5-owner-review/README.md#labeling-future-images) so each image identifies its garment, pose, variant, view and source when opened independently.
 
 **T1-strap complete.** [Native results](docs/WS5_EXPERIMENT_HISTORY.md#imperial-light-t1-strap-2026-12-25) in `ws5_strap_20261225_225634_746_p34984`. Reject 3/3/0.35 and defer rebinding. Retain C4b. Recommended next design is a bounded joint solver with direct C4b parity, triangle poke witnesses, Winter grow and fold guards, immutable protected fields and per-shape rollback. No repeat of the historical block needed.
 
