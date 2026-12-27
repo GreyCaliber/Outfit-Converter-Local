@@ -18,7 +18,7 @@ from tools.ws5_p1b import Guard  # noqa: E402
 from tools.ws5_p0 import save, require  # noqa: E402
 
 
-def replay(d, a, b, engine, stress):
+def replay(d, a, b, engine, stress, *, observe=None, trial=False):
     c, m = b.Converter, b.MorphEngine
     panel = a.report["panel"]
     args = d.v, d.normals, d.tri
@@ -55,7 +55,21 @@ def replay(d, a, b, engine, stress):
         first = "stress" not in steps
         if not first:
             record("pose_stretch", raw)
-        res = c.run_stress_rounds(local, shape, raw, *other)
+        if first and observe is not None:
+            from unittest.mock import patch
+
+            calibrate = local.calibrate_stacked_stress_pose
+
+            def capture(*args, **kwargs):
+                before = {n: v.copy() for n, v in raw.items()}
+                result = calibrate(*args, **kwargs)
+                observe(local, args[6], before, raw, editable)
+                return result
+
+            with patch.object(local, "calibrate_stacked_stress_pose", capture):
+                res = c.run_stress_rounds(local, shape, raw, *other)
+        else:
+            res = c.run_stress_rounds(local, shape, raw, *other)
         record("stress" if first else "recalibrated", raw)
         return res
 
@@ -68,8 +82,8 @@ def replay(d, a, b, engine, stress):
     movement = ws5_path_b.movement(
         np.load(d.folder / "h9b.npy")[:, active], pre[:, active], d.control[:, active], panel
     )
-    require(movement == a.report["trials"][d.key]["displacement"], "pre mismatch " + d.key)
-    _, _, aux = ws5_l7.apply(
+    require(trial or movement == a.report["trials"][d.key]["displacement"], "pre mismatch " + d.key)
+    _, stats, aux = ws5_l7.apply(
         engine,
         sg,
         raw,
@@ -82,6 +96,10 @@ def replay(d, a, b, engine, stress):
         authored=d.orig,
         morph=m,
     )
+    if trial:
+        require(not stats["solver_failed"] and not stats["new_confirmed_vs_pre"], "Unsafe L7 projection")
+        steps["L7"] = aux.decoded
+        return steps
     require(
         np.array_equal(aux.actual, d.control)
         and ws5_path_b.inventory(aux.decoded) == ws5_path_b.inventory(d.disk),

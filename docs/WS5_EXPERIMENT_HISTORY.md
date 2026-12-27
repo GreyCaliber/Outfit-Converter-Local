@@ -3175,3 +3175,89 @@ Initial runs `1798382183142863500` and `1798382192137816000` stopped on tiny red
 | Serialized L7 | 6.167 | 42 | 4.551 | 33 |
 
 Full Winter Breasts projection rises 0.614→3.317u during stress. Full Plus SSBBW UltKir body projection rises 1.073→2.973u during single-slider stretch limiting. Projections are onto each stage's own total mismatch. The directions can change. Full Plus also gains 14 flags at conform. These are distinct problems. Next hypothesis for Winter only: during the first stress calibration, penalize additional relative movement at the rest join compared with the pre-stress state, with normal clearance, protected rows, coupling and all 27 guards enforced. Keep both fittings and strap in the evaluation. Preserve the unmodified per-shape fallback. No further adjustment to global smoothing or the late repair cap is justified by this screen.
+
+### Imperial Light corner distortion (2026-12-27)
+
+**Decision.** Reject A3–A6. Keep L7 experimental and H9b production. All results below use archived B1 Imperial Light data and the prior 27-pose panel. No fresh conversion, BodySlide candidate review or game validation. Judge 1.4 and installed mods unchanged.
+
+**Attribution.** Paired control replay after cleanup `ws5_join_trace_1798386590387656300` matched both shapes. [Spike diagnostic](../tools/ws5_spike_floor.py) runs `ws5_spike_floor_1798386842296869700` (absolute growth), `1798386928242488100` (also stretch ratio), `1798387096497045900` (also inside Plus calibration). The last folder includes `corner.png`, an orthographic plot of the two archived shapes. The zero-slider rest mesh differs from the t=0 BustierXL base. The source comparison stacks only original fields. No claim of equivalent body clearance.
+
+- Largest absolute growth at full Winter is edge 12–14, across the front. Length 7.432u at rest, 33.015u with original fields, 40.371u in L7. Judge reports the difference 32.939u, not a ratio. A long span can grow with the body.
+- Highest ratio at both full endpoints is edge 12–21, across the strap corner. Length 0.405u at rest. At full Winter the original, conform and single-stretch lengths all round to 1.429u. The first Plus calibration expands it from 1.562 to 12.490u under Winter weights. The changes in BreastsNewSH and Breasts project +6.16 and +3.95u along the final edge direction during this call. The second BustierXL call partly undoes that movement. The next Plus call stretches it again. At full Plus, conform itself already increases the edge from 0.996 to 4.912u.
+- The first and second Plus calibrations raise the 76-sample Winter join RMS from 2.612 to 5.263u and 3.601 to 6.170u respectively. A change can help the calibrated pose and hurt another via shared sliders.
+
+| Length of edge 12–21 (u) | Before Plus push | Before second push | Before bridge | Before spike limiter | After limiter and final check |
+|---|---:|---:|---:|---:|---:|
+| Winter full, round 1 | 1.562 | 3.598 | 4.000 | 4.000 | 12.490 |
+| Winter full, round 2 | 8.352 | 9.909 | 10.197 | 10.197 | 13.403 |
+| Plus full, round 1 | 4.325 | 5.699 | 5.953 | 5.632 | 9.945 |
+| Plus full, round 2 | 8.181 | 9.228 | 9.437 | 8.841 | 10.477 |
+
+**What a late repair can achieve.** Given per-vertex travel radii, subtract both endpoint radii from each length and subtract the vertex radius plus mean neighbor radius from each displacement deviation. Count only edges and vertices still over Judge thresholds, with 1e-6 slack. At 3u per vertex relative to L7, even ignoring locks, at least 49 bad edges and 4 flagged vertices remain at full Winter. With ASC locked vertices held fixed, the lower bounds are 67 edges and 17 vertices at full Winter and 45 edges and 8 vertices at full Plus. These are metric bounds specific to this local screen. They do not prove visible distortion is unavoidable under other approaches.
+
+**Trials.** See `screening.json` and `conversion.log` under each local run. Upstream variants report downstream safety failures and discard the entire candidate. Late variants use A2 slider refitting. Counts across the 22 ramp rows are occurrences.
+
+- A3 `ws5_join_stress_1798386814591551100` counteracted relative Winter join drift after the first Plus call. Initial `1798386722930149600` stopped on missing raw support. `1798386745217270800` used raw intermediate snapshots without all fixed fields. Final snapshots use sparse decoded fields with fixed blocks. Final Winter RMS 6.167→5.935u and spikes 42→41, Plus 33→34. Lost crossings on one side, 1.811u held-pose drift, downstream protected-field changes and seven slider regressions. The correction itself kept held join samples within 0.000008u before further calibration.
+- A4 `ws5_attachment_1798386986535306200` targeted four stretched edges shorter than 0.55u at rest, toward their base vectors. Edge 12–21 at full Winter 13.405→12.723u. Added smear at t=.1 and spikes at .5 and 1.
+- A5 `ws5_attachment_1798387024502384000` restricted A4 to each higher-deviation endpoint. Length 13.062u, no spike count gain, one extra smear at t=.1. A2 repeat `ws5_attachment_1798387032405938100` matched the previous A2 JSON exactly.
+- A6 `ws5_join_stress_1798387141780961300` rolled back eligible Plus limiter updates at short edges that grew past 4u or further above it. Protected groups stayed excluded from the rollback. Full Winter edge 12–21 fell to 5.497u but 61–69 rose 12.928→14.853u with 69 locked. Winter join RMS 7.173u and lost one side's crossings. Full Plus length 10.491→6.133u with a new or deeper confirmed witness. Total folds 57→92, spike occurrences 389→402. Seven slider regressions and downstream protection failures. Do not disable the limiter.
+
+**Next test.** During the limiter's proposed step, constrain differential motion on thin edges before clearance evaluation. Test paired motion against both poses and the neighboring triangles, with zero movement on protected endpoints. Avoid per-shape or vertex-ID rules. Retain original fallback. No global threshold changes.
+
+```powershell
+py -3 -B -X utf8 tools\ws5_spike_floor.py
+py -3 -B -X utf8 tools\ws5_join_stress.py
+py -3 -B -X utf8 tools\ws5_attachment.py --short-edges
+py -3 -B -X utf8 tools\ws5_attachment.py --tips
+py -3 -B -X utf8 tools\ws5_join_stress.py --veto
+py -3 -B -X utf8 -m unittest discover -s tests
+```
+
+### Imperial Light paired limiter (2026-12-27)
+
+**Reject A7 and A8.** [Offline stress screen](../tools/ws5_join_stress.py) replays both B1 controls exactly. Four edges selected from full Winter L7 by A4's short-edge rule, merged with seam, rigid and tube groups. Project each eligible slider write to the mean group displacement relative to limiter entry before the internal clip check, including retries. Pin the group to entry if protected or missing support. This constrains the limiter only. Later calibration and L7 can still change protected fields relative to control, which rejects the candidate. Fittings remain at L7 for final checks.
+
+| Measure | L7 | A7 Plus only | A8 Plus and both Winter calibrations |
+|---|---:|---:|---:|
+| Winter full edge 12–21 (u) | 13.405 | 5.715 | 5.207 |
+| Winter full edge 61–69 (u) | 12.928 | 11.767 | 5.068 |
+| Winter full fitting crossings by side | 6 / 6 | 0 / 0 | 22 / 0 |
+| Winter full join RMS (u) | 6.167 | 7.500 | 6.441 |
+| Full Winter / Plus spike vertices | 42 / 33 | 38 / 32 | 41 / 31 |
+| Spike occurrences across 22 ramp poses | 389 | 418 | 410 |
+| Fold occurrences across 22 ramp poses | 57 | 136 | 65 |
+| Confirmed penetration occurrences across 22 ramp poses | 59 | 66 | 59 |
+
+A7 run `ws5_join_stress_1798412615539180200` used raw intermediate lengths. Repeat `ws5_join_stress_1798412683470900500` includes fixed fields and sparse encoding in the intermediate log, with identical final pose rows. Edge 12–21 held at 4.00u during the first Plus limiter. Edge 61–69 grew from 3.52 to 11.77u between Plus limiter calls. A8 `ws5_join_stress_1798412666144733400` also paired during BustierXL and WinterOnBustier. Both corners shortened, but both full poses had new or deeper confirmed witnesses. The identical A8 total hides these changes. Seven A7 and six A8 individual sliders regressed. Crossings are a proxy for attachment. No native, BodySlide or in-game validation.
+
+Next hypothesis: limit common translation by fitting separation and incident triangle distortion during candidate selection. Pairing alone allows both endpoints to drift together. Preserve locked groups and final fallback. 455 tests passed.
+
+```powershell
+py -3 -B -X utf8 tools\ws5_join_stress.py --paired
+py -3 -B -X utf8 tools\ws5_join_stress.py --paired-both
+py -3 -B -X utf8 -m unittest discover -s tests
+```
+
+### Imperial Light bounded pairs (2026-12-27)
+
+**Reject A9 and A10.** [Offline screen](../tools/ws5_join_stress.py) on the A8 paired limiter. Before each clip check, backtrack the cumulative common translation of each group from full to 1/16 in halves, otherwise zero. Compare against zero translation for that group at limiter entry with other current proposals retained. Check peak and RMS separation at affected material samples against L7 fittings and check incident triangle turns, crush and anisotropy at both full endpoints. The internal clipping check sees the adjusted stack. Final 27-pose and isolated-slider gates remain unchanged.
+
+A9 `ws5_join_stress_1798412811933726800` allowed no additional local separation. All 60 group attempts went to zero. A10 `ws5_join_stress_1798412866987384700` allowed 0.25u local separation increase per group check. Repeat `ws5_join_stress_1798412915424394700` matched the entire report. Four of 52 attempted group translations passed locally, all during the first BustierXL limiter. The other 48 fell back to zero. Incident anisotropy stopped 199 of 242 rejected scales. Attempt counts include retries.
+
+| Metric | L7 | A9 | A10 |
+|---|---:|---:|---:|
+| Full Winter corner edges (u) | 13.405 / 12.928 | 6.095 / 5.479 | 5.795 / 5.466 |
+| Full Winter fitting crossings | 6 / 6 | 13 / 12 | 15 / 12 |
+| Full Winter join RMS (u) | 6.167 | 8.366 | 8.385 |
+| Full Winter / Plus spike flags | 42 / 33 | 37 / 32 | 38 / 31 |
+| Ramp spike occurrences | 389 | 382 | 378 |
+| Ramp folds | 57 | 98 | 96 |
+| Ramp confirmed penetration occurrences | 59 | 68 | 68 |
+
+Crossings alone do not establish correct attachment. Both trials regressed six individual sliders. Ramp totals cover 22 poses. No native or visual validation. Keep L7 and frozen production. Next trace which adjacent unpaired rows and upstream pushout steps drive fold and join drift with the pair pinned. 457 tests passed.
+
+```powershell
+py -3 -B -X utf8 tools\ws5_join_stress.py --bounded
+py -3 -B -X utf8 tools\ws5_join_stress.py --bounded-slack
+py -3 -B -X utf8 -m unittest discover -s tests
+```

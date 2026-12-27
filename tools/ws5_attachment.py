@@ -82,9 +82,10 @@ def mode(weights, target, hold):
     return result.x
 
 
-def propose(a, x, y, fitting, locked, freeze, groups, names):
+def propose(a, x, y, fitting, locked, freeze, groups, names, *, relative=None, fields=None):
     # Fit one shared direction across Winter. Keep the two bases, Plus and Tier 3 fixed.
     panel = a.report["panel"]
+    fields = a.disk if fields is None else fields
     weights = np.array([[p["weights"].get(n, 0.0) for n in names] for p in panel])
     winter = [i for i, p in enumerate(panel) if p["pose_key"] == "BustierXL@1"]
     (target,) = winter
@@ -98,7 +99,12 @@ def propose(a, x, y, fitting, locked, freeze, groups, names):
     for ids in groups.values():
         if locked[ids].any() or freeze[ids].any() or not x[:, ids].any():
             continue
-        keep = [j for j, n in enumerate(names) if (np.linalg.norm(a.disk[n][ids], axis=1) > 1e-5).all()]
+        keep = [
+            j
+            for j, n in enumerate(names)
+            if (np.linalg.norm(fields[n][ids], axis=1) > 1e-5).all()
+            and (np.linalg.norm(a.disk[n][ids], axis=1) > 1e-5).all()
+        ]
         if not keep:
             continue
         c = np.zeros(len(names))
@@ -111,7 +117,7 @@ def propose(a, x, y, fitting, locked, freeze, groups, names):
     basis = np.array(cols, float).T
     coeff = np.array(coeff)
     response = weights @ coeff.T
-    disp = y @ fitting - x @ a.control
+    disp = y @ fitting - x @ a.control if relative is None else relative
     matrix = (x @ basis)[None] * response[:, None, :]
     # Dampen differential motion across neighboring vertices.
     edges = np.unique(np.sort(a.tri[:, [[0, 1], [1, 2], [2, 0]]].reshape(-1, 2), axis=1), axis=0)
@@ -123,10 +129,12 @@ def propose(a, x, y, fitting, locked, freeze, groups, names):
     vec /= np.maximum(1, np.linalg.norm(vec, axis=1, keepdims=True))
     changes = np.einsum("vg,gs,gc->svc", basis, coeff, vec)
     travel = np.linalg.norm(weights @ changes.reshape(len(names), -1), axis=1)
-    scale = min(1.0, 0.749 * np.sqrt(len(a.v)) / max(travel.max(), 1e-9), 2.999 / max(abs(response).max(), 1e-9))
-    trial = dict(a.disk)
+    scale = min(
+        1.0, 0.749 * np.sqrt(len(a.v)) / max(travel.max(), 1e-9), 2.999 / max(abs(response).max(), 1e-9)
+    )
+    trial = dict(fields)
     for n, delta in zip(names, changes):
-        trial[n] = (a.disk[n] + scale * delta).astype(np.float32)
+        trial[n] = (fields[n] + scale * delta).astype(np.float32)
     return trial, hold
 
 
@@ -143,7 +151,9 @@ def load_case():
     (row,) = [r for r in sweep if r["shape"] == "T1-strap"]
     (osp,) = (B1 / "L7").rglob(row["osp"])
     (ss,) = [
-        s for s in c.parse_xml_safe(str(osp)).getroot().findall("SliderSet") if s.get("name") == row["sliderset"]
+        s
+        for s in c.parse_xml_safe(str(osp)).getroot().findall("SliderSet")
+        if s.get("name") == row["sliderset"]
     ]
     nif = m.pynifly.NifFile(
         str(osp.parent.parent / "ShapeData" / ss.findtext("DataFolder") / ss.findtext("SourceFile"))
@@ -214,7 +224,37 @@ def slider_audit(metrics, a, disk, names):
     return bad
 
 
-def run(freeze_regressions):
+def short_edges(a, metrics):
+    """Restore short edges stretched by the Winter ramp toward their base vectors."""
+    panel = a.report["panel"]
+    base, target = [
+        next(i for i, p in enumerate(panel) if p["pose_key"] == k) for k in ("BustierXL@0", "BustierXL@1")
+    ]
+    u, v = metrics.unique_edges(a.tri)
+    rest = np.linalg.norm(a.v[u] - a.v[v], axis=1)
+    length = np.linalg.norm(a.control[target, u] - a.control[target, v], axis=1)
+    mask = (
+        (rest < 0.55)
+        & (length > metrics.SPIKE_MIN_LEN)
+        & (length > metrics.SPIKE_MIN_RATIO * np.maximum(rest, metrics.SPIKE_REST_FLOOR))
+    )
+    require(mask.any(), "No stretched short edges")
+    matrix = np.eye(len(a.v))[u[mask]] - np.eye(len(a.v))[v[mask]]
+    return matrix, matrix @ (a.control[base] - a.control)
+
+
+def tip_locks(a, metrics, matrix, lock):
+    """Protect the less displaced endpoint relative to its immediate neighbors."""
+    target = next(i for i, p in enumerate(a.report["panel"]) if p["pose_key"] == "BustierXL@1")
+    dev = metrics.compute_spikes(a.v, a.control[target], tris=a.tri)["vert_dev"]
+    protected = lock.copy()
+    for row in matrix:
+        ids = np.flatnonzero(row)
+        protected[ids[dev[ids] == dev[ids].min()]] = True
+    return protected
+
+
+def run(freeze_regressions, *, short=False, tips=False):
     import ActiveSetClear as asc
     import ws5_native_context as native
 
@@ -230,37 +270,82 @@ def run(freeze_regressions):
     names = sorted(set(a.report["trials"][a.key]["sliders"]) - blocked)
     metrics = b.Metrics
     history = []
+    matrix, relative = short_edges(a, metrics) if short else (x, None)
+    if tips:
+        require(short, "Tips require short edges")
+        lock = tip_locks(a, metrics, matrix, lock)
     while True:
-        trial, hold = propose(a, x, y, f.control, lock, freeze, groups, names)
+        trial, hold = propose(a, matrix, y, f.control, lock, freeze, groups, names, relative=relative)
         disk, changes = native.materialize(trial, a.disk, a.disk, a.disk, set(names), blocked, None, m)
         regressions = slider_audit(metrics, a, disk, changes["changed_sliders"])
         if not freeze_regressions or not regressions:
             break
         history.append(regressions)
         names = [n for n in names if n not in regressions]
+    experiment = "A4" if short else ("A2" if freeze_regressions else "A1")
+    if tips:
+        experiment = "A5"
+    result = assess(
+        a, f, b, judge, x, y, lock, freeze, groups, disk, hold, changes, regressions, history, experiment
+    )
+    if short:
+        result["edges"] = [np.flatnonzero(row).tolist() for row in matrix]
+        result["lengths"] = {
+            name: np.linalg.norm(matrix @ poses, axis=-1).tolist()
+            for name, poses in (("L7", a.control), (experiment, a.stack(a.v, disk)))
+        }
+    return result
+
+
+def assess(
+    a,
+    f,
+    b,
+    judge,
+    x,
+    y,
+    lock,
+    freeze,
+    groups,
+    disk,
+    hold,
+    changes,
+    regressions,
+    history,
+    experiment,
+    *,
+    upstream=False,
+):
+    metrics, m = b.Metrics, b.MorphEngine
+    rejects = []
+    require(disk.keys() == a.disk.keys(), "Inventory drift")
     for n, d in disk.items():
         delta = d - a.disk[n]
-        require(np.array_equal(d.any(1), a.disk[n].any(1)), "Support drift")
-        require(not delta[lock].any() and not delta[freeze, 0].any(), "Lock drift")
-        require(all(np.ptp(delta[g], axis=0).max() < 1e-6 for g in groups.values()), "Coupling drift")
-        require(abs(delta).max() <= 0.150001, "Slider cap exceeded")
+        if not delta.any():
+            continue
+        tests = {
+            "support": np.array_equal(d.any(1), a.disk[n].any(1)),
+            "lock": not delta[lock].any() and not delta[freeze, 0].any(),
+            "coupling": all(np.ptp(delta[g], axis=0).max() < 1e-6 for g in groups.values()),
+            "cap": abs(delta).max() <= 0.150001,
+        }
+        if not all(tests.values()):
+            rejects.append(dict(slider=n, reasons=[k for k, ok in tests.items() if not ok]))
     candidate = a.stack(a.v, disk)
     motion = np.linalg.norm(candidate - a.control, axis=2)
-    require(
-        motion[hold].max() < 2e-5 and motion.max() <= 3.0 and np.sqrt((motion**2).mean(1)).max() <= 0.75,
-        "Motion drift",
-    )
+    if motion[hold].max() >= 2e-5 or motion.max() > 3.0 or np.sqrt((motion**2).mean(1)).max() > 0.75:
+        rejects.append(dict(reasons=["motion"]))
+    bounded = not rejects
+    require(upstream or bounded, "Late repair constraint drift")
     seams = metrics._coincident_seam_pairs(a.v.astype(float))
     require(not np.any(np.ptp(np.sign(f.v[f.tri, 0]), axis=1)), "Mixed fitting sides")
     sides = [f.tri[f.v[f.tri[:, 0], 0] * sign > 0] for sign in (-1, 1)]
-    experiment = "A2" if freeze_regressions else "A1"
     rows = {"L7": [], experiment: []}
     movable = ~(lock | freeze)
     for ids in groups.values():
         if not movable[ids].all():
             movable[ids] = False
     floors = {}
-    rejects = []
     with np.load(a.folder / "confirmed.npz") as masks:
         confirmed = masks["final"]
     for i, p in enumerate(a.report["panel"]):
@@ -287,11 +372,14 @@ def run(freeze_regressions):
                 floors[key] = dict(
                     blocked=int((floor > 2e-5).sum()), peak=floor.max(), rms=np.sqrt(np.mean(floor**2))
                 )
-            else:
+            elif bounded:
                 require(np.all(distances >= floor - 2e-5), "Contradicted motion bound")
             hits = [len(anchors(pts, a.tri, f.control[i], side)[0]) for side in sides]
             result.update(
-                pose_key=key, anchor_rms=np.sqrt(np.mean(distances**2)), anchor_max=distances.max(), crossings=hits
+                pose_key=key,
+                anchor_rms=np.sqrt(np.mean(distances**2)),
+                anchor_max=distances.max(),
+                crossings=hits,
             )
             rows[label].append(result)
             labels, sd = judge.classify(pts, surf, slice(None))
@@ -301,7 +389,8 @@ def run(freeze_regressions):
         require(np.array_equal(checks[0][0], confirmed[i]), "Control confirmed mismatch")
         if i < 22:
             require(
-                key == a.sweep[i]["pose_key"] and all(old[k] == a.sweep[i][k] for k in (*METRICS, "pen_tris")),
+                key == a.sweep[i]["pose_key"]
+                and all(old[k] == a.sweep[i][k] for k in (*METRICS, "pen_tris")),
                 "Control sweep mismatch " + key,
             )
         reasons = [
@@ -354,12 +443,17 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--freeze-regressions", action="store_true")
+    parser.add_argument("--short-edges", action="store_true", help="A4. Includes single-slider refitting.")
+    parser.add_argument("--tips", action="store_true", help="A5. Move only the higher-deviation endpoint.")
     args = parser.parse_args()
     out = RUNS / ("ws5_attachment_" + str(time.time_ns()))
     out.mkdir()
     print(out, flush=True)
-    with (out / "conversion.log").open("w", encoding="utf8") as log, redirect_stdout(log), redirect_stderr(log):
-        result = run(args.freeze_regressions)
+    with (out / "conversion.log").open("w", encoding="utf8") as log, redirect_stdout(log), redirect_stderr(
+        log
+    ):
+        short = args.short_edges or args.tips
+        result = run(args.freeze_regressions or short, short=short, tips=args.tips)
     save(out / "screening.json", result)
     print(
         result["experiment"],
