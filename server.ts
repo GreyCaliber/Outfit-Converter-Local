@@ -77,6 +77,25 @@ function readTextSafe(relPath: string, baseDir = BENCH_DIR): string {
   }
 }
 
+const textFileCache = new Map<string, { mtimeMs: number; size: number; content: string }>();
+
+function readTextCached(relPath: string, baseDir = BENCH_DIR): string {
+  const full = resolveConfined(relPath, baseDir);
+  if (!full) return '';
+  try {
+    const stat = fs.statSync(full);
+    const cached = textFileCache.get(full);
+    if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+      return cached.content;
+    }
+    const content = fs.readFileSync(full, 'utf-8');
+    textFileCache.set(full, { mtimeMs: stat.mtimeMs, size: stat.size, content });
+    return content;
+  } catch {
+    return '';
+  }
+}
+
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -300,9 +319,9 @@ async function startServer() {
   app.get('/api/experiments', (_req, res) => {
     const trace = readTextSafe('ws4_trace_latest.txt');
     const ablate = readTextSafe('ablate_latest.txt');
-    const handoffMd = readTextSafe('AGENT_HANDOFF.md', __dirname);
-    const geminiBriefMd = readTextSafe('docs/GEMINI_WS5.md', __dirname);
-    const ws5HistoryMd = readTextSafe('docs/WS5_EXPERIMENT_HISTORY.md', __dirname);
+    const handoffMd = readTextCached('AGENT_HANDOFF.md', __dirname);
+    const geminiBriefMd = readTextCached('docs/GEMINI_WS5.md', __dirname);
+    const ws5HistoryMd = readTextCached('docs/WS5_EXPERIMENT_HISTORY.md', __dirname);
     res.json({
       experiments: [...inMemoryExperiments].reverse(),
       ws4Trace: trace,
@@ -403,6 +422,7 @@ async function startServer() {
       'PENETRATION_MARGIN',
       'SINGLE_SLIDER_MARGIN',
       'NORMAL_ALIGNMENT_THRESHOLD',
+      'ACTIVE_SET_CLEAR_MAX_ROUNDS',
     ] as const;
     const boolKeys = [
       'PATCH_EXISTING_SLIDERS',
@@ -412,6 +432,10 @@ async function startServer() {
       'SPLIT_UNBACKED_OSD_CHAINS',
       'FWD_DIR_HORIZONTAL_ONLY',
       'CONSISTENT_REST_NORMALS',
+      'ENABLE_STRESS_DIR_M_SMOOTH',
+      'ENABLE_DIR_M_MAG_CAP',
+      'ENABLE_COARSE_PASS_C_NORMAL_PROJ',
+      'ENABLE_ACTIVE_SET_CLEAR',
     ] as const;
 
     for (const key of numKeys) {
@@ -432,6 +456,14 @@ async function startServer() {
         }
         overrides[key] = body[key];
       }
+    }
+    if ('ACTIVE_SET_TRIAL' in body) {
+      const trial = body.ACTIVE_SET_TRIAL;
+      if (trial !== 'C4b' && trial !== 'C4c' && trial !== 'C4d') {
+        res.status(400).json({ error: 'Invalid value for ACTIVE_SET_TRIAL (expected C4b, C4c, or C4d).' });
+        return;
+      }
+      overrides.ACTIVE_SET_TRIAL = trial;
     }
     res.json({ configHash: computeConfigHash(overrides) });
   });
