@@ -296,23 +296,24 @@ export const APPLIED_SPIKE_FIXES = [
 ];
 
 export const CHECKPOINT_INFO = {
-  date: '2026-12-17',
+  date: '2026-12-26',
   productionEngine: 'H9b (ac79f3)',
   productionCanary: 'ws4_h9b_cord_z_guard_20261215_132621_777_p13416',
   productionFingerprint: '5f532ce1a946',
+  experimentalControl: 'C4b (fp=5462c2ed5574)',
   shadowBranch: 'ws5/solver-v2-prototype',
-  shadowObserverEngine: '5bd0c127821a',
+  shadowObserverEngine: '659aa8',
   judgeVersion: '1.4',
-  latestCompletedExperiment: 'P10d',
-  nextExperiment: 'P11a',
+  latestCompletedExperiment: 'Owner Review (12/12 rendered)',
+  nextExperiment: 'Path B (L7 49-shape native)',
   summary:
-    'H9b remains production on main. P10d closed the Cloak-main body-normal direction trial after failing the strict gate (full Plus 28° buried cloth 63.88u² vs 64.72u² P10c and 74.80u² H9b; folds regressed in 6 poses; 11 already-strained edges exceeded tolerance). WS5 now pivots to P11a–P11c: capturing and attributing earlier single-slider conforming and stretch-limiting corrections before stress calibration.',
+    'H9b remains production on main and C4b remains the experimental control with Judge 1.4 frozen. Across 5 cached shapes (12/12 new trials safe, 0 new confirmed clips vs pre-ASC), joint QP candidate L7 cuts confirmed clips (−610), folds (−324), crush (−239), and smear (−501) vs C4b. Next step is Path B: opt-in L7 Stage 5 integration with non-identity transform support for a 49-shape native run.',
   adoptionGates: [
-    'Zero passing-control or Tier 1 regressions across Compare v2',
-    'Equal or later first-failure t on >= 90% of shapes',
-    '>= 30% fewer shapes with confirmed penetration or spikes across sweep',
-    'Runtime <= 2x current solver; peak RSS tracked against 1.5 GB/worker soft target',
-    'Deterministic outputs across two consecutive runs + owner visual approval',
+    'Peak RSS < 1.5 GB per worker across all 49 shapes',
+    'Zero solver fallbacks, zero solver failures, zero new confirmed clips vs pre-ASC',
+    'Exact serialized pose parity and immutable/Tier-3/fixed fields preserved',
+    'Per-shape regressions reviewed vs both H9b and C4b (Judge 1.4 frozen)',
+    'Owner visual recheck on Steel fit, Queen Plus 0.70 left-side spike, and Blades twisting',
   ],
   hardRules: [
     { id: 'R1', name: 'No Silent Drift', detail: 'Solver/Config changes must pass golden check byte-for-byte unless Gate G6 is invoked.' },
@@ -331,49 +332,49 @@ export const WORKSTREAMS = [
     title: 'Audit & Reconcile',
     status: 'completed',
     artifact: 'Golden check + Config baseline',
-    notes: 'Verified baseline preset stacking weights and invariants; ENABLE_COARSE_STRETCH_FIX=False kept.',
+    notes: 'Verified baseline preset stacking weights and invariants.',
   },
   {
     id: 'WS1',
     title: 'Judge Calibration',
     status: 'completed',
-    artifact: 'Metrics.py v1.4 (fp=b568098ab2df)',
-    notes: 'Adaptive <=1.5u triangle sampling, compute_folds (0.75), overhang_dz=8.0, inward-lining exclusion. 18 human labels: 11/18 ClipAgree, 11/18 DistortAgree.',
+    artifact: 'Metrics.py v1.4 (e1d88c)',
+    notes: 'Adaptive <=1.5u triangle sampling, compute_folds (0.75), overhang_dz=8.0, eps=0.001 in test_pack.json. Frozen.',
   },
   {
     id: 'WS2',
     title: 'Continuous Weight Sweep',
     status: 'completed',
-    artifact: 'Bench.py sweep (fp=bfe5bcaff704)',
-    notes: 'Deterministic 0.0..1.0 (0.1 step) sweep on BustierXL, PlusOnBaphomet, WG1.2Only, PlusXLOnly (582.2s).',
+    artifact: 'Bench.py sweep (22 steps)',
+    notes: 'Deterministic 0.0..1.0 (0.1 step) sweep on BustierXL and PlusOnBaphomet plus 5 endpoint guards.',
   },
   {
     id: 'WS3',
     title: 'Feasibility Ceiling',
     status: 'completed',
-    artifact: 'ceiling_latest.json (fp=ac728dbc1a25)',
-    notes: '47 grouped shapes scored unconstrained to 0.46u margin: 4 fixable, 10 mesh-limited, 33 needs-geometry (742.3s).',
+    artifact: 'ceiling_latest.json (ac728dbc1a25)',
+    notes: '47 grouped shapes scored unconstrained to 0.46u margin: 4 fixable, 10 mesh-limited, 33 needs-geometry.',
   },
   {
     id: 'WS4',
     title: 'Phase 4 Completion',
     status: 'closed',
     artifact: 'H9b (ac79f3 / fp=5f532ce1a946)',
-    notes: 'H0, inv_n, H8, H9b landed. H11/H11b rejected (23/35 regressed). H12 (cleavage canyon) & H13 (collar rim) deferred to WS5.',
+    notes: 'Production baseline on main. H0, inv_n, H8, and H9b landed; H11/H11b rejected.',
   },
   {
     id: 'WS5',
-    title: 'SolverV2 & Native Attribution',
+    title: 'Joint QP & Stage 5 Upgrade',
     status: 'in_progress',
-    artifact: 'ws5/solver-v2-prototype (5bd0c127821a)',
-    notes: 'P0–P10d shadow trials complete; direction trial closed at P10d. Next: P11a early-stage capture (conform_single_slider_delta & limit_delta_stretch).',
+    artifact: 'ws5/solver-v2-prototype (L7)',
+    notes: 'L0–L8 complete on B1; 5-shape cached screen (12/12 safe) and 12-stage owner visual review done. Next: Path B native 49-shape L7 run.',
   },
   {
     id: 'WS6',
     title: 'Housekeeping',
     status: 'pending',
-    artifact: 'tools/ablate.py, Config_local.py',
-    notes: 'Rolling status.md, clean_path_arg drive root fix, separate Config_local.py, DEBUG_SPIKE_DIAG=False.',
+    artifact: 'Raw/sparse drift, float32 assert',
+    notes: 'Clean minor commit drift, runner assertion, and rolling docs after Path B.',
   },
   {
     id: 'WS7',
@@ -382,6 +383,133 @@ export const WORKSTREAMS = [
     artifact: 'BVoreOnWinter (caps: 5.0u / 13%)',
     notes: 'Low priority 2-stage check strictly isolated to BVoreL/BVoreR.',
   },
+];
+
+export interface ProjectStep {
+  id: string;
+  phase: string;
+  title: string;
+  status: 'done' | 'active' | 'queued';
+  outcome: string;
+  detail: string;
+}
+
+export const PROJECT_STEPS: ProjectStep[] = [
+  {
+    id: 'ws0-4',
+    phase: 'Foundations',
+    title: 'WS0–WS4 & Judge 1.4 Baseline',
+    status: 'done',
+    outcome: 'H9b production locked',
+    detail: 'Audit, Judge 1.4 calibration (frozen), continuous 22-step sweep, WS3 feasibility ceiling, and WS4 spike fixes (H0, inv_n, H8, H9b) landed on main.',
+  },
+  {
+    id: 'p0-p1',
+    phase: 'Replay & Parity',
+    title: 'P0 Exact Replay & P1a/P1b Checks',
+    status: 'done',
+    outcome: '520 OSD blocks · 135/135 guards',
+    detail: 'Exact C4b replay parity verified across 5 cached shapes. Exposed missing disk-only fixed fields (VanillaSSEHi/Lo) in Stages 1–5; P1a and P1b standalone tweaks rejected.',
+  },
+  {
+    id: 'l0-l5',
+    phase: 'Joint QP (B1)',
+    title: 'L0–L5 Core Constraint Fixes',
+    status: 'done',
+    outcome: '54 → 467 C4b repairs · 0 new clips',
+    detail: 'Removed ±0.35 SVD mode bound (L1), added suspect-group isolation (L2), linearized distance-tie rows (L3), and restored the missing smooth-pair crease floor (L5).',
+  },
+  {
+    id: 'l6-l8',
+    phase: 'Joint QP (B1)',
+    title: 'L6–L8 Cap Matrix & @0.80 Counterfactual',
+    status: 'done',
+    outcome: 'L7 confirmed −11 · L8 confirmed −48 vs C4b',
+    detail: 'Completed target (0.25/0.50) × slider (±0.15/±0.50) matrix. Closed B1 cap tuning after @0.80 counterfactual proved 86/88 violated ties cause genuine suspect → confirmed flips.',
+  },
+  {
+    id: 'panel-5',
+    phase: 'Generalization',
+    title: '5-Shape Cached Screen (L5 / L7 / L8)',
+    status: 'done',
+    outcome: '12/12 safe · Confirmed −610 (L7 vs C4b)',
+    detail: 'Screened Steel, B1-crotch, Queen Marika, and Nordic S2 (0/0 control). L7 beat C4b on confirmed (−610), fold (−324), crush (−239), and smear (−501). Body-poke attribution proved Plus-vs-BustierXL Pareto conflict (63.9% Crotch, 85.9% Queen).',
+  },
+  {
+    id: 'owner-review',
+    phase: 'Visual Review',
+    title: '12-Stage Owner Visual Review',
+    status: 'done',
+    outcome: 'L7 cleanest on Imperial & Blades · H9b best on Steel',
+    detail: 'Matched cached renders across H9b, pre-ASC, C4b, L7, and L8. Confirmed Steel expansion is upstream (H9b → pre-ASC max 11.40u vs pre-ASC → L7 max 0.29u). All 4 Fast max-penetration triggers stayed at or below pre-ASC.',
+  },
+  {
+    id: 'path-b',
+    phase: 'Next Step',
+    title: 'Path B: Opt-In L7 Stage 5 (49-Shape Native)',
+    status: 'active',
+    outcome: 'Ready to implement & test on Windows',
+    detail: 'Add non-identity applied_xf transform support to the QP runner, wire L7 as an opt-in Stage 5 replacement (default off), and run the 49-shape native + sweep benchmark vs H9b and C4b (< 1.5 GB RSS, 0 fallbacks, 0 solver failures).',
+  },
+  {
+    id: 'fit-pres',
+    phase: 'After Path B',
+    title: 'Upstream Fit Preservation (Steel, Blades, Queen)',
+    status: 'queued',
+    outcome: 'Isolate chest gap & twist before Stage 5',
+    detail: 'Run 1-shape Steel A/B on ENABLE_COARSE_STRETCH_FIX vs ENABLE_STRESS_DIR_M_SMOOTH (4/6/0.45), add side/3-4 angle renders and separation tracking, inspect Blades inward side-twist across variants, and localize Queen Plus 0.70 left-side spike.',
+  },
+  {
+    id: 'path-c-e1',
+    phase: 'After Path B',
+    title: 'Path C (Stages 1–4 Fixed Fields) & Path E1 (Split Profiles)',
+    status: 'queued',
+    outcome: 'Decide after 49-shape native results',
+    detail: 'Path C feeds hidden/fixed fields consistently to Stages 1–4. Path E1 emits separate BodySlide .osd profiles for Bustier/Winter vs Plus if cross-family conflicts still show visually (does not resolve internal BustierXL ramp conflicts).',
+  },
+  {
+    id: 'ws6-7',
+    phase: 'Parked',
+    title: 'T1-Strap Chords, Smear (B1), WS6 Cleanup & WS7 BVore',
+    status: 'queued',
+    outcome: 'Separate low-priority items',
+    detail: 'Keep T1-strap (26–88× stretched chord faces), B1 Plus smear, minor raw/sparse commit drift, float32 assertion cleanup, and BVore isolated from Path B.',
+  },
+];
+
+export const PANEL_RESULTS = {
+  all5: [
+    { id: 'L5', role: 'Frozen checkpoint', confirmed: -456, poke: 117, fold: -139, crush: -227, stretch: 24, smear: -538, float: 5, spikes: 4, newClips: 0 },
+    { id: 'L7', role: 'Primary candidate (geometry)', confirmed: -610, poke: 148, fold: -324, crush: -239, stretch: -1, smear: -501, float: 3, spikes: 5, newClips: 0 },
+    { id: 'L8', role: 'Clearance comparison', confirmed: -667, poke: 36, fold: -265, crush: -224, stretch: 17, smear: -506, float: 5, spikes: 10, newClips: 0 },
+  ],
+  exclB1: [
+    { id: 'L5', role: 'Frozen checkpoint', confirmed: -548, poke: 197, fold: -69, crush: -186, stretch: 12, smear: -649, float: 3, spikes: 5, newClips: 0 },
+    { id: 'L7', role: 'Primary candidate (geometry)', confirmed: -599, poke: 213, fold: -136, crush: -197, stretch: 6, smear: -648, float: 11, spikes: 6, newClips: 0 },
+    { id: 'L8', role: 'Clearance comparison', confirmed: -619, poke: 184, fold: -108, crush: -190, stretch: 14, smear: -613, float: 5, spikes: 10, newClips: 0 },
+  ],
+};
+
+export const OWNER_REVIEW_STAGES = [
+  { stage: '01', garment: 'Imperial Light B1-crotch', pose: 'BustierXL 0.80', selection: 'No preference', note: 'Pre, L7 and L8 look fine. Possible minor spike or fold on C4b.', file: '01-imperial-light-b1-crotch-bustierxl-080-comparison.png' },
+  { stage: '02', garment: 'Imperial Light B1-crotch', pose: 'Winter exact', selection: 'No preference', note: 'Listed Pre, L7 and L8.', file: '02-imperial-light-b1-crotch-winter-exact-comparison.png' },
+  { stage: '03', garment: 'Imperial Light B1-crotch', pose: 'Plus exact', selection: 'L7', note: 'All clip. L7 looks cleanest.', file: '03-imperial-light-b1-crotch-plus-exact-comparison.png' },
+  { stage: '04', garment: 'Queen Marika', pose: 'BustierXL 0.70', selection: 'No preference', note: 'No visible issue.', file: '04-queen-marika-bustierxl-070-comparison.png' },
+  { stage: '05', garment: 'Queen Marika', pose: 'Winter exact', selection: 'Unreviewed', note: 'No visible issue reported.', file: '05-queen-marika-winter-exact-comparison.png' },
+  { stage: '06', garment: 'Queen Marika', pose: 'Plus 0.70', selection: 'H9b', note: 'Slight left-side spike on alternatives.', file: '06-queen-marika-plus-070-comparison.png' },
+  { stage: '07', garment: 'Queen Marika', pose: 'DevourmentBelly', selection: 'No preference', note: 'Severe clipping makes differences difficult to judge.', file: '07-queen-marika-devourmentbelly-comparison.png' },
+  { stage: '08', garment: 'Queen Marika', pose: 'Fast BustierXL', selection: 'No preference', note: 'No comment.', file: '08-queen-marika-bustierxl-fast-comparison.png' },
+  { stage: '09', garment: 'Blades B1', pose: 'Winter exact', selection: 'No preference', note: 'L7 looks cleanest. Other defects appear minor.', file: '09-blades-b1-winter-exact-comparison.png' },
+  { stage: '10', garment: 'Blades B1', pose: 'Plus exact', selection: 'No preference', note: 'All alternatives look better than H9b.', file: '10-blades-b1-plus-exact-comparison.png' },
+  { stage: '11', garment: 'Blades B1', pose: 'Fast BustierXL', selection: 'No preference', note: 'L7 and L8 look best. Sides twist inward on every version.', file: '11-blades-b1-bustierxl-fast-comparison.png' },
+  { stage: '12', garment: 'Steel Breastplate', pose: 'Winter exact', selection: 'H9b (note)', note: 'H9b looks best. Alternatives stand away from the chest with gaps and sharp protrusions along the lower piece.', file: '12-steel-breastplate-winter-exact-comparison.png' },
+];
+
+export const MAX_PEN_CHECK = [
+  { pose: 'Blades BustierXL', pre: '1.24592 F4031', c4b: '0.90323 E5125', l7: '1.22359 F4031', l8: '1.22751 F4031' },
+  { pose: 'Steel Winter', pre: '3.80923 F731', c4b: '3.25923 F284', l7: '3.80923 F731', l8: '3.80923 F731' },
+  { pose: 'Imperial Winter', pre: '1.30917 F1052', c4b: '0.88267 V499', l7: '1.19980 V499', l8: '1.29201 F1052' },
+  { pose: 'Queen BustierXL', pre: '1.17874 F2746', c4b: '0.92184 V1744', l7: '1.17874 F2746', l8: '1.17874 F2746' },
 ];
 
 export const PRESET_TIERS = [

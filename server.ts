@@ -7,8 +7,12 @@ import {
   APPLIED_SPIKE_FIXES,
   CHECKPOINT_INFO,
   DEFAULT_CONFIG,
+  MAX_PEN_CHECK,
   NATIVE_GUARDS_SUMMARY,
+  OWNER_REVIEW_STAGES,
+  PANEL_RESULTS,
   PRESET_TIERS,
+  PROJECT_STEPS,
   SOLVER_V2_SPEC,
   STRESS_PRESETS,
   WORKSTREAMS,
@@ -108,6 +112,7 @@ const initialExperimentCount = inMemoryExperiments.length;
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '1mb' }));
+  app.use('/review-images', express.static(path.join(__dirname, 'docs/images/ws5-owner-review')));
 
   app.get('/api/overview', (_req, res) => {
     const testPack = readJsonSafe<Record<string, unknown>>('test_pack.json');
@@ -139,6 +144,10 @@ async function startServer() {
       appliedSpikeFixes: APPLIED_SPIKE_FIXES,
       checkpoint: CHECKPOINT_INFO,
       workstreams: WORKSTREAMS,
+      projectSteps: PROJECT_STEPS,
+      panelResults: PANEL_RESULTS,
+      ownerReviewStages: OWNER_REVIEW_STAGES,
+      maxPenCheck: MAX_PEN_CHECK,
       presetTiers: PRESET_TIERS,
       nativeGuards: NATIVE_GUARDS_SUMMARY,
       solverV2Spec: SOLVER_V2_SPEC,
