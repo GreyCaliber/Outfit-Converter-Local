@@ -3324,7 +3324,7 @@ For rest edges under 0.55u where smoothing increases posed length beyond both tr
 
 Discard 1798414933901282100. It used A3 logic under an A16 label before correcting dispatch. The valid A16 report contains the A16 conform stages. After the single-slider stretch limit A16 still measured 2.26 / 2.30u in Plus, then 9.71 / 9.98u after the first Plus calibration. Full Plus confirmed vertices doubled from 4 to 8 despite retained crossings on both sides. Seven isolated slider regressions and protected field drift. A14 and A15 each lost one Winter crossing set. Totals are occurrences across 22 ramp rows. All 27 guards evaluated. 461 tests passed. No new BodySlide or in-game test. Keep H9b production and L7 control.
 
-Next compare A16 versus L7 immediately before and after pushout and the spike limiter in the first Plus call. Trace new confirmed witnesses and folds, including remote triangles, before considering combined interventions.
+The subsequent first-Plus trace and native comparison are recorded below.
 
 ```powershell
 py -3 -B -X utf8 tools\ws5_join_stress.py --conform
@@ -3332,3 +3332,18 @@ py -3 -B -X utf8 tools\ws5_join_stress.py --conform-follow
 py -3 -B -X utf8 tools\ws5_join_stress.py --conform-shared
 py -3 -B -X utf8 -m unittest discover -s tests
 ```
+
+## Imperial Light native endpoint comparison
+
+BodySlide built 12 endpoints from the original, L7 and replay-verified A16 with the installed WinterOnBustier and PlusOnBaphomet 1.00x presets, preview weights 0 and 100, and Fix Clipping at zero. The low endpoint uses the preset’s small column. The bench panel at t=0 has different slider weights. The source supports fewer active Plus sliders, so its smaller full Plus silhouette is expected.
+
+| Preset and BodySlide weight | Original | L7 | A16 |
+|---|---:|---:|---:|
+| Winter 0 | 0.55 / 0.53 | 3.46 / 3.36 | 3.33 / 3.46 |
+| Winter 100 | 1.43 / 1.38 | 13.41 / 12.93 | 12.81 / 13.21 |
+| Plus 0 | 0.40 / 0.40 | 0.69 / 0.65 | 0.61 / 0.62 |
+| Plus 100 | 1.00 / 0.97 | 10.49 / 10.20 | 10.29 / 10.76 |
+
+Lengths in mesh units for edges 12–21 / 61–69. At full Winter the original band clips into the body behind the fittings, with zero mesh crossings on either side. L7 and A16 obscure the fitting faces and project past both ends. At full Plus the fittings remain visible, but oblique views show the widened converted band cutting into them. Crossing counts alone cannot establish threading. A16’s lower full Winter join RMS (4.698u vs L7’s 6.167u) did not resolve the visible defect. Keep L7 experimental and H9b in production.
+
+The local run `imperial_three_way_native_01` contains the native measurements, A16 screenshots and all twelve installed-preset NIFs under `BodySlide/PresetBuilds`. Original and L7 front screenshots are from `bs_imp_ab_01`. Earlier diagnosis in `ws5_imp_source_diagnostics_01` includes the hidden-slider body builds, zero-add check, first Plus stage trace, family-only runs and fitting-frame offsets. [Visual comparison](images/ws5-owner-review/README.md#imperial-light-strap-at-matched-dv-weights)

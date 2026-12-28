@@ -107,3 +107,11 @@ The garment-only oblique row exposes the side straps obscured by the reference b
 ![Nordic Carved T3 at BustierXL 0.60, native front, side and signed gap across H9b, pre-ASC, C4b and L7](16-nordic-carved-t3-bustierxl-060-native-comparison.png)
 
 Native run `ws5_path_b_20261227_063506_235_p32856`. The gap map shows separation across both lower panels already at pre-ASC. B3 measured a 0.645u mean increase over H9b on the most affected 5% of vertices. Owner assessment remains open.
+
+## Imperial Light strap at matched DV weights
+
+Each row shows the same installed DV preset and BodySlide preview weight with Fix Clipping off. The original’s full Winter strap clips into the body. Both converted straps extend across and beyond the fittings. At full Plus, the fittings remain visible from the front even where the strap cuts into their faces.
+
+![Original, L7 and A16 at low and full Winter and Plus weights](imperial-strap-BodySlide-comparison.png)
+
+The front views combine archived Original and L7 previews with fresh A16 screenshots. The close-ups isolate both fittings in the twelve new BodySlide builds. Orange marks the strap and blue marks the fitting. Each view is scaled to the fitting. [Winter close-ups](imperial-strap-Winter.png) · [Plus close-ups](imperial-strap-Plus.png) · [Unscaled corner lengths](../../WS5_EXPERIMENT_HISTORY.md#imperial-light-native-endpoint-comparison)

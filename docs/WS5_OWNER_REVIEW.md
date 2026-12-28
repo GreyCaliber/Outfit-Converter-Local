@@ -130,6 +130,10 @@ The [native views](images/ws5-owner-review/README.md#native-geometry-rechecks) i
 
 Keep both switches enabled. These isolated tests do not establish the interaction between switches. No promotion.
 
+## Imperial Light visual follow-up
+
+A16 retains L7’s oversized strap corners on full Winter and Plus. Low Plus remains close to the original. The original has a separate full Winter clipping problem. This diagnostic comparison carries no owner adoption decision. [BodySlide views](images/ws5-owner-review/README.md#imperial-light-strap-at-matched-dv-weights)
+
 ## Local evidence
 
 Reviewed against branch snapshot `e4bd0c4`. The owner supplied `WS5-owner-review.json`. Local run IDs under `.dv_bench/runs/` are `ws5_panel_summary_20261226_173652`, `ws5_poke_20261226_190227_704707`, `ws5_visual_20261226_194153_167560`, `ws5_path_b_20261226_233556_387_p32332`, and `ws5_path_b_20261227_031906_598_p26420`. The earlier 12-stage review used cached diagnostic meshes without in-game materials, physics or neighboring garments; native Path B `rechecks` meshes now exist for visual follow-up.
